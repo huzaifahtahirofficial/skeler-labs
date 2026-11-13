@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tracks · Skeler Labs</title>
+  <meta name="description" content="Guided learning paths through the Skeler Labs catalog — recon, web exploitation, Linux privilege escalation, containers and forensics.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Tracks <span class="slash">/</span> Guided paths</div>
+        <h1>Follow the path. Then break off it.</h1>
+        <p class="page-sub">
+          Curated sequences through the catalog. Each track mixes delivery types so you spend
+          less time assembling a plan and more time working the target. <span data-track-summary>Progress is per device.</span>
+        </p>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="labs.html"><span data-icon="layers"></span>Browse catalog</a>
+        <a class="btn btn-primary" href="leaderboard.html">View leaderboard<span data-icon="arrowRight"></span></a>
+      </div>
+    </div>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>All tracks <span class="count" data-track-count>—</span></h2>
+        <span class="results-meta">Progress updates as you clear entries</span>
+      </div>
+      <div class="tracks-grid" data-tracks>
+        <div class="skel" style="height:420px"></div>
+        <div class="skel" style="height:420px"></div>
+        <div class="skel" style="height:420px"></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2>How tracks work</h2></div>
+      <div class="manual-grid">
+        <article class="card manual-card">
+          <h3><span data-icon="route"></span>One path, every delivery</h3>
+          <p>A track can mix hosted targets, downloaded appliances and challenges. Clear any entry and it ticks off — no separate enrollment step.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="target"></span>Order is a suggestion</h3>
+          <p>Entries are listed in the order we recommend, not a lock. Jump to the lab you need if the earlier material is already familiar.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="activity"></span>Progress is local</h3>
+          <p>Your track state comes from the same anonymous client identity as XP and streaks. Clearing site data resets it.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/shell.js"></script>
+  <script src="assets/js/tracks.js"></script>
+</body>
+</html>

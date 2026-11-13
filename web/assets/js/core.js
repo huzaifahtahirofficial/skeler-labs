@@ -1,0 +1,521 @@
+/* ==========================================================================
+   Skeler Labs — core.js
+   API client, anonymous identity, icons, formatters and shared components.
+   Everything hangs off window.Skeler so page scripts stay small.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  const cfg = window.SKELER_CONFIG || {};
+  const urlOverride = new URLSearchParams(window.location.search).get("api");
+  const API_BASE = (urlOverride || cfg.apiBase || "http://localhost:8080").replace(/\/+$/, "");
+
+  const CLIENT_KEY = "skeler.client.id";
+  const CLIENT_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+  /* ------------------------------------------------------------------ icons */
+
+  const ICONS = {
+    skull:
+      '<path d="M12 2.6c-4.5 0-7.4 2.9-7.4 6.9 0 2.5 1.1 4.2 2.8 5.3v2.4c0 .8.6 1.4 1.4 1.4h6.4c.8 0 1.4-.6 1.4-1.4v-2.4c1.7-1.1 2.8-2.8 2.8-5.3 0-4-2.9-6.9-7.4-6.9Z"/><circle cx="9.1" cy="10.2" r="1.5"/><circle cx="14.9" cy="10.2" r="1.5"/><path d="m10.2 14.3 1.8-1.5 1.8 1.5"/><path d="M9.6 18.6v2.3M12 18.6v2.3M14.4 18.6v2.3"/>',
+    grid:
+      '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
+    layers:
+      '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+    route:
+      '<circle cx="5.5" cy="6" r="2.3"/><circle cx="18.5" cy="18" r="2.3"/><path d="M7.8 6H14a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h6.2"/>',
+    trophy:
+      '<path d="M8 21h8M12 17v4"/><path d="M7 3h10v5a5 5 0 0 1-10 0V3Z"/><path d="M7 5H4v1.5A3.5 3.5 0 0 0 7.5 10M17 5h3v1.5A3.5 3.5 0 0 1 16.5 10"/>',
+    book:
+      '<path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2Z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>',
+    download:
+      '<path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M5 20h14"/>',
+    globe:
+      '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z"/>',
+    flag: '<path d="M6 21V4"/><path d="M6 4h11l-2.2 3.2L17 10.5H6"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    chevronRight: '<path d="m9 6 6 6-6 6"/>',
+    arrowRight: '<path d="M4 12h16"/><path d="m14 6 6 6-6 6"/>',
+    star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3Z"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    shield:
+      '<path d="M12 3 4.5 6v5.6c0 4.6 3.2 7.8 7.5 9.4 4.3-1.6 7.5-4.8 7.5-9.4V6L12 3Z"/>',
+    flame:
+      '<path d="M12 22c4 0 7-2.7 7-6.5 0-2.6-1.4-4.7-3.4-6.6-.6 1.7-1.7 2.8-3.1 3.3.2-2.7-1-5.2-3.5-7.2.2 3.5-4 5.4-4 10.5C5 19.3 8 22 12 22Z"/>',
+    spark:
+      '<path d="m12 2 2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6Z"/><path d="M19 15v4M17 17h4"/>',
+    external:
+      '<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    lock:
+      '<rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16.5 6.5l3 3M14 9l3 3"/>',
+    terminal:
+      '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+    radar:
+      '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3"/><path d="M12 12 18 6"/>',
+    fingerprint:
+      '<path d="M4.5 11a7.5 7.5 0 0 1 15 0v2"/><path d="M7.5 11a4.5 4.5 0 0 1 9 0v4a8 8 0 0 1-2.4 5.7"/><path d="M10.5 11a1.5 1.5 0 0 1 3 0v4a11 11 0 0 1-1.2 5"/><path d="M4.9 15.5A7.5 7.5 0 0 0 6 19"/>',
+    box:
+      '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    calendar:
+      '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+    users:
+      '<path d="M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="9" cy="7" r="3.5"/><path d="M22 20v-1.5a4 4 0 0 0-3-3.9M16 3.6a4 4 0 0 1 0 7"/>',
+    alert:
+      '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5"/><circle cx="12" cy="17.3" r=".6"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.7" r=".6"/>',
+    x: '<path d="m6 6 12 12M18 6 6 18"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    server:
+      '<rect x="3" y="4" width="18" height="6" rx="1.6"/><rect x="3" y="14" width="18" height="6" rx="1.6"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+    activity: '<path d="M3 12h4l2.5-7 4 14 2.5-7h5"/>',
+    code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
+    database:
+      '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+    copy:
+      '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>',
+    cpu:
+      '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+  };
+
+  function icon(name, cls) {
+    const inner = ICONS[name];
+    if (!inner) return "";
+    return (
+      '<svg class="' + (cls || "") + '" width="16" height="16" viewBox="0 0 24 24" ' +
+      'fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" ' +
+      'stroke-linejoin="round" aria-hidden="true" focusable="false">' + inner + "</svg>"
+    );
+  }
+
+  function hydrateIcons(root) {
+    const scope = root || document;
+    scope.querySelectorAll("[data-icon]").forEach(function (el) {
+      const name = el.getAttribute("data-icon");
+      const cls = el.getAttribute("data-icon-class") || "";
+      if (name) el.innerHTML = icon(name, cls);
+    });
+  }
+
+  /* -------------------------------------------------------------- identity */
+
+  function uuid() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    const bytes = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, function (b) {
+      return b.toString(16).padStart(2, "0");
+    }).join("");
+    return (
+      hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" +
+      hex.slice(16, 20) + "-" + hex.slice(20)
+    );
+  }
+
+  let cachedClientId = "";
+
+  function clientId() {
+    if (cachedClientId) return cachedClientId;
+    try {
+      let id = window.localStorage.getItem(CLIENT_KEY);
+      if (!id || !CLIENT_RE.test(id)) {
+        id = "sk_" + uuid().replace(/-/g, "").slice(0, 24);
+        window.localStorage.setItem(CLIENT_KEY, id);
+      }
+      cachedClientId = id;
+    } catch (err) {
+      cachedClientId = "sk_" + uuid().replace(/-/g, "").slice(0, 24);
+    }
+    return cachedClientId;
+  }
+
+  function resetClientId() {
+    try {
+      window.localStorage.removeItem(CLIENT_KEY);
+    } catch (err) {
+      /* ignore */
+    }
+    cachedClientId = "";
+    return clientId();
+  }
+
+  /* ------------------------------------------------------------- api client */
+
+  function ApiError(message, status, code) {
+    const err = new Error(message);
+    err.name = "ApiError";
+    err.status = status;
+    err.code = code;
+    return err;
+  }
+
+  async function api(path, options) {
+    const opts = options || {};
+    const headers = new Headers(opts.headers || {});
+    headers.set("X-Client-Id", clientId());
+    headers.set("Accept", "application/json");
+    if (opts.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    let res;
+    try {
+      res = await fetch(API_BASE + path, Object.assign({}, opts, { headers: headers }));
+    } catch (err) {
+      throw ApiError("Cannot reach the Skeler API. Check that it is running and allowed to accept this origin.", 0, "network");
+    }
+
+    let data = null;
+    const type = res.headers.get("content-type") || "";
+    if (type.indexOf("application/json") !== -1) {
+      data = await res.json().catch(function () {
+        return null;
+      });
+    }
+
+    if (!res.ok) {
+      const message = (data && (data.message || data.error)) || "Request failed (" + res.status + ")";
+      throw ApiError(message, res.status, data && data.error);
+    }
+    return data;
+  }
+
+  /* ------------------------------------------------------------- utilities */
+
+  function escapeHtml(value) {
+    return String(value === undefined || value === null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function qs(params) {
+    const search = new URLSearchParams();
+    Object.keys(params).forEach(function (key) {
+      const value = params[key];
+      if (value !== undefined && value !== null && value !== "" && value !== false) {
+        search.set(key, value);
+      }
+    });
+    const str = search.toString();
+    return str ? "?" + str : "";
+  }
+
+  function param(name, fallback) {
+    const value = new URLSearchParams(window.location.search).get(name);
+    return value === null || value === "" ? fallback : value;
+  }
+
+  function debounce(fn, wait) {
+    let handle;
+    return function () {
+      const args = arguments;
+      clearTimeout(handle);
+      handle = setTimeout(function () {
+        fn.apply(null, args);
+      }, wait || 200);
+    };
+  }
+
+  function plural(count, singular, pluralWord) {
+    return count === 1 ? singular : pluralWord || singular + "s";
+  }
+
+  function formatCount(value) {
+    return new Intl.NumberFormat("en-US").format(Number(value) || 0);
+  }
+
+  function formatXP(value) {
+    return formatCount(value) + " XP";
+  }
+
+  function formatSize(mb) {
+    const n = Number(mb) || 0;
+    if (!n) return "—";
+    return n >= 1024 ? (n / 1024).toFixed(1).replace(/\.0$/, "") + " GB" : n + " MB";
+  }
+
+  function shortDate(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return "—";
+    return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  }
+
+  function timeAgo(value) {
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return "";
+    const seconds = Math.round((Date.now() - date.getTime()) / 1000);
+    if (seconds < 60) return "just now";
+    const units = [
+      ["year", 31536000],
+      ["month", 2592000],
+      ["week", 604800],
+      ["day", 86400],
+      ["hour", 3600],
+      ["minute", 60],
+    ];
+    for (let i = 0; i < units.length; i++) {
+      const amount = Math.floor(seconds / units[i][1]);
+      if (amount >= 1) return amount + " " + units[i][0] + (amount > 1 ? "s" : "") + " ago";
+    }
+    return "just now";
+  }
+
+  function percent(part, total) {
+    if (!total) return 0;
+    return Math.max(0, Math.min(100, Math.round((part / total) * 100)));
+  }
+
+  function initials(handle) {
+    const raw = String(handle || "agent").replace(/^agent[_-]?/i, "");
+    const clean = raw.replace(/[^a-z0-9]/gi, "");
+    return (clean.slice(0, 2) || "AG").toUpperCase();
+  }
+
+  function hueFor(value) {
+    let hash = 0;
+    const str = String(value || "skeler");
+    for (let i = 0; i < str.length; i++) {
+      hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+    }
+    return hash % 360;
+  }
+
+  function avatar(handle, size) {
+    const hue = hueFor(handle);
+    const blood = /^agent[_-]/i.test(String(handle || ""));
+    const h = blood ? 348 : hue;
+    const style =
+      "--av-a:hsl(" + h + " 42% 17%);--av-b:hsl(" + h + " 78% " + (blood ? 58 : 60) + "%)";
+    return (
+      '<span class="avatar ' + (size || "") + '" style="' + style + '" aria-hidden="true">' +
+      escapeHtml(initials(handle)) + "</span>"
+    );
+  }
+
+  function stars(rating) {
+    const filled = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+    let out = '<span class="stars" aria-label="' + filled + ' out of 5">';
+    for (let i = 0; i < 5; i++) {
+      out += icon("star", i < filled ? "" : "off");
+    }
+    return out + "</span>";
+  }
+
+  const TYPE_META = {
+    download: { label: "Download", icon: "download", glyph: "box", tone: "tone-bone" },
+    hosted: { label: "Hosted", icon: "globe", glyph: "globe", tone: "tone-blood" },
+    challenge: { label: "Challenge", icon: "flag", glyph: "skull", tone: "tone-amber" },
+  };
+
+  const DIFF_META = {
+    "very-easy": "Very easy",
+    easy: "Easy",
+    medium: "Medium",
+    hard: "Hard",
+    insane: "Insane",
+  };
+
+  const OS_META = {
+    web: { label: "Web", icon: "globe" },
+    linux: { label: "Linux", icon: "terminal" },
+    windows: { label: "Windows", icon: "grid" },
+    android: { label: "Android", icon: "cpu" },
+    network: { label: "Network", icon: "activity" },
+    multi: { label: "Multi", icon: "layers" },
+  };
+
+  function typeMeta(type) {
+    return TYPE_META[type] || { label: type || "Lab", icon: "box", glyph: "box", tone: "tone-bone" };
+  }
+
+  function diffLabel(diff) {
+    return DIFF_META[diff] || diff || "Unrated";
+  }
+
+  function osMeta(os) {
+    return OS_META[os] || { label: os || "—", icon: "server" };
+  }
+
+  function labHref(lab) {
+    return "lab.html?slug=" + encodeURIComponent(lab.slug);
+  }
+
+  /* --------------------------------------------------------------- toasts */
+
+  function ensureToasts() {
+    let host = document.getElementById("toasts");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "toasts";
+      host.className = "toasts";
+      host.setAttribute("role", "status");
+      host.setAttribute("aria-live", "polite");
+      document.body.appendChild(host);
+    }
+    return host;
+  }
+
+  function toast(message, kind) {
+    const host = ensureToasts();
+    const type = kind || "info";
+    const el = document.createElement("div");
+    el.className = "toast " + (type === "info" ? "" : type);
+    el.innerHTML =
+      icon(type === "ok" ? "check" : type === "warn" ? "alert" : "info") +
+      "<span>" + escapeHtml(message) + "</span>";
+    host.appendChild(el);
+    window.setTimeout(function () {
+      el.classList.add("leaving");
+      window.setTimeout(function () {
+        el.remove();
+      }, 220);
+    }, 4200);
+    return el;
+  }
+
+  /* ---------------------------------------------------------- shared views */
+
+  function labCard(lab) {
+    const type = typeMeta(lab.labType);
+    const os = osMeta(lab.os);
+    const points = Number(lab.points) || 0;
+    const href = labHref(lab);
+    const solved = lab.solved
+      ? '<span class="solved-mark">' + icon("check") + "Solved</span>"
+      : "";
+    return (
+      '<article class="lab-card ' + type.tone + '">' +
+        '<a class="lab-art" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
+          '<span class="type-badge type-' + escapeHtml(lab.labType) + '">' +
+            icon(type.icon) + escapeHtml(type.label) +
+          "</span>" +
+          solved +
+          '<span class="lab-art-code">SKL · <b>' + escapeHtml(type.label) + "</b></span>" +
+          '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>" +
+        "</a>" +
+        '<div class="lab-body">' +
+          '<div class="lab-kicker">' +
+            '<span class="diff diff-' + escapeHtml(lab.difficulty) + '">' + escapeHtml(diffLabel(lab.difficulty)) + "</span>" +
+            '<span class="lab-points' + (points ? "" : " zero") + '">' +
+              (points ? formatCount(points) + " XP" : "NO XP") +
+            "</span>" +
+          "</div>" +
+          '<h3><a href="' + href + '">' + escapeHtml(lab.title) + "</a></h3>" +
+          '<p class="lab-tagline">' + escapeHtml(lab.tagline) + "</p>" +
+          '<div class="lab-foot">' +
+            '<span class="meta-item">' + icon(os.icon) + escapeHtml(os.label) + "</span>" +
+            '<span class="meta-item star">' + icon("star") + (Number(lab.rating) || 0).toFixed(1) + "</span>" +
+            '<a class="go" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
+              icon("chevronRight") +
+            "</a>" +
+          "</div>" +
+        "</div>" +
+      "</article>"
+    );
+  }
+
+  function skeletonCards(count) {
+    let out = "";
+    for (let i = 0; i < count; i++) {
+      out += '<div class="skel" style="height:312px"></div>';
+    }
+    return out;
+  }
+
+  function emptyState(iconName, title, text, action) {
+    return (
+      '<div class="empty-state">' +
+        icon(iconName || "search") +
+        "<h3>" + escapeHtml(title) + "</h3>" +
+        "<p>" + escapeHtml(text) + "</p>" +
+        (action || "") +
+      "</div>"
+    );
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+        resolve();
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  function downloadUrl(slug) {
+    return API_BASE + "/api/labs/" + encodeURIComponent(slug) + "/download";
+  }
+
+  function emitProgress() {
+    document.dispatchEvent(new CustomEvent("skeler:progress"));
+  }
+
+  const state = {
+    stats: null,
+    profile: null,
+    health: null,
+  };
+
+  window.Skeler = {
+    apiBase: API_BASE,
+    config: cfg,
+    state: state,
+    api: api,
+    clientId: clientId,
+    resetClientId: resetClientId,
+    icon: icon,
+    icons: hydrateIcons,
+    escape: escapeHtml,
+    qs: qs,
+    param: param,
+    debounce: debounce,
+    plural: plural,
+    formatCount: formatCount,
+    formatXP: formatXP,
+    formatSize: formatSize,
+    shortDate: shortDate,
+    timeAgo: timeAgo,
+    percent: percent,
+    avatar: avatar,
+    stars: stars,
+    typeMeta: typeMeta,
+    diffLabel: diffLabel,
+    osMeta: osMeta,
+    labHref: labHref,
+    labCard: labCard,
+    skeletonCards: skeletonCards,
+    emptyState: emptyState,
+    toast: toast,
+    copyText: copyText,
+    downloadUrl: downloadUrl,
+    emitProgress: emitProgress,
+  };
+})();

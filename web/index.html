@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skeler Labs — Break it on purpose</title>
+  <meta name="description" content="Skeler Labs is a catalog of download, hosted and challenge environments for offensive security practice. Track XP, streaks and catalog clearance on your own terms.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Skeler Labs <span class="slash">/</span> Control deck</div>
+        <h1>Break it on purpose. Write it up like it matters.</h1>
+        <p class="page-sub">
+          A working catalog of download, hosted and challenge environments. No account, no
+          waiting list — pick an operation, do the work, and keep a record of what you cleared.
+        </p>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="tracks.html"><span data-icon="route"></span>Browse tracks</a>
+        <a class="btn btn-primary" href="labs.html">Open catalog<span data-icon="arrowRight"></span></a>
+      </div>
+    </div>
+
+    <section class="card agent-hero" id="agent" data-agent-hero aria-busy="true">
+      <span class="muted">Loading agent dossier…</span>
+    </section>
+
+    <div class="tri-grid" data-triage>
+      <div class="skel" style="height:320px"></div>
+      <div class="skel" style="height:320px"></div>
+      <div class="skel" style="height:320px"></div>
+    </div>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>Featured operations <span class="count" data-featured-count>—</span></h2>
+        <a class="link-arrow" href="labs.html">Full catalog<span data-icon="arrowRight"></span></a>
+      </div>
+      <div class="lab-grid" data-featured-grid>
+        <div class="skel" style="height:312px"></div>
+        <div class="skel" style="height:312px"></div>
+        <div class="skel" style="height:312px"></div>
+      </div>
+    </section>
+
+    <div class="bottom-grid" data-bottom>
+      <div class="skel" style="height:270px"></div>
+      <div class="skel" style="height:270px"></div>
+    </div>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>Start here</h2>
+        <a class="link-arrow" href="about.html">Read the manual<span data-icon="arrowRight"></span></a>
+      </div>
+      <div class="resources">
+        <a class="resource-card" href="about.html">
+          <span class="resource-icon"><span data-icon="book"></span></span>
+          <div>
+            <h4>How the platform works</h4>
+            <p>Delivery types, anonymous identity, and what actually counts as a solve.</p>
+          </div>
+        </a>
+        <a class="resource-card" href="tracks.html">
+          <span class="resource-icon"><span data-icon="route"></span></span>
+          <div>
+            <h4>Structured tracks</h4>
+            <p>Guided paths from recon fundamentals through exploitation and forensics.</p>
+          </div>
+        </a>
+        <a class="resource-card" href="about.html#api">
+          <span class="resource-icon"><span data-icon="code"></span></span>
+          <div>
+            <h4>Open JSON API</h4>
+            <p>The same API this interface uses — catalog, tracks, flags and leaderboard.</p>
+          </div>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/shell.js"></script>
+  <script src="assets/js/dashboard.js"></script>
+</body>
+</html>

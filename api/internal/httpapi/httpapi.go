@@ -1,0 +1,595 @@
+// Package httpapi exposes the Skeler Labs JSON API.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/skelersecurity/skeler-labs/internal/config"
+	"github.com/skelersecurity/skeler-labs/internal/store"
+)
+
+// API wires the store and configuration into HTTP handlers.
+type API struct {
+	store   *store.Store
+	cfg     config.Config
+	limiter *limiter
+}
+
+// New builds the full middleware chain around the router.
+func New(st *store.Store, cfg config.Config) http.Handler {
+	a := &API{
+		store:   st,
+		cfg:     cfg,
+		limiter: newLimiter(),
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", a.handleRoot)
+	mux.HandleFunc("GET /api/health", a.handleHealth)
+	mux.HandleFunc("GET /api/stats", a.handleStats)
+	mux.HandleFunc("GET /api/labs", a.handleLabs)
+	mux.HandleFunc("GET /api/labs/{slug}", a.handleLab)
+	mux.HandleFunc("GET /api/labs/{slug}/download", a.handleDownload)
+	mux.HandleFunc("POST /api/labs/{slug}/submit", a.handleSubmit)
+	mux.HandleFunc("POST /api/labs/{slug}/complete", a.handleComplete)
+	mux.HandleFunc("GET /api/tracks", a.handleTracks)
+	mux.HandleFunc("GET /api/profile", a.handleProfile)
+	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
+
+	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, mux)))
+}
+
+var (
+	clientIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+	slugPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,80}$`)
+)
+
+var (
+	validTypes = map[string]bool{"download": true, "hosted": true, "challenge": true}
+	validDiffs = map[string]bool{"very-easy": true, "easy": true, "medium": true, "hard": true, "insane": true}
+	validOS    = map[string]bool{"web": true, "linux": true, "windows": true, "android": true, "network": true, "multi": true}
+	validSort  = map[string]bool{"newest": true, "points": true, "rating": true, "az": true}
+)
+
+func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		writeError(w, http.StatusNotFound, "not_found", "Unknown endpoint.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"service": "Skeler Labs API",
+		"version": a.cfg.Version,
+		"status":  "operational",
+		"endpoints": []string{
+			"GET /api/health",
+			"GET /api/stats",
+			"GET /api/labs",
+			"GET /api/labs/{slug}",
+			"GET /api/labs/{slug}/download",
+			"POST /api/labs/{slug}/submit",
+			"POST /api/labs/{slug}/complete",
+			"GET /api/tracks",
+			"GET /api/profile",
+			"GET /api/leaderboard",
+		},
+	})
+}
+
+func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	dbStatus := "up"
+	status := http.StatusOK
+	if err := a.store.Ping(ctx); err != nil {
+		dbStatus = "down"
+		status = http.StatusServiceUnavailable
+		slog.Error("health check failed", "err", err)
+	}
+
+	writeJSON(w, status, map[string]any{
+		"status":      strings.ToLower(http.StatusText(status)),
+		"database":    dbStatus,
+		"version":     a.cfg.Version,
+		"environment": a.cfg.Environment,
+		"time":        time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (a *API) handleStats(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	stats, err := a.store.Stats(ctx)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
+}
+
+func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	q := r.URL.Query()
+	filter := store.LabFilter{
+		Type:       strings.ToLower(strings.TrimSpace(q.Get("type"))),
+		Difficulty: strings.ToLower(strings.TrimSpace(q.Get("difficulty"))),
+		OS:         strings.ToLower(strings.TrimSpace(q.Get("os"))),
+		Query:      strings.TrimSpace(q.Get("q")),
+		Track:      strings.TrimSpace(q.Get("track")),
+		Sort:       strings.ToLower(strings.TrimSpace(q.Get("sort"))),
+		Limit:      clampInt(q.Get("limit"), 50, 1, 100),
+		Offset:     clampInt(q.Get("offset"), 0, 0, 100000),
+		ClientID:   clientID(r),
+	}
+
+	switch {
+	case filter.Type != "" && !validTypes[filter.Type]:
+		writeError(w, http.StatusBadRequest, "invalid_type", "type must be download, hosted or challenge.")
+		return
+	case filter.Difficulty != "" && !validDiffs[filter.Difficulty]:
+		writeError(w, http.StatusBadRequest, "invalid_difficulty", "Unknown difficulty.")
+		return
+	case filter.OS != "" && !validOS[filter.OS]:
+		writeError(w, http.StatusBadRequest, "invalid_os", "Unknown operating system.")
+		return
+	case filter.Sort != "" && !validSort[filter.Sort]:
+		writeError(w, http.StatusBadRequest, "invalid_sort", "sort must be newest, points, rating or az.")
+		return
+	case len(filter.Query) > 80:
+		writeError(w, http.StatusBadRequest, "query_too_long", "Search query is too long.")
+		return
+	case filter.Track != "" && !slugPattern.MatchString(filter.Track):
+		writeError(w, http.StatusBadRequest, "invalid_track", "Invalid track slug.")
+		return
+	}
+
+	labs, total, err := a.store.ListLabs(ctx, filter)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":  labs,
+		"total":  total,
+		"limit":  filter.Limit,
+		"offset": filter.Offset,
+	})
+}
+
+func (a *API) handleLab(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if !slugPattern.MatchString(slug) {
+		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid lab slug.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	lab, err := a.store.GetLab(ctx, slug, clientID(r))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, lab)
+}
+
+// handleDownload either redirects to a real artifact URL or serves a small
+// placeholder manifest for seeded demo labs. Placeholder manifests are clearly
+// labelled so nobody mistakes them for the actual appliance.
+func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if !slugPattern.MatchString(slug) {
+		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid lab slug.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	lab, err := a.store.GetLab(ctx, slug, "")
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if lab.LabType != "download" || lab.Download == nil {
+		writeError(w, http.StatusBadRequest, "not_downloadable", "This lab is not distributed as a download.")
+		return
+	}
+
+	if u := lab.Download.URL; strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, u, http.StatusFound)
+		return
+	}
+
+	body := fmt.Sprintf(`SKELER LABS — DEMO ARTIFACT MANIFEST
+====================================
+
+Lab:        %s (%s)
+Delivery:   %s
+Size:       %d MB (placeholder)
+Generated:  %s
+
+STATUS: PLACEHOLDER
+
+You are looking at a demo download. The seeded catalog does not ship a real
+appliance, so the API generated this manifest instead of a %s file. Everything
+else on the platform — catalog, tracks, flags, XP and leaderboard — is live.
+
+To publish the real artifact:
+
+1. Upload the file to object storage, a release asset, or your download host.
+2. Update the lab in Neon:
+
+   update labs
+      set download_url    = 'https://your-host.example/skelera-vm.ova',
+          download_size_mb = 2140,
+          download_sha256  = '<sha256 of the artifact>',
+          is_demo          = false
+    where slug = 'skelera-vm';
+
+3. The same button now redirects to the real file. No redeploy required.
+
+Skeler Security · Train on your own terms.
+`, lab.Title, lab.Slug, lab.Download.Format, lab.Download.SizeMB,
+		time.Now().UTC().Format(time.RFC3339), lab.Download.Format)
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-demo-manifest.txt"`, lab.Slug))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(body))
+}
+
+func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if !slugPattern.MatchString(slug) {
+		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid lab slug.")
+		return
+	}
+
+	cid := clientID(r)
+	if cid == "" {
+		writeError(w, http.StatusBadRequest, "missing_client", "A valid X-Client-Id header is required.")
+		return
+	}
+
+	ok, retry := a.limiter.allow("submit:"+cid, 8, time.Minute)
+	if !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many flag attempts. Wait a moment.")
+		return
+	}
+
+	var body struct {
+		Flag string `json:"flag"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with a flag field.")
+		return
+	}
+	body.Flag = strings.TrimSpace(body.Flag)
+	if body.Flag == "" || len(body.Flag) > 200 {
+		writeError(w, http.StatusBadRequest, "invalid_flag", "Flag is empty or too long.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	result, err := a.store.SubmitFlag(ctx, slug, cid, body.Flag)
+	if errors.Is(err, store.ErrAlreadySolved) {
+		writeError(w, http.StatusConflict, "already_solved", "This lab is already solved for your client.")
+		return
+	}
+	if errors.Is(err, store.ErrNotChallenge) {
+		writeError(w, http.StatusBadRequest, "not_challenge", "This lab does not accept a flag.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+
+	if !result.Correct {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"correct": false,
+			"message": "Flag rejected. Check the format and try again.",
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"correct":       true,
+		"message":       "Flag accepted. Vault cracked.",
+		"pointsAwarded": result.PointsAwarded,
+		"xp":            result.XP,
+	})
+}
+
+func (a *API) handleComplete(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if !slugPattern.MatchString(slug) {
+		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid lab slug.")
+		return
+	}
+
+	cid := clientID(r)
+	if cid == "" {
+		writeError(w, http.StatusBadRequest, "missing_client", "A valid X-Client-Id header is required.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	result, err := a.store.CompleteLab(ctx, slug, cid)
+	if errors.Is(err, store.ErrAlreadySolved) {
+		writeError(w, http.StatusConflict, "already_completed", "This lab is already marked complete.")
+		return
+	}
+	if errors.Is(err, store.ErrNotManual) {
+		writeError(w, http.StatusBadRequest, "flag_required", "Challenge labs are completed by submitting a flag.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"completed": true,
+		"message":   "Lab marked complete. Progress synced.",
+		"xp":        result.XP,
+	})
+}
+
+func (a *API) handleTracks(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	tracks, err := a.store.Tracks(ctx, clientID(r))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": tracks})
+}
+
+func (a *API) handleProfile(w http.ResponseWriter, r *http.Request) {
+	cid := clientID(r)
+	if cid == "" {
+		writeError(w, http.StatusBadRequest, "missing_client", "A valid X-Client-Id header is required.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	profile, err := a.store.Profile(ctx, cid)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, profile)
+}
+
+func (a *API) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	lb, err := a.store.Leaderboard(ctx, clientID(r))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, lb)
+}
+
+// --------------------------------------------------------------------------
+// helpers
+
+func (a *API) requestContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), 8*time.Second)
+}
+
+func (a *API) fail(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Lab not found.")
+		return
+	}
+	slog.Error("request failed", "err", err)
+	writeError(w, http.StatusInternalServerError, "internal_error", "Something went wrong on our side.")
+}
+
+func clientID(r *http.Request) string {
+	id := strings.TrimSpace(r.Header.Get("X-Client-Id"))
+	if id == "" {
+		id = strings.TrimSpace(r.URL.Query().Get("clientId"))
+	}
+	if clientIDPattern.MatchString(id) {
+		return id
+	}
+	return ""
+}
+
+func clampInt(raw string, fallback, min, max int) int {
+	if raw == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	if n < min {
+		return min
+	}
+	if n > max {
+		return max
+	}
+	return n
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]string{
+		"error":   code,
+		"message": message,
+	})
+}
+
+// --------------------------------------------------------------------------
+// middleware
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (a *API) logger(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		slog.Info("request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds(),
+			"ip", clientIP(r),
+		)
+	})
+}
+
+func (a *API) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if err := recover(); err != nil {
+				slog.Error("panic recovered", "err", err, "path", r.URL.Path)
+				writeError(w, http.StatusInternalServerError, "internal_error", "Something went wrong on our side.")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// cors allows exact origins plus simple wildcard patterns such as
+// https://*.vercel.app, which keeps preview deployments working.
+func cors(allowed []string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && originAllowed(origin, allowed) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Client-Id")
+			w.Header().Set("Access-Control-Max-Age", "86400")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func originAllowed(origin string, allowed []string) bool {
+	for _, pattern := range allowed {
+		if pattern == "*" || pattern == origin {
+			return true
+		}
+		if star := strings.Index(pattern, "*"); star >= 0 {
+			prefix, suffix := pattern[:star], pattern[star+1:]
+			if strings.HasPrefix(origin, prefix) && strings.HasSuffix(origin, suffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func clientIP(r *http.Request) string {
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		if first, _, ok := strings.Cut(forwarded, ","); ok {
+			return strings.TrimSpace(first)
+		}
+		return strings.TrimSpace(forwarded)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// --------------------------------------------------------------------------
+// rate limiting
+
+type limiter struct {
+	mu      sync.Mutex
+	buckets map[string]*bucket
+}
+
+type bucket struct {
+	count int
+	reset time.Time
+}
+
+func newLimiter() *limiter {
+	return &limiter{buckets: make(map[string]*bucket, 128)}
+}
+
+func (l *limiter) allow(key string, limit int, window time.Duration) (bool, time.Duration) {
+	now := time.Now()
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if len(l.buckets) > 10000 {
+		for k, b := range l.buckets {
+			if now.After(b.reset) {
+				delete(l.buckets, k)
+			}
+		}
+	}
+
+	b, ok := l.buckets[key]
+	if !ok || now.After(b.reset) {
+		l.buckets[key] = &bucket{count: 1, reset: now.Add(window)}
+		return true, window
+	}
+	if b.count >= limit {
+		return false, time.Until(b.reset)
+	}
+	b.count++
+	return true, time.Until(b.reset)
+}

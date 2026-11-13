@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lab Catalog · Skeler Labs</title>
+  <meta name="description" content="Browse every Skeler Labs operation — downloadable appliances, hosted vulnerable targets and standalone challenges. Filter by delivery, difficulty and platform.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Catalog <span class="slash">/</span> All operations</div>
+        <h1>Every lab, one shelf.</h1>
+        <p class="page-sub">
+          Downloadable appliances, hosted targets and standalone challenges. Filter by delivery,
+          difficulty or platform — progress stays on this device.
+        </p>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="tracks.html"><span data-icon="route"></span>Browse tracks</a>
+        <button class="btn btn-primary" type="button" data-random><span data-icon="spark"></span>Random operation</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="tabs" data-tabs role="tablist" aria-label="Filter by delivery"></div>
+      <div class="toolbar" data-toolbar></div>
+      <div class="results-meta" data-results-meta aria-live="polite">Loading catalog…</div>
+      <div class="chip-row" data-track-banner style="margin-top:0"></div>
+      <div data-results>
+        <div class="lab-grid">
+          <div class="skel" style="height:312px"></div>
+          <div class="skel" style="height:312px"></div>
+          <div class="skel" style="height:312px"></div>
+          <div class="skel" style="height:312px"></div>
+          <div class="skel" style="height:312px"></div>
+          <div class="skel" style="height:312px"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/shell.js"></script>
+  <script src="assets/js/labs.js"></script>
+</body>
+</html>

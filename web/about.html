@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manual · Skeler Labs</title>
+  <meta name="description" content="How Skeler Labs works: delivery types, anonymous identity, XP, streaks, flag format and the JSON API that powers the platform.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Manual <span class="slash">/</span> Operating notes</div>
+        <h1>Read this before you break anything.</h1>
+        <p class="page-sub">
+          Skeler Labs is a catalog, not a hosting provider. Every entry tells you exactly how it is
+          delivered — a file, a public target, or a challenge — and every solve is recorded against
+          an anonymous identity on this device.
+        </p>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="labs.html"><span data-icon="layers"></span>Open catalog</a>
+        <a class="btn btn-primary" href="labs.html?type=challenge">Try the demo flag<span data-icon="arrowRight"></span></a>
+      </div>
+    </div>
+
+    <div class="manual-grid">
+      <article class="card manual-card">
+        <h3><span data-icon="layers"></span>Three delivery types</h3>
+        <p>Download an appliance, launch a hosted target, or submit a flag. The badge on every card tells you which one you are walking into.</p>
+        <ul>
+          <li><strong>Download</strong> — you run it on your own machine.</li>
+          <li><strong>Hosted</strong> — a public instance, opened in a new tab.</li>
+          <li><strong>Challenge</strong> — a briefing, a flag, and XP.</li>
+        </ul>
+      </article>
+      <article class="card manual-card">
+        <h3><span data-icon="fingerprint"></span>Anonymous by default</h3>
+        <p>No signup, email or password. A client ID is generated in your browser and sent as <code>X-Client-Id</code> on every request.</p>
+        <p>Clearing local storage or resetting the identity creates a new record. Old resolves stay with the old client and cannot be merged automatically.</p>
+      </article>
+      <article class="card manual-card">
+        <h3><span data-icon="target"></span>XP without noise</h3>
+        <p>Challenges award XP. Downloads and hosted labs award none — they are practice, not score. Marking them complete still counts toward catalog clearance and track progress.</p>
+        <p>Levels and streaks are derived from solves, never stored as mutable counters.</p>
+      </article>
+    </div>
+
+    <section class="card info-card">
+      <h2><span data-icon="info"></span>What each delivery means</h2>
+      <div class="prose">
+        <h3>Download</h3>
+        <p>
+          The access panel exposes the artifact format, size and checksum. Skeler does not host lab
+          machines: the file is served by the operator, an object store or a release host. The demo
+          catalog returns a clearly labelled manifest placeholder instead of a real appliance so the
+          flow can be tested end to end.
+        </p>
+        <h3>Hosted</h3>
+        <p>
+          The launch button opens an external public instance in a new tab. Nothing runs on Skeler
+          infrastructure and no data you enter on a third-party target is stored by us. Treat those
+          targets with the same rules of engagement as any public practice site.
+        </p>
+        <h3>Challenge</h3>
+        <p>
+          A challenge has a briefing, optional progressive hints and a flag hash stored server-side.
+          Submission is rate limited, hashed, and recorded once per client. Correct answers award XP
+          and immediately update your level, streak and leaderboard position.
+        </p>
+      </div>
+    </section>
+
+    <section class="card info-card">
+      <h2><span data-icon="flag"></span>Flag format</h2>
+      <div class="prose">
+        <p>
+          Flags use <code>SKLER{...}</code> with lowercase words separated by underscores and no
+          spaces. Whitespace around the submitted value is trimmed; the rest must match exactly.
+          Hints do not reduce the award.
+        </p>
+      </div>
+      <div class="chip-row">
+        <span class="chip hot"><span data-icon="flag"></span>SKLER{b0ne_v4ult_0p3n}</span>
+        <button class="btn btn-sm" type="button" data-copy-flag>Copy demo flag</button>
+      </div>
+      <p class="form-hint" style="margin-top:8px">
+        The seeded Bone Vault challenge uses this flag. Submit it from the lab page to test XP
+        end to end. Replace it with a fresh hash before publishing a real challenge.
+      </p>
+    </section>
+
+    <div class="bottom-grid">
+      <section class="card info-card" id="api">
+        <h2><span data-icon="code"></span>JSON API</h2>
+        <p class="muted" style="font-size:11.5px;margin-bottom:10px">
+          Base URL <code data-api-base>http://localhost:8080</code>. All responses are JSON and
+          require no authentication. Mutating calls need a valid <code>X-Client-Id</code>.
+        </p>
+        <div class="table-wrap" style="background:transparent">
+          <table class="endpoint-table">
+            <thead><tr><th>Endpoint</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td>GET /api/health</td><td>Service and database status</td></tr>
+              <tr><td>GET /api/stats</td><td>Catalog counts by delivery type</td></tr>
+              <tr><td>GET /api/labs</td><td>Filterable catalog (<code>type</code>, <code>difficulty</code>, <code>os</code>, <code>q</code>, <code>track</code>, <code>sort</code>)</td></tr>
+              <tr><td>GET /api/labs/{slug}</td><td>Full briefing, hints and tracks</td></tr>
+              <tr><td>GET /api/labs/{slug}/download</td><td>Redirect or placeholder manifest</td></tr>
+              <tr><td>POST /api/labs/{slug}/submit</td><td>Submit a flag as <code>{"flag":"SKLER{...}"}</code></td></tr>
+              <tr><td>POST /api/labs/{slug}/complete</td><td>Self-mark a hosted or download lab</td></tr>
+              <tr><td>GET /api/tracks</td><td>Tracks with per-client progress</td></tr>
+              <tr><td>GET /api/profile</td><td>XP, level, streak and solved labs</td></tr>
+              <tr><td>GET /api/leaderboard</td><td>Top operators plus your position</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="code-block" data-api-example style="margin-top:12px">Loading example…</div>
+      </section>
+
+      <article class="card cycle-card">
+        <div class="card-head"><h3>Live status</h3><span>Neon · Render</span></div>
+        <div class="access-rows">
+          <div class="access-row">
+            <span>API</span>
+            <strong>
+              <span class="status-chip" style="height:24px">
+                <span class="dot" data-api-dot></span>
+                <span data-api-status>Checking</span>
+              </span>
+            </strong>
+          </div>
+          <div class="access-row"><span>Database</span><strong data-api-db>—</strong></div>
+          <div class="access-row"><span>Version</span><strong data-api-version>—</strong></div>
+          <div class="access-row"><span>Environment</span><strong data-api-env>—</strong></div>
+        </div>
+        <p class="muted" style="font-size:11px;line-height:1.55;margin-top:12px">
+          The front end is static and can outlive the API. If the uplink drops, the catalog and your
+          dossier will show a degraded state rather than stale data.
+        </p>
+      </article>
+    </div>
+
+    <section class="card info-card">
+      <h2><span data-icon="database"></span>This is a demo catalog</h2>
+      <div class="prose">
+        <p>
+          The five seeded operations are disposable scaffolding: two hosted entries pointing at
+          public practice sites, two download entries returning placeholder manifests, and one live
+          challenge. The leaderboard is seeded with eight fictional operators so ranking can be
+          verified before real traffic arrives.
+        </p>
+        <p>
+          When the real labs are ready, point the download entries at their artifacts and mark them
+          non-demo. No redeploy is needed — the API reads the row on every request.
+        </p>
+      </div>
+      <div class="code-block" style="margin-top:12px"><span class="c">-- publish a real artifact without touching the frontend</span>
+<span class="k">update</span> labs
+   <span class="k">set</span> download_url    = 'https://cdn.example.com/skelera-vm.ova',
+       download_size_mb = 2140,
+       download_sha256  = '&lt;sha256 of the artifact&gt;',
+       is_demo          = false
+ <span class="k">where</span> slug = 'skelera-vm';</div>
+      <p class="form-hint" style="margin-top:10px">
+        Full deployment and seeding notes live in the repository README.
+      </p>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/shell.js"></script>
+  <script src="assets/js/about.js"></script>
+</body>
+</html>

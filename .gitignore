@@ -1,0 +1,20 @@
+# secrets
+api/.env
+.env
+.env.local
+
+# builds
+api/bin/
+api/tmp/
+*.exe
+*.test
+
+# deps
+node_modules/
+
+# tooling
+.vercel
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

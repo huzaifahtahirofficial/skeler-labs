@@ -1,0 +1,579 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrNotFound      = errors.New("not found")
+	ErrAlreadySolved = errors.New("already solved")
+	ErrNotChallenge  = errors.New("not a flag challenge")
+	ErrNotManual     = errors.New("cannot be completed manually")
+)
+
+// Store owns every database query used by the API.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+func New(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool}
+}
+
+func (s *Store) Ping(ctx context.Context) error {
+	return s.pool.Ping(ctx)
+}
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+const labColumns = `
+    l.id, l.slug, l.title, l.tagline, l.description, l.lab_type, l.difficulty,
+    l.os, l.category, l.points, l.rating::float8, l.solves_count, l.likes,
+    coalesce(l.badge, ''), l.release_date::text, l.featured, l.is_demo,
+    coalesce(l.download_url, ''), coalesce(l.download_format, ''),
+    coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
+    coalesce(l.hosted_url, ''), coalesce(l.hosted_provider, ''),
+    (l.flag_sha256 is not null),
+    (select count(*)::int from lab_hints h where h.lab_id = l.id)`
+
+func scanLab(row scanner) (Lab, error) {
+	var l Lab
+	err := row.Scan(
+		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.LabType,
+		&l.Difficulty, &l.OS, &l.Category, &l.Points, &l.Rating, &l.Solves,
+		&l.Likes, &l.Badge, &l.ReleaseDate, &l.Featured, &l.IsDemo,
+		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
+		&l.hostedURL, &l.hostedProvider, &l.hasFlag, &l.hintCount,
+	)
+	if err != nil {
+		return Lab{}, err
+	}
+	l.derive()
+	return l, nil
+}
+
+// LabFilter is the validated input for ListLabs.
+type LabFilter struct {
+	Type       string
+	Difficulty string
+	OS         string
+	Query      string
+	Track      string
+	Sort       string
+	Limit      int
+	Offset     int
+	ClientID   string
+}
+
+func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
+	where := []string{"l.is_active"}
+	args := make([]any, 0, 8)
+
+	if f.Type != "" {
+		args = append(args, f.Type)
+		where = append(where, fmt.Sprintf("l.lab_type = $%d", len(args)))
+	}
+	if f.Difficulty != "" {
+		args = append(args, f.Difficulty)
+		where = append(where, fmt.Sprintf("l.difficulty = $%d", len(args)))
+	}
+	if f.OS != "" {
+		args = append(args, f.OS)
+		where = append(where, fmt.Sprintf("l.os = $%d", len(args)))
+	}
+	if f.Query != "" {
+		args = append(args, "%"+f.Query+"%")
+		n := len(args)
+		where = append(where, fmt.Sprintf(
+			"(l.title ilike $%d or l.tagline ilike $%d or l.category ilike $%d or l.os ilike $%d)",
+			n, n, n, n,
+		))
+	}
+	if f.Track != "" {
+		args = append(args, f.Track)
+		where = append(where, fmt.Sprintf(
+			"exists (select 1 from track_labs tl join tracks t on t.id = tl.track_id where tl.lab_id = l.id and t.slug = $%d)",
+			len(args),
+		))
+	}
+
+	whereSQL := strings.Join(where, " and ")
+
+	var total int
+	if err := s.pool.QueryRow(ctx,
+		"select count(*)::int from labs l where "+whereSQL, args...,
+	).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count labs: %w", err)
+	}
+
+	order := "l.featured desc, l.release_date desc, l.title asc"
+	switch f.Sort {
+	case "points":
+		order = "l.points desc, l.release_date desc"
+	case "rating":
+		order = "l.rating desc, l.solves_count desc"
+	case "az":
+		order = "l.title asc"
+	case "newest", "":
+		order = "l.featured desc, l.release_date desc, l.title asc"
+	}
+
+	args = append(args, f.Limit, f.Offset)
+	query := "select " + labColumns + " from labs l where " + whereSQL +
+		fmt.Sprintf(" order by %s limit $%d offset $%d", order, len(args)-1, len(args))
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list labs: %w", err)
+	}
+	defer rows.Close()
+
+	labs := make([]Lab, 0, f.Limit)
+	for rows.Next() {
+		lab, err := scanLab(rows)
+		if err != nil {
+			return nil, 0, fmt.Errorf("scan lab: %w", err)
+		}
+		labs = append(labs, lab)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate labs: %w", err)
+	}
+
+	if f.ClientID != "" {
+		solved, err := s.solvedSlugs(ctx, f.ClientID)
+		if err != nil {
+			return nil, 0, err
+		}
+		for i := range labs {
+			labs[i].Solved = solved[labs[i].Slug]
+		}
+	}
+
+	return labs, total, nil
+}
+
+func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) {
+	row := s.pool.QueryRow(ctx,
+		"select "+labColumns+" from labs l where l.slug = $1 and l.is_active", slug)
+
+	lab, err := scanLab(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Lab{}, ErrNotFound
+	}
+	if err != nil {
+		return Lab{}, fmt.Errorf("get lab: %w", err)
+	}
+
+	hintRows, err := s.pool.Query(ctx,
+		`select position, body from lab_hints where lab_id = $1 order by position`, lab.ID)
+	if err != nil {
+		return Lab{}, fmt.Errorf("lab hints: %w", err)
+	}
+	defer hintRows.Close()
+	for hintRows.Next() {
+		var h Hint
+		if err := hintRows.Scan(&h.Position, &h.Body); err != nil {
+			return Lab{}, fmt.Errorf("scan hint: %w", err)
+		}
+		lab.Hints = append(lab.Hints, h)
+	}
+
+	trackRows, err := s.pool.Query(ctx, `
+		select t.slug, t.title
+		from track_labs tl
+		join tracks t on t.id = tl.track_id
+		where tl.lab_id = $1
+		order by t.sort_order`, lab.ID)
+	if err != nil {
+		return Lab{}, fmt.Errorf("lab tracks: %w", err)
+	}
+	defer trackRows.Close()
+	for trackRows.Next() {
+		var t TrackRef
+		if err := trackRows.Scan(&t.Slug, &t.Title); err != nil {
+			return Lab{}, fmt.Errorf("scan lab track: %w", err)
+		}
+		lab.Tracks = append(lab.Tracks, t)
+	}
+
+	if clientID != "" {
+		var solved bool
+		if err := s.pool.QueryRow(ctx,
+			`select exists (select 1 from solves where client_id = $1 and lab_id = $2)`,
+			clientID, lab.ID,
+		).Scan(&solved); err != nil {
+			return Lab{}, fmt.Errorf("solve lookup: %w", err)
+		}
+		lab.Solved = solved
+	}
+
+	return lab, nil
+}
+
+func (s *Store) Stats(ctx context.Context) (Stats, error) {
+	var st Stats
+	err := s.pool.QueryRow(ctx, `
+		select
+			count(*)::int,
+			count(*) filter (where lab_type = 'download')::int,
+			count(*) filter (where lab_type = 'hosted')::int,
+			count(*) filter (where lab_type = 'challenge')::int,
+			coalesce(sum(points), 0)::int
+		from labs where is_active`,
+	).Scan(&st.Total, &st.Downloads, &st.Hosted, &st.Challenges, &st.PointsAvailable)
+	if err != nil {
+		return Stats{}, fmt.Errorf("stats: %w", err)
+	}
+	return st, nil
+}
+
+func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
+	rows, err := s.pool.Query(ctx, `
+		select slug, title, tagline, description, difficulty, icon, accent
+		from tracks order by sort_order`)
+	if err != nil {
+		return nil, fmt.Errorf("tracks: %w", err)
+	}
+	defer rows.Close()
+
+	tracks := make([]Track, 0, 8)
+	index := make(map[string]int, 8)
+	for rows.Next() {
+		var t Track
+		if err := rows.Scan(&t.Slug, &t.Title, &t.Tagline, &t.Description,
+			&t.Difficulty, &t.Icon, &t.Accent); err != nil {
+			return nil, fmt.Errorf("scan track: %w", err)
+		}
+		t.Labs = []TrackLab{}
+		index[t.Slug] = len(tracks)
+		tracks = append(tracks, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	solved := map[string]bool{}
+	if clientID != "" {
+		solved, err = s.solvedSlugs(ctx, clientID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	memberRows, err := s.pool.Query(ctx, `
+		select t.slug, l.slug, l.title, l.difficulty, l.lab_type, l.points
+		from track_labs tl
+		join tracks t on t.id = tl.track_id
+		join labs l on l.id = tl.lab_id
+		where l.is_active
+		order by t.sort_order, tl.position`)
+	if err != nil {
+		return nil, fmt.Errorf("track labs: %w", err)
+	}
+	defer memberRows.Close()
+
+	for memberRows.Next() {
+		var trackSlug string
+		var lab TrackLab
+		if err := memberRows.Scan(&trackSlug, &lab.Slug, &lab.Title,
+			&lab.Difficulty, &lab.LabType, &lab.Points); err != nil {
+			return nil, fmt.Errorf("scan track lab: %w", err)
+		}
+		lab.Solved = solved[lab.Slug]
+		if i, ok := index[trackSlug]; ok {
+			tracks[i].Labs = append(tracks[i].Labs, lab)
+			tracks[i].LabCount++
+			if lab.Solved {
+				tracks[i].SolvedCount++
+			}
+		}
+	}
+	return tracks, memberRows.Err()
+}
+
+func (s *Store) Profile(ctx context.Context, clientID string) (Profile, error) {
+	rows, err := s.pool.Query(ctx, `
+		select l.slug, l.title, l.lab_type, s.points, s.solved_at
+		from solves s
+		join labs l on l.id = s.lab_id
+		where s.client_id = $1
+		order by s.solved_at desc`, clientID)
+	if err != nil {
+		return Profile{}, fmt.Errorf("profile solves: %w", err)
+	}
+	defer rows.Close()
+
+	p := Profile{
+		ClientID:   clientID,
+		Handle:     handleFor(clientID),
+		SolvedLabs: []Solve{},
+	}
+	times := make([]time.Time, 0, 8)
+	for rows.Next() {
+		var sv Solve
+		if err := rows.Scan(&sv.Slug, &sv.Title, &sv.LabType, &sv.Points, &sv.SolvedAt); err != nil {
+			return Profile{}, fmt.Errorf("scan solve: %w", err)
+		}
+		p.XP += sv.Points
+		p.Solves++
+		p.SolvedLabs = append(p.SolvedLabs, sv)
+		times = append(times, sv.SolvedAt)
+		switch sv.LabType {
+		case "download":
+			p.Downloads++
+		case "hosted":
+			p.Hosted++
+		case "challenge":
+			p.Challenge++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return Profile{}, err
+	}
+
+	p.Level, p.Rank, p.XPIntoLevel, p.XPForNext = levelForXP(p.XP)
+	p.LevelStart = p.XP - p.XPIntoLevel
+	p.LevelEnd = p.LevelStart + p.XPForNext
+	p.StreakWeeks = streakWeeks(times)
+	return p, nil
+}
+
+func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, error) {
+	rows, err := s.pool.Query(ctx,
+		`select handle, country, xp from operators order by xp desc, handle asc limit 8`)
+	if err != nil {
+		return Leaderboard{}, fmt.Errorf("leaderboard: %w", err)
+	}
+	defer rows.Close()
+
+	lb := Leaderboard{Leaders: make([]LeaderRow, 0, 8)}
+	for rows.Next() {
+		var row LeaderRow
+		if err := rows.Scan(&row.Handle, &row.Country, &row.XP); err != nil {
+			return Leaderboard{}, fmt.Errorf("scan leader: %w", err)
+		}
+		row.Rank = len(lb.Leaders) + 1
+		lb.Leaders = append(lb.Leaders, row)
+	}
+	if err := rows.Err(); err != nil {
+		return Leaderboard{}, err
+	}
+
+	if clientID == "" {
+		return lb, nil
+	}
+
+	var xp int
+	if err := s.pool.QueryRow(ctx,
+		`select coalesce(sum(points), 0)::int from solves where client_id = $1`, clientID,
+	).Scan(&xp); err != nil {
+		return Leaderboard{}, fmt.Errorf("leader xp: %w", err)
+	}
+
+	var above int
+	if err := s.pool.QueryRow(ctx,
+		`select count(*)::int from operators where xp > $1`, xp,
+	).Scan(&above); err != nil {
+		return Leaderboard{}, fmt.Errorf("leader rank: %w", err)
+	}
+
+	lb.You = &LeaderYou{Handle: handleFor(clientID), XP: xp, Rank: above + 1}
+	return lb, nil
+}
+
+// SubmitFlag validates a challenge flag, records the solve and returns XP.
+func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag string) (SubmitResult, error) {
+	var labID, storedHash string
+	var points int
+	err := s.pool.QueryRow(ctx, `
+		select id::text, points, coalesce(flag_sha256, '')
+		from labs
+		where slug = $1 and lab_type = 'challenge' and is_active`, slug,
+	).Scan(&labID, &points, &storedHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SubmitResult{}, ErrNotFound
+	}
+	if err != nil {
+		return SubmitResult{}, fmt.Errorf("flag lookup: %w", err)
+	}
+	if storedHash == "" {
+		return SubmitResult{}, ErrNotChallenge
+	}
+
+	var solved bool
+	if err := s.pool.QueryRow(ctx,
+		`select exists (select 1 from solves where client_id = $1 and lab_id = $2)`,
+		clientID, labID,
+	).Scan(&solved); err != nil {
+		return SubmitResult{}, fmt.Errorf("solve check: %w", err)
+	}
+	if solved {
+		return SubmitResult{}, ErrAlreadySolved
+	}
+
+	sum := sha256.Sum256([]byte(strings.TrimSpace(flag)))
+	got := hex.EncodeToString(sum[:])
+	if subtle.ConstantTimeCompare([]byte(got), []byte(storedHash)) != 1 {
+		return SubmitResult{Correct: false}, nil
+	}
+
+	tag, err := s.pool.Exec(ctx, `
+		insert into solves (client_id, lab_id, points)
+		values ($1, $2, $3)
+		on conflict (client_id, lab_id) do nothing`, clientID, labID, points)
+	if err != nil {
+		return SubmitResult{}, fmt.Errorf("record solve: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return SubmitResult{}, ErrAlreadySolved
+	}
+
+	xp, err := s.totalXP(ctx, clientID)
+	if err != nil {
+		return SubmitResult{}, err
+	}
+	return SubmitResult{Correct: true, PointsAwarded: points, XP: xp}, nil
+}
+
+// CompleteLab records a self-reported completion for download/hosted labs.
+func (s *Store) CompleteLab(ctx context.Context, slug, clientID string) (CompleteResult, error) {
+	var labID, labType string
+	err := s.pool.QueryRow(ctx,
+		`select id::text, lab_type from labs where slug = $1 and is_active`, slug,
+	).Scan(&labID, &labType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CompleteResult{}, ErrNotFound
+	}
+	if err != nil {
+		return CompleteResult{}, fmt.Errorf("complete lookup: %w", err)
+	}
+	if labType == "challenge" {
+		return CompleteResult{}, ErrNotManual
+	}
+
+	tag, err := s.pool.Exec(ctx, `
+		insert into solves (client_id, lab_id, points)
+		values ($1, $2, 0)
+		on conflict (client_id, lab_id) do nothing`, clientID, labID)
+	if err != nil {
+		return CompleteResult{}, fmt.Errorf("record completion: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return CompleteResult{}, ErrAlreadySolved
+	}
+
+	xp, err := s.totalXP(ctx, clientID)
+	if err != nil {
+		return CompleteResult{}, err
+	}
+	return CompleteResult{XP: xp}, nil
+}
+
+func (s *Store) totalXP(ctx context.Context, clientID string) (int, error) {
+	var xp int
+	if err := s.pool.QueryRow(ctx,
+		`select coalesce(sum(points), 0)::int from solves where client_id = $1`, clientID,
+	).Scan(&xp); err != nil {
+		return 0, fmt.Errorf("total xp: %w", err)
+	}
+	return xp, nil
+}
+
+func (s *Store) solvedSlugs(ctx context.Context, clientID string) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, `
+		select l.slug from solves s join labs l on l.id = s.lab_id
+		where s.client_id = $1`, clientID)
+	if err != nil {
+		return nil, fmt.Errorf("solves: %w", err)
+	}
+	defer rows.Close()
+
+	solved := map[string]bool{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, fmt.Errorf("scan solve slug: %w", err)
+		}
+		solved[slug] = true
+	}
+	return solved, rows.Err()
+}
+
+func levelForXP(xp int) (level int, rank string, into, span int) {
+	const step = 40
+	if xp < 0 {
+		xp = 0
+	}
+	level = int(math.Sqrt(float64(xp)/step)) + 1
+	start := step * (level - 1) * (level - 1)
+	end := step * level * level
+	into = xp - start
+	span = end - start
+
+	switch {
+	case level >= 15:
+		rank = "Skeler Elite"
+	case level >= 10:
+		rank = "Phantom"
+	case level >= 7:
+		rank = "Specialist"
+	case level >= 4:
+		rank = "Operator"
+	default:
+		rank = "Initiate"
+	}
+	return
+}
+
+func streakWeeks(times []time.Time) int {
+	if len(times) == 0 {
+		return 0
+	}
+	weeks := make(map[string]bool, len(times))
+	for _, t := range times {
+		weeks[weekKey(t)] = true
+	}
+
+	now := time.Now().UTC()
+	offset := 0
+	if !weeks[weekKey(now)] {
+		offset = 7
+	}
+
+	count := 0
+	for i := 0; i < 104; i++ {
+		key := weekKey(now.AddDate(0, 0, -7*i-offset))
+		if !weeks[key] {
+			break
+		}
+		count++
+	}
+	return count
+}
+
+func weekKey(t time.Time) string {
+	year, week := t.ISOWeek()
+	return fmt.Sprintf("%d-%02d", year, week)
+}
+
+func handleFor(clientID string) string {
+	suffix := clientID
+	if len(suffix) > 6 {
+		suffix = suffix[len(suffix)-6:]
+	}
+	return "agent_" + suffix
+}

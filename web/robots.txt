@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Skeler Labs is a training catalog. Crawl the catalog and tracks freely;
+# there is nothing private here.

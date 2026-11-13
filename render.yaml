@@ -1,0 +1,25 @@
+# Render blueprint — Go API for Skeler Labs.
+# Create a Blueprint from this file, then paste the Neon pooled connection
+# string into DATABASE_URL (it is marked sync:false on purpose).
+services:
+  - type: web
+    name: skeler-labs-api
+    runtime: go
+    plan: free
+    region: singapore
+    rootDir: api
+    buildCommand: go build -trimpath -o bin/skeler-api ./cmd/api
+    startCommand: ./bin/skeler-api
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://skelerlabs.vercel.app,https://*.vercel.app,http://localhost:3000,http://127.0.0.1:3000
+      - key: APP_ENV
+        value: production
+      - key: APP_VERSION
+        value: "1.0.0"
+      - key: AUTO_MIGRATE
+        value: "true"
