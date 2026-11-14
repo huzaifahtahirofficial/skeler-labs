@@ -1,7 +1,6 @@
 window.SKELER_CONFIG = {
-  /* Point this at the Render URL after you deploy the Go API:
-     https://skeler-labs-api.onrender.com                                      */
-  apiBase: "http://localhost:8080",
+  /* Live Go API on Render. Use http://localhost:8080 when running locally.  */
+  apiBase: "https://skeler-labs-api.onrender.com",
 
   /* Shows the "Demo catalog" chip and powers copy that mentions demo data.
      Set to false once the seeded labs have been replaced with real ones.     */
