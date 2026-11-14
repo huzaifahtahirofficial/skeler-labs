@@ -10,7 +10,7 @@ services:
     rootDir: api
     buildCommand: go build -trimpath -o bin/skeler-api ./cmd/api
     startCommand: ./bin/skeler-api
-    healthCheckPath: /api/health
+    healthCheckPath: /api/ping
     autoDeploy: true
     envVars:
       - key: DATABASE_URL

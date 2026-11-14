@@ -1,0 +1,49 @@
+name: Keep API warm
+
+# Render's free plan sleeps a service after ~15 minutes without traffic, and the
+# first request after that pays a 30-60s cold start. This job holds the instance
+# warm by pinging the dependency-free /api/ping endpoint every five minutes.
+#
+# The 6-hour loop is deliberate: each scheduled run bills its full duration
+# against the private repository's 2,000 monthly Actions minutes, so four
+# ~5h50m runs a day (~1,400 min/month) costs far less than a `*/5` cron, which
+# would be ~8,600 runs. /api/ping never touches Postgres, so Neon is still free
+# to suspend and stay inside its compute quota.
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-warm
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - name: Ping /api/ping every five minutes
+        env:
+          API_URL: https://skeler-labs-api.onrender.com/api/ping
+        run: |
+          deadline=$((SECONDS + 350 * 60))
+          misses=0
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$API_URL" || echo 000)
+            echo "$(date -u +%FT%TZ) ping -> $code"
+            if [ "$code" = "200" ]; then
+              misses=0
+            else
+              misses=$((misses + 1))
+            fi
+            if [ "$misses" -ge 5 ]; then
+              echo "API unreachable five times in a row; stopping this run." >&2
+              exit 1
+            fi
+            sleep 300
+          done
