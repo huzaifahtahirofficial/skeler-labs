@@ -18,6 +18,8 @@ not inflate the XP ladder.
 - **Frontend:** static HTML/CSS/JS, no build step
 - **Deploy:** Render (API) + Vercel (frontend)
 
+**Live:** https://skelerlabs.vercel.app · API https://skeler-labs-api.onrender.com (`/api/health`)
+
 ---
 
 ## Repository layout
@@ -422,6 +424,19 @@ redeploy the frontend. The API is catalog-agnostic — no code changes are requi
 ---
 
 ## Deployment
+
+### Current live deployment
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Frontend | https://skelerlabs.vercel.app | Vercel project `skelerlabs`, Git-connected, Root Directory `web` |
+| API | https://skeler-labs-api.onrender.com | Render service `skeler-labs-api` (`srv-dbs88ulg1s2s73efs72g`), Singapore, free |
+| Database | Neon `red-grass-29279469` / `skeler_labs` | pooled `?sslmode=require` string in `DATABASE_URL` |
+
+Pushes to `master` deploy both halves automatically (Render auto-deploy + Vercel Git integration).
+`web/config.js` holds the API base URL and must be updated if the Render service is renamed.
+
+The steps below reproduce this setup from scratch.
 
 ### 1. Neon
 
