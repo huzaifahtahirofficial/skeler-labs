@@ -94,7 +94,10 @@
   }
 
   function adminApi(path, options) {
-    const opts = Object.assign({}, options || {});
+    // Admin calls authenticate with the shared token or an admin session. A
+    // 401 here means "unlock again", not "sign out", so never let the shared
+    // API client bounce the whole page to the login screen.
+    const opts = Object.assign({ skipAuthRedirect: true }, options || {});
     // A signed-in admin already carries a session token through S.api. The
     // shared ADMIN_TOKEN remains as a fallback for automation and older tabs.
     if (state.token) {
@@ -161,6 +164,7 @@
       gateInput.value = "";
       showApp();
       await load();
+      await loadUsers();
     } catch (err) {
       state.token = "";
       setMsg(gateMsg, err.status === 401 ? "That token was rejected." : err.message, "bad");

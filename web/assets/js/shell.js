@@ -31,7 +31,7 @@
       : '<a class="agent-mini" href="account.html" data-agent-mini>' +
           '<span data-agent-avatar>' + S.avatar(user.handle) + "</span>" +
           '<span class="agent-mini-info">' +
-            "<strong>" + S.escape(user.handle) + "</strong>" +
+            '<strong data-agent-handle>' + S.escape(user.handle) + "</strong>" +
             '<span data-agent-meta>Level — · Initiate</span>' +
           "</span>" +
           '<span class="tier-tag" data-agent-level>LVL —</span>' +
@@ -116,12 +116,12 @@
       : '<div class="account-menu" data-account-menu>' +
           '<button class="agent-pill" type="button" data-account-toggle aria-haspopup="menu" aria-expanded="false">' +
             '<span data-agent-avatar-pill>' + S.avatar(user.handle, "sm") + "</span>" +
-            '<span class="handle">' + S.escape(user.handle) + "</span>" +
+            '<span class="handle" data-agent-handle-pill>' + S.escape(user.handle) + "</span>" +
             S.icon("chevronDown") +
           "</button>" +
           '<div class="menu-pop" data-account-pop hidden role="menu">' +
             '<div class="menu-id">' +
-              "<strong>" + S.escape(user.handle) + "</strong>" +
+              '<strong data-agent-handle-menu>' + S.escape(user.handle) + "</strong>" +
               "<span>" + S.escape(user.email) + "</span>" +
             "</div>" +
             '<a class="menu-item" href="account.html" role="menuitem">' + S.icon("fingerprint") + "Account settings</a>" +

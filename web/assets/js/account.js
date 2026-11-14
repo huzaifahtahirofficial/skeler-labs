@@ -154,6 +154,9 @@
       const current = S.session();
       S.setSession({ token: current.token, expiresAt: current.expiresAt, user: data.user });
       document.querySelectorAll("[data-agent-handle]").forEach(function (el) { el.textContent = data.user.handle; });
+      document.querySelectorAll("[data-agent-handle-pill], [data-agent-handle-menu]").forEach(function (el) {
+        el.textContent = data.user.handle;
+      });
       document.querySelectorAll("[data-agent-avatar], [data-agent-avatar-pill]").forEach(function (el) {
         el.innerHTML = S.avatar(data.user.handle, el.hasAttribute("data-agent-avatar-pill") ? "sm" : "");
       });
