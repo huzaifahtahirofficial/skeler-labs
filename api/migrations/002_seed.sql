@@ -95,7 +95,7 @@ Objectives
 - Submit the passphrase in the standard flag format.
 
 Flag format
-SKLER{...} — lowercase words separated by underscores, no spaces. Submission is rate limited and each solve is recorded once per client.
+SKLER{...} — lowercase words separated by underscores, no spaces. Submission is rate limited and each solve is recorded once per account.
 
 Delivery
 Download the evidence set from the challenge brief once the real artifact is attached. For this demo, the flag below is live and can be submitted end to end.$desc$,

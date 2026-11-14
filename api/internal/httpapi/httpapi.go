@@ -41,13 +41,28 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/labs", a.handleLabs)
 	mux.HandleFunc("GET /api/labs/{slug}", a.handleLab)
 	mux.HandleFunc("GET /api/labs/{slug}/download", a.handleDownload)
-	mux.HandleFunc("POST /api/labs/{slug}/submit", a.handleSubmit)
-	mux.HandleFunc("POST /api/labs/{slug}/complete", a.handleComplete)
+	mux.HandleFunc("POST /api/labs/{slug}/submit", a.requireAuth(a.handleSubmit))
+	mux.HandleFunc("POST /api/labs/{slug}/complete", a.requireAuth(a.handleComplete))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
-	mux.HandleFunc("GET /api/profile", a.handleProfile)
+	mux.HandleFunc("GET /api/profile", a.requireAuth(a.handleProfile))
 	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
 
-	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, mux)))
+	mux.HandleFunc("POST /api/auth/register", a.handleRegister)
+	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
+	mux.HandleFunc("POST /api/auth/logout", a.handleLogout)
+	mux.HandleFunc("GET /api/auth/me", a.handleMe)
+	mux.HandleFunc("PATCH /api/auth/profile", a.requireAuth(a.handleUpdateProfile))
+	mux.HandleFunc("POST /api/auth/password", a.requireAuth(a.handleChangePassword))
+
+	mux.HandleFunc("GET /api/admin/session", a.requireAdmin(a.handleAdminSession))
+	mux.HandleFunc("GET /api/admin/labs", a.requireAdmin(a.handleAdminLabs))
+	mux.HandleFunc("POST /api/admin/labs", a.requireAdmin(a.handleAdminCreateLab))
+	mux.HandleFunc("PUT /api/admin/labs/{id}", a.requireAdmin(a.handleAdminUpdateLab))
+	mux.HandleFunc("DELETE /api/admin/labs/{id}", a.requireAdmin(a.handleAdminDeleteLab))
+	mux.HandleFunc("GET /api/admin/users", a.requireAdmin(a.handleAdminUsers))
+	mux.HandleFunc("PATCH /api/admin/users/{id}", a.requireAdmin(a.handleAdminUpdateUser))
+
+	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, a.withAuth(mux))))
 }
 
 var (
@@ -77,11 +92,24 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/labs",
 			"GET /api/labs/{slug}",
 			"GET /api/labs/{slug}/download",
-			"POST /api/labs/{slug}/submit",
-			"POST /api/labs/{slug}/complete",
 			"GET /api/tracks",
-			"GET /api/profile",
+			"POST /api/auth/register",
+			"POST /api/auth/login",
+			"POST /api/auth/logout",
+			"GET /api/auth/me",
+			"PATCH /api/auth/profile (bearer)",
+			"POST /api/auth/password (bearer)",
+			"GET /api/profile (bearer)",
 			"GET /api/leaderboard",
+			"POST /api/labs/{slug}/submit (bearer)",
+			"POST /api/labs/{slug}/complete (bearer)",
+			"GET /api/admin/users (admin)",
+			"PATCH /api/admin/users/{id} (admin)",
+			"GET /api/admin/session (bearer)",
+			"GET /api/admin/labs (bearer)",
+			"POST /api/admin/labs (bearer)",
+			"PUT /api/admin/labs/{id} (bearer)",
+			"DELETE /api/admin/labs/{id} (bearer)",
 		},
 	})
 }
@@ -388,6 +416,9 @@ func (a *API) handleProfile(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	if user := userFrom(r); user != nil {
+		profile.Handle = user.Handle
+	}
 	writeJSON(w, http.StatusOK, profile)
 }
 
@@ -399,6 +430,9 @@ func (a *API) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, err)
 		return
+	}
+	if user := userFrom(r); user != nil && lb.You != nil {
+		lb.You.Handle = user.Handle
 	}
 	writeJSON(w, http.StatusOK, lb)
 }
@@ -420,6 +454,9 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 }
 
 func clientID(r *http.Request) string {
+	if user := userFrom(r); user != nil {
+		return user.ClientID
+	}
 	id := strings.TrimSpace(r.Header.Get("X-Client-Id"))
 	if id == "" {
 		id = strings.TrimSpace(r.URL.Query().Get("clientId"))
@@ -510,8 +547,8 @@ func cors(allowed []string, next http.Handler) http.Handler {
 		if origin != "" && originAllowed(origin, allowed) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Client-Id")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Client-Id, Authorization")
 			w.Header().Set("Access-Control-Max-Age", "86400")
 		}
 		if r.Method == http.MethodOptions {

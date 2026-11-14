@@ -39,6 +39,7 @@ type Lab struct {
 	Title       string  `json:"title"`
 	Tagline     string  `json:"tagline"`
 	Description string  `json:"description,omitempty"`
+	Thumbnail   string  `json:"thumbnail,omitempty"`
 	LabType     string  `json:"labType"`
 	Difficulty  string  `json:"difficulty"`
 	OS          string  `json:"os"`
@@ -120,11 +121,12 @@ type Track struct {
 }
 
 type Solve struct {
-	Slug     string    `json:"slug"`
-	Title    string    `json:"title"`
-	LabType  string    `json:"labType"`
-	Points   int       `json:"points"`
-	SolvedAt time.Time `json:"solvedAt"`
+	Slug      string    `json:"slug"`
+	Title     string    `json:"title"`
+	LabType   string    `json:"labType"`
+	Thumbnail string    `json:"thumbnail,omitempty"`
+	Points    int       `json:"points"`
+	SolvedAt  time.Time `json:"solvedAt"`
 }
 
 type Profile struct {
@@ -172,4 +174,96 @@ type SubmitResult struct {
 
 type CompleteResult struct {
 	XP int `json:"xp"`
+}
+
+// AdminLab is the full, unfiltered representation of a catalog row used by the
+// admin portal. Unlike Lab it includes inactive entries and never exposes the
+// flag hash, only whether one is set.
+type AdminLab struct {
+	ID          string  `json:"id"`
+	Slug        string  `json:"slug"`
+	Title       string  `json:"title"`
+	Tagline     string  `json:"tagline"`
+	Description string  `json:"description"`
+	Thumbnail   string  `json:"thumbnail"`
+	LabType     string  `json:"labType"`
+	Difficulty  string  `json:"difficulty"`
+	OS          string  `json:"os"`
+	Category    string  `json:"category"`
+	Points      int     `json:"points"`
+	Rating      float64 `json:"rating"`
+	Badge       string  `json:"badge"`
+	ReleaseDate string  `json:"releaseDate"`
+	Featured    bool    `json:"featured"`
+	IsDemo      bool    `json:"isDemo"`
+	IsActive    bool    `json:"isActive"`
+
+	DownloadURL    string `json:"downloadUrl"`
+	DownloadFormat string `json:"downloadFormat"`
+	DownloadSizeMB int    `json:"downloadSizeMb"`
+	DownloadSHA256 string `json:"downloadSha256"`
+
+	HostedURL      string `json:"hostedUrl"`
+	HostedProvider string `json:"hostedProvider"`
+
+	FlagSet bool     `json:"flagSet"`
+	Hints   []string `json:"hints"`
+	Tracks  []string `json:"tracks"`
+	Solves  int      `json:"solves"`
+
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// AdminTrack is the lightweight track descriptor used to build membership
+// checkboxes in the admin portal.
+type AdminTrack struct {
+	ID       string `json:"id"`
+	Slug     string `json:"slug"`
+	Title    string `json:"title"`
+	LabCount int    `json:"labCount"`
+}
+
+// AdminOverview summarises the whole catalog, including drafts.
+type AdminOverview struct {
+	Total           int `json:"total"`
+	Active          int `json:"active"`
+	Drafts          int `json:"drafts"`
+	Challenges      int `json:"challenges"`
+	Solves          int `json:"solves"`
+	PointsAvailable int `json:"pointsAvailable"`
+}
+
+// AdminLabInput is the validated payload accepted by the admin create/update
+// endpoints. FlagHash is already computed; an empty value keeps the stored
+// challenge hash on update.
+type AdminLabInput struct {
+	Slug        string
+	Title       string
+	Tagline     string
+	Description string
+	Thumbnail   string
+	LabType     string
+	Difficulty  string
+	OS          string
+	Category    string
+	Points      int
+	Rating      float64
+	Badge       string
+	ReleaseDate string
+	Featured    bool
+	IsActive    bool
+	IsDemo      bool
+
+	DownloadURL    string
+	DownloadFormat string
+	DownloadSizeMB int
+	DownloadSHA256 string
+
+	HostedURL      string
+	HostedProvider string
+
+	FlagHash string
+	Hints    []string
+	Tracks   []string
 }

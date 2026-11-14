@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Leaderboard · Skeler Labs</title>
-  <meta name="description" content="Anonymous Skeler Labs leaderboard, your live dossier, and a record of every solve on this device.">
+  <meta name="description" content="Skeler Labs leaderboard, your live operator dossier, and a record of every solve on your account.">
   <meta name="theme-color" content="#08080b">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -20,7 +22,7 @@
         <h1>The board doesn't care how you feel.</h1>
         <p class="page-sub">
           XP is earned from challenges and flag submissions. Hosted and download entries build
-          catalog clearance. Everything is tied to an anonymous client identity stored in this browser.
+          catalog clearance. Everything is tied to your account and follows you across devices.
         </p>
       </div>
       <div class="head-actions">
@@ -44,7 +46,7 @@
     <section class="section">
       <div class="section-head">
         <h2>Your solves <span class="count" data-solved-count>0</span></h2>
-        <span class="results-meta">Anonymous · this device</span>
+        <span class="results-meta">Signed in · this account</span>
       </div>
       <div data-solves>
         <div class="skel" style="height:160px"></div>
@@ -56,7 +58,7 @@
       <div class="manual-grid">
         <article class="card manual-card">
           <h3><span data-icon="target"></span>XP and levels</h3>
-          <p>Only challenge flags carry XP. Each solve is recorded once per client and feeds a level curve that starts at 40 XP per level and scales with the square of your level.</p>
+          <p>Only challenge flags carry XP. Each solve is recorded once per account and feeds a level curve that starts at 40 XP per level and scales with the square of your level.</p>
           <ul>
             <li>Initiate — levels 1–3</li>
             <li>Operator — levels 4–6</li>
@@ -74,9 +76,9 @@
           <h3><span data-icon="shield"></span>Fair play</h3>
           <ul>
             <li>Flag attempts are rate limited to eight per minute.</li>
-            <li>One solve per client per lab, enforced in the database.</li>
-            <li>No account, email or IP is stored with a solve.</li>
-            <li>Resetting your identity abandons the old record permanently.</li>
+            <li>One solve per account per lab, enforced in the database.</li>
+            <li>No IP address or browser fingerprint is stored with a solve.</li>
+            <li>Suspending an account revokes its sessions immediately.</li>
           </ul>
         </article>
       </div>

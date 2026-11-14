@@ -1,0 +1,437 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/skelersecurity/skeler-labs/internal/store"
+)
+
+const (
+	sessionCookieDays = 30
+	maxAuthBody       = 8 * 1024
+)
+
+var (
+	emailPattern  = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]{2,}$`)
+	handlePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{2,23}$`)
+
+	// Compared against when an email does not exist, so failed logins take a
+	// similar amount of time whether or not the account is real.
+	dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("skeler-timing-equaliser"), bcrypt.DefaultCost)
+)
+
+type authContextKey struct{}
+
+type authContext struct {
+	User      store.User
+	TokenHash string
+}
+
+func userFrom(r *http.Request) *store.User {
+	if auth, ok := r.Context().Value(authContextKey{}).(authContext); ok {
+		return &auth.User
+	}
+	return nil
+}
+
+func sessionHash(r *http.Request) string {
+	if auth, ok := r.Context().Value(authContextKey{}).(authContext); ok {
+		return auth.TokenHash
+	}
+	return ""
+}
+
+// withAuth resolves an optional bearer token into the request context. A bad or
+// expired token is simply treated as signed out; protected handlers then answer
+// 401 with a clear message.
+func (a *API) withAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := bearerToken(r)
+		if token == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		hash := hashToken(token)
+		user, err := a.store.UserBySession(r.Context(), hash)
+		if err != nil {
+			if errors.Is(err, store.ErrAccountSuspended) {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="skeler-labs"`)
+				writeError(w, http.StatusForbidden, "account_suspended", "This account is suspended.")
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		a.store.TouchSession(r.Context(), hash)
+		ctx := context.WithValue(r.Context(), authContextKey{}, authContext{User: user, TokenHash: hash})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (a *API) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if userFrom(r) == nil {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="skeler-labs"`)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func newSessionToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+type authUserPayload struct {
+	Token     string     `json:"token"`
+	ExpiresAt time.Time  `json:"expiresAt"`
+	User      store.User `json:"user"`
+}
+
+func (a *API) issueSession(w http.ResponseWriter, r *http.Request, user store.User, status int) {
+	raw, err := newSessionToken()
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	expires := time.Now().UTC().AddDate(0, 0, sessionCookieDays)
+	if err := a.store.CreateSession(r.Context(), user.ID, hashToken(raw),
+		r.UserAgent(), clientIP(r), expires); err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, status, authUserPayload{Token: raw, ExpiresAt: expires, User: user})
+}
+
+// --------------------------------------------------------------------------
+// handlers
+
+func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if ok, retry := a.limiter.allow("register:"+clientIP(r), 10, 10*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many sign-up attempts. Try again later.")
+		return
+	}
+
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+		Handle   string `json:"handle"`
+	}
+	if !decodeAuthBody(w, r, &body) {
+		return
+	}
+	body.Email = store.NormalizeEmail(body.Email)
+	body.Handle = strings.TrimSpace(body.Handle)
+
+	switch {
+	case !validEmail(body.Email):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_email", "Enter a valid email address.")
+		return
+	case len(body.Password) < 8:
+		writeError(w, http.StatusUnprocessableEntity, "weak_password", "Use at least 8 characters for your password.")
+		return
+	case len(body.Password) > 72:
+		writeError(w, http.StatusUnprocessableEntity, "weak_password", "Password must be 72 bytes or fewer.")
+		return
+	case body.Handle != "" && !handlePattern.MatchString(body.Handle):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_handle",
+			"Handles are 3–24 characters: letters, digits, dot, dash or underscore.")
+		return
+	}
+
+	if body.Handle == "" {
+		body.Handle = store.HandleFromEmail(body.Email)
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	user, err := a.store.CreateUser(ctx, body.Email, body.Handle, string(hash), "member")
+	if errors.Is(err, store.ErrEmailTaken) {
+		writeError(w, http.StatusConflict, "email_taken", "That email is already registered. Sign in instead.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.store.TouchLogin(ctx, user.ID)
+	user.LastLoginAt = timePtr(time.Now().UTC())
+	a.issueSession(w, r, user, http.StatusCreated)
+}
+
+func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if !decodeAuthBody(w, r, &body) {
+		return
+	}
+	body.Email = store.NormalizeEmail(body.Email)
+
+	limitKey := "login:" + clientIP(r) + ":" + body.Email
+	if ok, retry := a.limiter.allow(limitKey, 10, 5*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many sign-in attempts. Wait a few minutes.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	user, hash, err := a.store.UserByEmail(ctx, body.Email)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(body.Password))
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is incorrect.")
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)); err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is incorrect.")
+		return
+	}
+	if user.Status != "active" {
+		writeError(w, http.StatusForbidden, "account_suspended", "This account is suspended. Contact an administrator.")
+		return
+	}
+
+	a.store.TouchLogin(ctx, user.ID)
+	now := time.Now().UTC()
+	user.LastLoginAt = &now
+	a.issueSession(w, r, user, http.StatusOK)
+}
+
+func (a *API) handleLogout(w http.ResponseWriter, r *http.Request) {
+	hash := sessionHash(r)
+	if hash != "" {
+		if err := a.store.DeleteSession(r.Context(), hash); err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (a *API) handleMe(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="skeler-labs"`)
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Not signed in.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+}
+
+func (a *API) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+
+	var body struct {
+		Handle string `json:"handle"`
+	}
+	if !decodeAuthBody(w, r, &body) {
+		return
+	}
+	body.Handle = strings.TrimSpace(body.Handle)
+	if !handlePattern.MatchString(body.Handle) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_handle",
+			"Handles are 3–24 characters: letters, digits, dot, dash or underscore.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	updated, err := a.store.UpdateHandle(ctx, user.ID, body.Handle)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
+}
+
+func (a *API) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+
+	var body struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if !decodeAuthBody(w, r, &body) {
+		return
+	}
+	switch {
+	case body.CurrentPassword == "":
+		writeError(w, http.StatusUnprocessableEntity, "invalid_password", "Enter your current password.")
+		return
+	case len(body.NewPassword) < 8:
+		writeError(w, http.StatusUnprocessableEntity, "weak_password", "Use at least 8 characters for the new password.")
+		return
+	case len(body.NewPassword) > 72:
+		writeError(w, http.StatusUnprocessableEntity, "weak_password", "Password must be 72 bytes or fewer.")
+		return
+	case body.NewPassword == body.CurrentPassword:
+		writeError(w, http.StatusUnprocessableEntity, "same_password", "Choose a password you have not used here before.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	account, stored, err := a.store.UserByEmail(ctx, user.Email)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(stored), []byte(body.CurrentPassword)); err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Current password is incorrect.")
+		return
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(body.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if err := a.store.UpdatePassword(ctx, account.ID, string(hash)); err != nil {
+		a.fail(w, err)
+		return
+	}
+	// Keep the current browser signed in; revoke every other session.
+	_ = a.store.DeleteOtherSessions(ctx, account.ID, sessionHash(r))
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": "Password updated. Other sessions were signed out.",
+	})
+}
+
+func (a *API) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	users, err := a.store.AdminUsers(ctx)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": users})
+}
+
+func (a *API) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid account identifier.")
+		return
+	}
+
+	var body struct {
+		Role   string `json:"role"`
+		Status string `json:"status"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with role and status.")
+		return
+	}
+	body.Role = strings.ToLower(strings.TrimSpace(body.Role))
+	body.Status = strings.ToLower(strings.TrimSpace(body.Status))
+	if body.Role != "admin" && body.Role != "member" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_role", "Role must be admin or member.")
+		return
+	}
+	if body.Status != "active" && body.Status != "suspended" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_status", "Status must be active or suspended.")
+		return
+	}
+
+	if me := userFrom(r); me != nil && me.ID == id {
+		writeError(w, http.StatusUnprocessableEntity, "self_lockout", "You cannot change your own role or status.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	user, err := a.store.AdminUpdateUser(ctx, id, body.Role, body.Status)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Account not found.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, user)
+}
+
+// --------------------------------------------------------------------------
+// helpers
+
+func decodeAuthBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAuthBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a valid JSON body.")
+		return false
+	}
+	return true
+}
+
+func validEmail(email string) bool {
+	return len(email) <= 254 && emailPattern.MatchString(email)
+}
+
+func retrySeconds(d time.Duration) string {
+	seconds := int(d.Seconds()) + 1
+	if seconds < 1 {
+		seconds = 1
+	}
+	return strconv.Itoa(seconds)
+}
+
+func timePtr(t time.Time) *time.Time {
+	return &t
+}

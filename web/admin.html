@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · Skeler Labs</title>
+  <meta name="description" content="Skeler Labs admin portal — create and manage labs, publish drafts, attach hints and tracks, and control the live catalog.">
+  <meta name="theme-color" content="#08080b">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Admin <span class="slash">/</span> Catalog control</div>
+        <h1>Operate the range.</h1>
+        <p class="page-sub">
+          Create labs, stage drafts, attach hints and tracks, then publish when the build is live.
+          Flags are hashed server-side and are never returned by the API once stored.
+        </p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-ghost" type="button" data-admin-refresh hidden>
+          Reload
+        </button>
+        <button class="btn btn-primary" type="button" data-admin-new hidden>
+          New lab
+        </button>
+      </div>
+    </div>
+
+    <section class="card admin-gate" data-admin-gate aria-labelledby="admin-gate-title">
+      <div class="admin-gate-head">
+        <span class="admin-lock" data-admin-lock aria-hidden="true"></span>
+        <div>
+          <h2 id="admin-gate-title">Administrator access required</h2>
+          <p>
+            Sign in with an account that has the administrator role. For automation you can still
+            paste the shared <code>ADMIN_TOKEN</code>; it is kept in this tab's session storage and
+            sent as a bearer token.
+          </p>
+        </div>
+      </div>
+      <form class="admin-login" data-admin-login novalidate>
+        <label class="field">
+          <span class="field-label">Legacy bearer token <span class="field-opt">optional</span></span>
+          <input type="password" name="token" id="admin-token" autocomplete="off"
+                 spellcheck="false" placeholder="ADMIN_TOKEN" required>
+        </label>
+        <div class="form-msg" data-admin-msg role="alert"></div>
+        <button class="btn btn-primary" type="submit" data-admin-submit>Unlock with token</button>
+      </form>
+    </section>
+
+    <div data-admin-app hidden>
+      <div class="admin-stats" data-admin-stats aria-label="Catalog overview"></div>
+
+      <section class="card admin-panel" aria-label="Lab catalog">
+        <div class="admin-panel-head">
+          <div>
+            <span class="eyebrow">Catalog</span>
+            <h2>Labs</h2>
+          </div>
+          <span class="admin-count" data-admin-count></span>
+        </div>
+        <div class="admin-toolbar">
+          <form class="search-input" data-admin-search role="search">
+            <span data-admin-search-icon aria-hidden="true"></span>
+            <input type="search" name="q" data-admin-search-input autocomplete="off"
+                   placeholder="Search title, slug, category or platform" aria-label="Search labs">
+          </form>
+          <div class="seg" data-admin-filter role="group" aria-label="Filter labs">
+            <button type="button" class="active" data-filter="all">All</button>
+            <button type="button" data-filter="live">Live</button>
+            <button type="button" data-filter="draft">Drafts</button>
+            <button type="button" data-filter="challenge">Challenges</button>
+          </div>
+        </div>
+
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">Lab</th>
+                <th scope="col">Delivery</th>
+                <th scope="col" class="hide-sm">Difficulty</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="hide-sm">Points</th>
+                <th scope="col" class="hide-sm">Solves</th>
+                <th scope="col" class="hide-sm">Tracks</th>
+                <th scope="col" class="hide-sm">Updated</th>
+                <th scope="col"><span class="muted">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody data-admin-rows></tbody>
+          </table>
+          <div class="admin-empty" data-admin-empty hidden></div>
+        </div>
+      </section>
+
+      <section class="card admin-panel" aria-label="Accounts" style="margin-top:20px">
+        <div class="admin-panel-head">
+          <div>
+            <span class="eyebrow">Access control</span>
+            <h2>Accounts</h2>
+          </div>
+          <span class="admin-count" data-admin-users-count></span>
+        </div>
+        <p class="admin-note">
+          Promote operators to administrators or suspend abusive accounts. Suspending an account
+          revokes its sessions immediately. You cannot change your own role or status.
+        </p>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">Account</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col">XP</th>
+                <th scope="col">Solves</th>
+                <th scope="col" class="hide-sm">Sessions</th>
+                <th scope="col" class="hide-sm">Last login</th>
+                <th scope="col"><span class="muted">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody data-admin-users>
+              <tr><td colspan="8" class="muted">Loading accounts…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p class="admin-note" style="margin-top:16px">
+        Drafts stay out of the public catalog, track listings and leaderboard totals until published.
+        Deleting a lab also removes its solves, hints and track membership.
+      </p>
+    </div>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/shell.js"></script>
+  <script src="assets/js/admin.js"></script>
+</body>
+</html>

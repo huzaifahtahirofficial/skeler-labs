@@ -15,6 +15,14 @@ type Config struct {
 	AllowedOrigins []string
 	AutoMigrate    bool
 	Version        string
+	// AdminToken guards every /api/admin route for automation. Accounts with
+	// the admin role can also use the portal through their session.
+	AdminToken string
+	// BootstrapAdminEmail/BootstrapAdminPassword create the initial
+	// administrator on startup when the account does not exist yet. The
+	// password is only used at creation time and is never reset on restart.
+	BootstrapAdminEmail    string
+	BootstrapAdminPassword string
 }
 
 // Load reads configuration from the process environment, falling back to a
@@ -37,6 +45,11 @@ func Load() Config {
 		)),
 		AutoMigrate: env("AUTO_MIGRATE", "true") == "true",
 		Version:     version,
+		AdminToken:  strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
+		// Bootstrap credentials must come from the environment; never bake a
+		// real account into the repository. Empty values simply skip seeding.
+		BootstrapAdminEmail:    strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")),
+		BootstrapAdminPassword: strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_PASSWORD")),
 	}
 }
 

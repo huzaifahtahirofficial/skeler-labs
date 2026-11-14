@@ -1,0 +1,227 @@
+/* ==========================================================================
+   Skeler Labs — account.js
+   Profile, handle, password and session management for signed-in operators.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  const S = window.Skeler;
+  S.mountShell("account");
+
+  const profileEl = document.querySelector("[data-profile-card]");
+  const progressEl = document.querySelector("[data-progress]");
+  const progressCount = document.querySelector("[data-progress-count]");
+
+  const handleForm = document.querySelector("[data-handle-form]");
+  const handleInput = document.querySelector("[data-handle-input]");
+  const handleMsg = document.querySelector("[data-handle-msg]");
+  const handleSubmit = document.querySelector("[data-handle-submit]");
+
+  const passwordForm = document.querySelector("[data-password-form]");
+  const currentEl = document.querySelector("[data-current-password]");
+  const newEl = document.querySelector("[data-new-password]");
+  const passwordMsg = document.querySelector("[data-password-msg]");
+  const passwordSubmit = document.querySelector("[data-password-submit]");
+
+  const user = S.currentUser();
+  const session = S.session();
+
+  function setMsg(el, text, kind) {
+    if (!el) return;
+    el.textContent = text || "";
+    el.className = "form-msg" + (text ? " show" : "") + (kind ? " " + kind : "");
+  }
+
+  function roleLabel(role) {
+    return role === "admin" ? "Administrator" : "Operator";
+  }
+
+  function hydrateIdentity() {
+    if (!user) return;
+    handleInput.value = user.handle;
+    document.querySelectorAll("[data-session-email]").forEach(function (el) {
+      el.textContent = user.email;
+    });
+    document.querySelectorAll("[data-session-role]").forEach(function (el) {
+      el.textContent = roleLabel(user.role);
+    });
+    const created = document.querySelector("[data-session-created]");
+    if (created) created.textContent = S.shortDate(user.createdAt);
+    const last = document.querySelector("[data-session-last]");
+    if (last) last.textContent = user.lastLoginAt ? S.shortDate(user.lastLoginAt) : "This session";
+    const expiry = document.querySelector("[data-session-expiry]");
+    if (expiry && session) expiry.textContent = S.shortDate(session.expiresAt);
+  }
+
+  function renderProfile(p) {
+    const clearance = S.percent(p.solves, S.state.stats ? S.state.stats.total : 0);
+    profileEl.setAttribute("aria-busy", "false");
+    profileEl.innerHTML =
+      '<div class="profile-identity">' +
+        '<span class="profile-avatar">' + S.avatar(p.handle, "lg") + "</span>" +
+        '<div class="profile-copy">' +
+          '<span class="tier-tag ' + (user.role === "admin" ? "ranked" : "") + '">' +
+            (user.role === "admin" ? "ADMINISTRATOR" : "OPERATOR") + "</span>" +
+          "<h2>" + S.escape(p.handle) + "</h2>" +
+          '<p class="profile-email">' + S.escape(user.email) + "</p>" +
+          '<span class="rank-tag">' + S.icon("shield") + S.escape(p.rank) + "</span>" +
+        "</div>" +
+      "</div>" +
+      '<div class="rank-level">Level <strong>' + p.level + "</strong></div>" +
+      '<div class="progress-block">' +
+        '<div class="progress-label"><span>Next level</span>' +
+          '<span class="tag">' + S.formatCount(p.xpIntoLevel) + " / " + S.formatCount(p.xpForNext) + " XP</span></div>" +
+        '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + p.xpForNext +
+          '" aria-valuenow="' + p.xpIntoLevel + '"><i style="width:' + S.percent(p.xpIntoLevel, p.xpForNext) + '%"></i></div>' +
+      "</div>" +
+      '<div class="mini-grid">' +
+        '<div class="mini-stat"><strong>' + S.formatCount(p.xp) + "</strong><span>Total XP</span></div>" +
+        '<div class="mini-stat"><strong>' + p.solves + "</strong><span>Solves</span></div>" +
+        '<div class="mini-stat"><strong>' + clearance + "%</strong><span>Clearance</span></div>" +
+        '<div class="mini-stat"><strong>' + p.streakWeeks + "</strong><span>Week streak</span></div>" +
+      "</div>" +
+      '<div class="profile-foot">' +
+        '<span class="mono">ID ' + S.escape(p.clientId) + "</span>" +
+        '<button class="btn btn-sm btn-ghost" type="button" data-copy-id>Copy ID</button>' +
+      "</div>" +
+      '<div class="profile-mascot">' +
+        '<img src="assets/img/skully-plush.webp" width="2000" height="2000" decoding="async" alt="Skully the skull plush waving">' +
+        "<div><strong>Skully</strong><span>Morale officer. Keeps the streak warm.</span></div>" +
+      "</div>";
+    S.icons(profileEl);
+    profileEl.querySelector("[data-copy-id]").addEventListener("click", function () {
+      S.copyText(p.clientId).then(function () {
+        S.toast("Operator ID copied.", "ok");
+      }).catch(function () {
+        S.toast("Could not copy the ID.", "warn");
+      });
+    });
+  }
+
+  function renderProgress(p) {
+    const solved = p.solvedLabs || [];
+    progressCount.textContent = String(solved.length);
+    if (!solved.length) {
+      progressEl.innerHTML = S.emptyState("flag", "No solves yet",
+        "Open a lab and clear it to start your record. Challenges award XP; hosted and download labs build clearance.",
+        '<a class="btn btn-primary" href="labs.html">Browse labs</a>');
+      S.icons(progressEl);
+      return;
+    }
+    progressEl.innerHTML =
+      '<div class="progress-tiles">' +
+        '<div class="progress-tile"><span>Challenges</span><strong>' + p.challenges + "</strong></div>" +
+        '<div class="progress-tile"><span>Hosted</span><strong>' + p.hosted + "</strong></div>" +
+        '<div class="progress-tile"><span>Downloads</span><strong>' + p.downloads + "</strong></div>" +
+        '<div class="progress-tile"><span>XP banked</span><strong>' + S.formatCount(p.xp) + "</strong></div>" +
+      "</div>" +
+      '<div class="table-wrap"><table class="lab-table">' +
+        "<thead><tr><th>Lab</th><th>Delivery</th><th>XP</th><th>Solved</th><th></th></tr></thead>" +
+        "<tbody>" + solved.slice(0, 12).map(function (item) {
+          const type = S.typeMeta(item.labType);
+          const art = item.thumbnail
+            ? '<span class="thumb thumb-img" style="' + S.thumbStyle(item.thumbnail) + '"></span>'
+            : '<span class="thumb">' + S.icon(type.glyph) + "</span>";
+          return "<tr>" +
+            '<td><a class="row-lab" href="' + S.labHref(item) + '">' +
+              art +
+              "<span><strong>" + S.escape(item.title) + "</strong><span>" + S.escape(item.slug) + "</span></span>" +
+            "</a></td>" +
+            '<td><span class="chip">' + S.icon(type.icon) + S.escape(type.label) + "</span></td>" +
+            '<td><span class="pts' + (item.points ? "" : " zero") + '">' + (item.points ? item.points + " XP" : "—") + "</span></td>" +
+            '<td class="mono">' + S.escape(S.shortDate(item.solvedAt)) + "</td>" +
+            '<td><a class="table-action" href="' + S.labHref(item) + '">Open' + S.icon("chevronRight") + "</a></td>" +
+          "</tr>";
+        }).join("") + "</tbody></table></div>";
+    S.icons(progressEl);
+  }
+
+  handleForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const value = handleInput.value.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,23}$/.test(value)) {
+      setMsg(handleMsg, "Handles are 3–24 characters: letters, digits, dot, dash or underscore.", "bad");
+      handleInput.focus();
+      return;
+    }
+    handleSubmit.disabled = true;
+    setMsg(handleMsg, "", "");
+    try {
+      const data = await S.api("/api/auth/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ handle: value }),
+      });
+      const current = S.session();
+      S.setSession({ token: current.token, expiresAt: current.expiresAt, user: data.user });
+      document.querySelectorAll("[data-agent-handle]").forEach(function (el) { el.textContent = data.user.handle; });
+      document.querySelectorAll("[data-agent-avatar], [data-agent-avatar-pill]").forEach(function (el) {
+        el.innerHTML = S.avatar(data.user.handle, el.hasAttribute("data-agent-avatar-pill") ? "sm" : "");
+      });
+      setMsg(handleMsg, "Handle updated.", "ok");
+      S.toast("Handle updated.", "ok");
+    } catch (err) {
+      setMsg(handleMsg, err.message || "Could not update the handle.", "bad");
+    } finally {
+      handleSubmit.disabled = false;
+    }
+  });
+
+  passwordForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const current = currentEl.value;
+    const next = newEl.value;
+    if (!current) {
+      setMsg(passwordMsg, "Enter your current password.", "bad");
+      currentEl.focus();
+      return;
+    }
+    if (next.length < 8) {
+      setMsg(passwordMsg, "The new password needs at least 8 characters.", "bad");
+      newEl.focus();
+      return;
+    }
+    passwordSubmit.disabled = true;
+    setMsg(passwordMsg, "", "");
+    try {
+      const data = await S.api("/api/auth/password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword: current, newPassword: next }),
+      });
+      currentEl.value = "";
+      newEl.value = "";
+      setMsg(passwordMsg, data.message || "Password updated.", "ok");
+      S.toast("Password updated.", "ok");
+    } catch (err) {
+      setMsg(passwordMsg, err.message || "Could not update the password.", "bad");
+    } finally {
+      passwordSubmit.disabled = false;
+    }
+  });
+
+  const signout = document.querySelector("[data-account-signout]");
+  if (signout) {
+    signout.addEventListener("click", function () {
+      if (!window.confirm("Sign out of Skeler Labs on this device?")) return;
+      signout.disabled = true;
+      S.logout();
+    });
+  }
+
+  hydrateIdentity();
+
+  (async function load() {
+    profileEl.innerHTML = '<div class="skel" style="height:280px"></div>';
+    progressEl.innerHTML = '<div class="skel" style="height:140px"></div>';
+    const results = await Promise.allSettled([S.api("/api/profile"), S.api("/api/stats")]);
+    if (results[1].status === "fulfilled") S.state.stats = results[1].value;
+    if (results[0].status === "fulfilled") {
+      renderProfile(results[0].value);
+      renderProgress(results[0].value);
+    } else {
+      profileEl.innerHTML = S.emptyState("server", "Profile unavailable",
+        results[0].reason && results[0].reason.message ? results[0].reason.message : "The API did not respond.", "");
+      progressEl.innerHTML = "";
+      S.icons(profileEl);
+    }
+  })();
+})();

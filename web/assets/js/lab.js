@@ -120,7 +120,13 @@
   }
 
   function renderMain(lab) {
-    let html =
+    let html = lab.thumbnail
+      ? '<figure class="lab-cover" aria-hidden="true">' +
+          '<span class="lab-cover-img" style="' + S.thumbStyle(lab.thumbnail) + '"></span>' +
+        "</figure>"
+      : "";
+
+    html +=
       '<section class="card info-card">' +
         "<h2>" + S.icon("info") + "Briefing</h2>" +
         '<div class="prose">' + renderDescription(lab.description || lab.tagline) + "</div>" +
@@ -173,7 +179,7 @@
         '<div class="badge-line">' + S.icon("check") + "Completed</div>" +
         "<p>" +
           (points
-            ? "Flag accepted, " + S.formatXP(points) + " recorded against this device's anonymous profile."
+            ? "Flag accepted, " + S.formatXP(points) + " recorded against your account."
             : "Marked complete. This delivery type carries no XP, but it counts toward catalog clearance.") +
         "</p>" +
       "</div>"
@@ -211,6 +217,12 @@
           "<strong>Demo artifact.</strong> This entry returns a short manifest instead of the real appliance. " +
           "Set <code>labs.download_url</code> to your hosted file to go live — the button switches automatically.");
       }
+
+      action +=
+        '<figure class="access-sticker">' +
+          '<img src="assets/img/skully-holding-lab.webp" width="2000" height="2000" loading="lazy" decoding="async" alt="">' +
+          "<figcaption><strong>Take it home.</strong> Verify the checksum, then boot the appliance on your own hardware.</figcaption>" +
+        "</figure>";
     } else if (lab.labType === "hosted" && lab.hosted) {
       rows =
         row("Delivery", S.escape(type.label)) +
@@ -243,7 +255,7 @@
             '<input class="flag-input" id="flag" name="flag" type="text" placeholder="SKLER{...}" ' +
               'autocomplete="off" spellcheck="false" required>' +
             '<button class="btn btn-primary btn-block" type="submit">' + S.icon("flag") + "Submit flag</button>" +
-            '<p class="form-hint">Eight attempts per minute. One solve per client, recorded anonymously.</p>' +
+            '<p class="form-hint">Eight attempts per minute. One solve per account.</p>' +
             '<div class="form-msg" data-flag-msg role="status"></div>' +
           "</form>";
       }
@@ -332,7 +344,7 @@
           window.setTimeout(load, 900);
         } catch (err) {
           if (err.status === 409) {
-            S.toast("This lab is already solved on this device.", "warn");
+            S.toast("This lab is already solved on your account.", "warn");
             window.setTimeout(load, 600);
             return;
           }

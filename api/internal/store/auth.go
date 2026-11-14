@@ -1,0 +1,322 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"golang.org/x/crypto/bcrypt"
+)
+
+var (
+	ErrEmailTaken       = errors.New("email already registered")
+	ErrAccountSuspended = errors.New("account suspended")
+)
+
+// User is the account representation returned by the API. Password hashes and
+// session tokens never leave the store.
+type User struct {
+	ID          string     `json:"id"`
+	Email       string     `json:"email"`
+	Handle      string     `json:"handle"`
+	Role        string     `json:"role"`
+	Status      string     `json:"status"`
+	ClientID    string     `json:"clientId"`
+	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+// AdminUser adds activity counters for the admin user directory.
+type AdminUser struct {
+	User
+	XP       int `json:"xp"`
+	Solves   int `json:"solves"`
+	Sessions int `json:"sessions"`
+}
+
+const userColumns = `
+    u.id::text, u.email, u.handle, u.role, u.status, u.client_id,
+    u.last_login_at, u.created_at`
+
+func scanUser(row scanner) (User, error) {
+	var u User
+	err := row.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
+		&u.ClientID, &u.LastLoginAt, &u.CreatedAt)
+	return u, err
+}
+
+func NormalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// NewClientID returns a stable, opaque progress identifier for a user. It uses
+// the same shape as anonymous browser identities so solves stay compatible.
+func NewClientID() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		// crypto/rand should never fail; fall back to a timestamp rather than
+		// shipping an empty identifier.
+		return fmt.Sprintf("sk_%d", time.Now().UnixNano())
+	}
+	return "sk_" + hex.EncodeToString(buf)
+}
+
+// EnsureAdmin creates the bootstrap administrator when it does not exist and
+// promotes it when it does. Existing passwords are never overwritten, so an
+// administrator who rotates their password keeps the new one across restarts.
+func (s *Store) EnsureAdmin(ctx context.Context, email, password string) error {
+	email = strings.TrimSpace(email)
+	if email == "" || password == "" {
+		return nil
+	}
+	key := NormalizeEmail(email)
+
+	var id, role string
+	err := s.pool.QueryRow(ctx,
+		`select id::text, role from users where email_key = $1`, key,
+	).Scan(&id, &role)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		hash, hashErr := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		if hashErr != nil {
+			return fmt.Errorf("hash bootstrap admin password: %w", hashErr)
+		}
+		_, err = s.CreateUser(ctx, email, HandleFromEmail(email), string(hash), "admin")
+		if err != nil && !errors.Is(err, ErrEmailTaken) {
+			return fmt.Errorf("create bootstrap admin: %w", err)
+		}
+		return nil
+	case err != nil:
+		return fmt.Errorf("lookup bootstrap admin: %w", err)
+	case role != "admin":
+		if _, err := s.pool.Exec(ctx,
+			`update users set role = 'admin', updated_at = now() where id::text = $1`, id,
+		); err != nil {
+			return fmt.Errorf("promote bootstrap admin: %w", err)
+		}
+	}
+	return nil
+}
+
+// CreateUser inserts an account. The caller supplies an already-hashed
+// password; client ids and handles are generated here.
+func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, role string) (User, error) {
+	email = strings.TrimSpace(email)
+	if role != "admin" {
+		role = "member"
+	}
+
+	var u User
+	err := s.pool.QueryRow(ctx, `
+		insert into users (email, email_key, handle, password_hash, role, client_id)
+		values ($1, $2, $3, $4, $5, $6)
+		returning id::text, email, handle, role, status, client_id, last_login_at, created_at`,
+		email, NormalizeEmail(email), handle, passwordHash, role, NewClientID(),
+	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
+		&u.LastLoginAt, &u.CreatedAt)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return User{}, ErrEmailTaken
+		}
+		return User{}, fmt.Errorf("create user: %w", err)
+	}
+	return u, nil
+}
+
+// UserByEmail returns the account and its password hash for login checks.
+func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, error) {
+	var hash string
+	var u User
+	err := s.pool.QueryRow(ctx, `
+		select `+userColumns+`, u.password_hash
+		from users u where u.email_key = $1`, NormalizeEmail(email),
+	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
+		&u.LastLoginAt, &u.CreatedAt, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, "", ErrNotFound
+	}
+	if err != nil {
+		return User{}, "", fmt.Errorf("user by email: %w", err)
+	}
+	return u, hash, nil
+}
+
+// UserBySession resolves a hashed bearer token to an active account.
+func (s *Store) UserBySession(ctx context.Context, tokenHash string) (User, error) {
+	var u User
+	err := s.pool.QueryRow(ctx, `
+		select `+userColumns+`
+		from sessions s
+		join users u on u.id = s.user_id
+		where s.token_hash = $1 and s.expires_at > now()`, tokenHash,
+	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
+		&u.LastLoginAt, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("user by session: %w", err)
+	}
+	if u.Status != "active" {
+		return User{}, ErrAccountSuspended
+	}
+	return u, nil
+}
+
+func (s *Store) CreateSession(ctx context.Context, userID, tokenHash, userAgent, ip string, expires time.Time) error {
+	if len(userAgent) > 300 {
+		userAgent = userAgent[:300]
+	}
+	if len(ip) > 80 {
+		ip = ip[:80]
+	}
+	if _, err := s.pool.Exec(ctx, `
+		insert into sessions (user_id, token_hash, user_agent, ip, expires_at)
+		values ($1::uuid, $2, $3, $4, $5)`,
+		userID, tokenHash, userAgent, ip, expires,
+	); err != nil {
+		return fmt.Errorf("create session: %w", err)
+	}
+	_, _ = s.pool.Exec(ctx, `delete from sessions where expires_at < now()`)
+	return nil
+}
+
+func (s *Store) TouchSession(ctx context.Context, tokenHash string) {
+	_, _ = s.pool.Exec(ctx, `update sessions set last_seen_at = now() where token_hash = $1`, tokenHash)
+}
+
+func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
+	if _, err := s.pool.Exec(ctx, `delete from sessions where token_hash = $1`, tokenHash); err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) DeleteOtherSessions(ctx context.Context, userID, keepTokenHash string) error {
+	if _, err := s.pool.Exec(ctx,
+		`delete from sessions where user_id::text = $1 and token_hash <> $2`,
+		userID, keepTokenHash,
+	); err != nil {
+		return fmt.Errorf("delete other sessions: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) UpdatePassword(ctx context.Context, userID, passwordHash string) error {
+	tag, err := s.pool.Exec(ctx,
+		`update users set password_hash = $2, updated_at = now() where id::text = $1`,
+		userID, passwordHash,
+	)
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateHandle changes the public display handle.
+func (s *Store) UpdateHandle(ctx context.Context, userID, handle string) (User, error) {
+	var u User
+	err := s.pool.QueryRow(ctx, `
+		update users set handle = $2, updated_at = now()
+		where id::text = $1
+		returning id::text, email, handle, role, status, client_id, last_login_at, created_at`,
+		userID, handle,
+	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
+		&u.LastLoginAt, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("update handle: %w", err)
+	}
+	return u, nil
+}
+
+func (s *Store) TouchLogin(ctx context.Context, userID string) {
+	_, _ = s.pool.Exec(ctx,
+		`update users set last_login_at = now(), updated_at = now() where id::text = $1`, userID)
+}
+
+// AdminUsers lists every account with progress and active-session counts.
+func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
+	rows, err := s.pool.Query(ctx, `
+		select `+userColumns+`,
+			coalesce((select sum(pts.points)::int from solves pts where pts.client_id = u.client_id), 0),
+			coalesce((select count(*)::int from solves pts where pts.client_id = u.client_id), 0),
+			(select count(*)::int from sessions ses where ses.user_id = u.id and ses.expires_at > now())
+		from users u
+		order by u.role = 'admin' desc, u.created_at asc`)
+	if err != nil {
+		return nil, fmt.Errorf("admin users: %w", err)
+	}
+	defer rows.Close()
+
+	users := make([]AdminUser, 0, 16)
+	for rows.Next() {
+		var u AdminUser
+		if err := rows.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
+			&u.ClientID, &u.LastLoginAt, &u.CreatedAt, &u.XP, &u.Solves, &u.Sessions,
+		); err != nil {
+			return nil, fmt.Errorf("scan admin user: %w", err)
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
+}
+
+// AdminUpdateUser changes an account's role or status.
+func (s *Store) AdminUpdateUser(ctx context.Context, id, role, status string) (User, error) {
+	var u User
+	err := s.pool.QueryRow(ctx, `
+		update users set role = $2, status = $3, updated_at = now()
+		where id::text = $1
+		returning id::text, email, handle, role, status, client_id, last_login_at, created_at`,
+		id, role, status,
+	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
+		&u.LastLoginAt, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("update user: %w", err)
+	}
+	if status != "active" {
+		_, _ = s.pool.Exec(ctx, `delete from sessions where user_id::text = $1`, id)
+	}
+	return u, nil
+}
+
+// HandleFromEmail derives a readable default handle from an email address.
+func HandleFromEmail(email string) string {
+	local := NormalizeEmail(email)
+	if at := strings.IndexByte(local, '@'); at > 0 {
+		local = local[:at]
+	}
+	cleaned := make([]rune, 0, len(local))
+	for _, r := range local {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			cleaned = append(cleaned, r)
+		case r == '.', r == '_', r == '-':
+			cleaned = append(cleaned, r)
+		}
+	}
+	handle := strings.Trim(string(cleaned), "._-")
+	if handle == "" {
+		handle = "operator"
+	}
+	if len(handle) > 24 {
+		handle = strings.TrimRight(handle[:24], "._-")
+	}
+	return handle
+}

@@ -1,6 +1,6 @@
 /* ==========================================================================
    Skeler Labs — core.js
-   API client, anonymous identity, icons, formatters and shared components.
+   API client, session/auth helpers, icons, formatters and shared components.
    Everything hangs off window.Skeler so page scripts stay small.
    ========================================================================== */
 (function () {
@@ -12,6 +12,7 @@
 
   const CLIENT_KEY = "skeler.client.id";
   const CLIENT_RE = /^[A-Za-z0-9_-]{8,64}$/;
+  const SESSION_KEY = "skeler.session";
 
   /* ------------------------------------------------------------------ icons */
 
@@ -150,6 +151,125 @@
     return clientId();
   }
 
+  /* --------------------------------------------------------------- session */
+
+  let cachedSession = null;
+
+  function readSession() {
+    if (cachedSession) return cachedSession;
+    try {
+      const raw = window.localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.token || !parsed.user) return null;
+      if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() < Date.now()) {
+        window.localStorage.removeItem(SESSION_KEY);
+        return null;
+      }
+      cachedSession = parsed;
+    } catch (err) {
+      cachedSession = null;
+    }
+    return cachedSession;
+  }
+
+  function setSession(payload) {
+    cachedSession = {
+      token: payload.token,
+      expiresAt: payload.expiresAt,
+      user: payload.user,
+    };
+    try {
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(cachedSession));
+    } catch (err) {
+      /* storage can be unavailable; the in-memory session still works */
+    }
+    return cachedSession;
+  }
+
+  function clearSession() {
+    cachedSession = null;
+    try {
+      window.localStorage.removeItem(SESSION_KEY);
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  function currentUser() {
+    const session = readSession();
+    return session ? session.user : null;
+  }
+
+  function authToken() {
+    const session = readSession();
+    return session ? session.token : "";
+  }
+
+  function isAdmin() {
+    const user = currentUser();
+    return Boolean(user && user.role === "admin");
+  }
+
+  function loginPath() {
+    const here = window.location.pathname.split("/").pop() || "index.html";
+    if (here === "login.html") return "login.html";
+    const next = window.location.pathname.split("/").pop() + window.location.search;
+    return "login.html" + (next && next !== "login.html" ? "?next=" + encodeURIComponent(next) : "");
+  }
+
+  function requireAuth() {
+    const session = readSession();
+    if (!session) {
+      window.location.replace(loginPath());
+      return null;
+    }
+    return session;
+  }
+
+  function applyAuthPayload(data) {
+    return setSession({
+      token: data.token,
+      expiresAt: data.expiresAt,
+      user: data.user,
+    });
+  }
+
+  function login(email, password) {
+    return api("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: email, password: password }),
+    }).then(applyAuthPayload);
+  }
+
+  function register(email, password, handle) {
+    return api("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email: email, password: password, handle: handle || "" }),
+    }).then(applyAuthPayload);
+  }
+
+  async function logout() {
+    try {
+      if (authToken()) {
+        await api("/api/auth/logout", { method: "POST", skipAuthRedirect: true });
+      }
+    } catch (err) {
+      /* the local session is cleared regardless */
+    }
+    clearSession();
+    window.location.replace("login.html");
+  }
+
+  function safeNext() {
+    const next = new URLSearchParams(window.location.search).get("next") || "";
+    if (!next || /^[a-z][a-z0-9+.-]*:/i.test(next) || next.indexOf("//") === 0 ||
+        next.indexOf("login.html") === 0) {
+      return "index.html";
+    }
+    return next;
+  }
+
   /* ------------------------------------------------------------- api client */
 
   function ApiError(message, status, code) {
@@ -165,13 +285,20 @@
     const headers = new Headers(opts.headers || {});
     headers.set("X-Client-Id", clientId());
     headers.set("Accept", "application/json");
+    const token = authToken();
+    if (token && !headers.has("Authorization")) {
+      headers.set("Authorization", "Bearer " + token);
+    }
     if (opts.body && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
     }
 
+    const fetchOpts = Object.assign({}, opts, { headers: headers });
+    delete fetchOpts.skipAuthRedirect;
+
     let res;
     try {
-      res = await fetch(API_BASE + path, Object.assign({}, opts, { headers: headers }));
+      res = await fetch(API_BASE + path, fetchOpts);
     } catch (err) {
       throw ApiError("Cannot reach the Skeler API. Check that it is running and allowed to accept this origin.", 0, "network");
     }
@@ -186,6 +313,11 @@
 
     if (!res.ok) {
       const message = (data && (data.message || data.error)) || "Request failed (" + res.status + ")";
+      if (res.status === 401 && token && !opts.skipAuthRedirect &&
+          path.indexOf("/api/auth/") !== 0 && !/login\.html$/.test(window.location.pathname)) {
+        clearSession();
+        window.location.replace(loginPath());
+      }
       throw ApiError(message, res.status, data && data.error);
     }
     return data;
@@ -296,11 +428,12 @@
   }
 
   function avatar(handle, size) {
+    // The palette is strictly red, black and white, so avatars vary only in
+    // depth: a deterministic red tint over the black surface.
     const hue = hueFor(handle);
-    const blood = /^agent[_-]/i.test(String(handle || ""));
-    const h = blood ? 348 : hue;
+    const light = 38 + (hue % 16);
     const style =
-      "--av-a:hsl(" + h + " 42% 17%);--av-b:hsl(" + h + " 78% " + (blood ? 58 : 60) + "%)";
+      "--av-a:#14080a;--av-b:hsl(356 72% " + light + "%)";
     return (
       '<span class="avatar ' + (size || "") + '" style="' + style + '" aria-hidden="true">' +
       escapeHtml(initials(handle)) + "</span>"
@@ -317,9 +450,9 @@
   }
 
   const TYPE_META = {
-    download: { label: "Download", icon: "download", glyph: "box", tone: "tone-bone" },
-    hosted: { label: "Hosted", icon: "globe", glyph: "globe", tone: "tone-blood" },
-    challenge: { label: "Challenge", icon: "flag", glyph: "skull", tone: "tone-amber" },
+    download: { label: "Download", icon: "download", glyph: "box", tone: "tone-red" },
+    hosted: { label: "Hosted", icon: "globe", glyph: "terminal", tone: "tone-red" },
+    challenge: { label: "Challenge", icon: "flag", glyph: "skull", tone: "tone-red" },
   };
 
   const DIFF_META = {
@@ -390,38 +523,53 @@
 
   /* ---------------------------------------------------------- shared views */
 
+  // Turns a thumbnail link into a safe CSS background-image declaration.
+  // Quotes, parentheses, backslashes and whitespace are percent-encoded so the
+  // value cannot break out of the style attribute.
+  function thumbStyle(url) {
+    const value = String(url || "").trim();
+    if (!value) return "";
+    const safe = value.replace(/["'()\\\s]/g, function (ch) {
+      return "%" + ch.charCodeAt(0).toString(16).toUpperCase();
+    });
+    return "background-image:url(&quot;" + escapeHtml(safe) + "&quot;)";
+  }
+
   function labCard(lab) {
     const type = typeMeta(lab.labType);
     const os = osMeta(lab.os);
     const points = Number(lab.points) || 0;
     const href = labHref(lab);
+    const thumb = thumbStyle(lab.thumbnail);
     const solved = lab.solved
       ? '<span class="solved-mark">' + icon("check") + "Solved</span>"
       : "";
     return (
-      '<article class="lab-card ' + type.tone + '">' +
-        '<a class="lab-art" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
+      '<article class="lab-card ' + type.tone + (lab.solved ? " is-solved" : "") + '">' +
+        '<a class="lab-art' + (thumb ? " has-thumb" : "") + '" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
+          (thumb ? '<span class="lab-art-img" style="' + thumb + '" aria-hidden="true"></span>' : "") +
           '<span class="type-badge type-' + escapeHtml(lab.labType) + '">' +
             icon(type.icon) + escapeHtml(type.label) +
           "</span>" +
           solved +
-          '<span class="lab-art-code">SKL · <b>' + escapeHtml(type.label) + "</b></span>" +
-          '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>" +
+          (thumb ? "" : '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>") +
+          '<span class="lab-art-code">' + escapeHtml(lab.category || "Skeler Labs") + "</span>" +
         "</a>" +
         '<div class="lab-body">' +
           '<div class="lab-kicker">' +
             '<span class="diff diff-' + escapeHtml(lab.difficulty) + '">' + escapeHtml(diffLabel(lab.difficulty)) + "</span>" +
             '<span class="lab-points' + (points ? "" : " zero") + '">' +
-              (points ? formatCount(points) + " XP" : "NO XP") +
+              (points ? "+" + formatCount(points) + " XP" : "PRACTICE") +
             "</span>" +
           "</div>" +
           '<h3><a href="' + href + '">' + escapeHtml(lab.title) + "</a></h3>" +
           '<p class="lab-tagline">' + escapeHtml(lab.tagline) + "</p>" +
           '<div class="lab-foot">' +
             '<span class="meta-item">' + icon(os.icon) + escapeHtml(os.label) + "</span>" +
+            '<span class="meta-item">' + icon("users") + formatCount(lab.solves) + "</span>" +
             '<span class="meta-item star">' + icon("star") + (Number(lab.rating) || 0).toFixed(1) + "</span>" +
             '<a class="go" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
-              icon("chevronRight") +
+              icon("arrowRight") +
             "</a>" +
           "</div>" +
         "</div>" +
@@ -449,25 +597,30 @@
   }
 
   function copyText(text) {
+    const fallback = function () {
+      return new Promise(function (resolve, reject) {
+        try {
+          const area = document.createElement("textarea");
+          area.value = text;
+          area.setAttribute("readonly", "");
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.appendChild(area);
+          area.select();
+          const ok = document.execCommand("copy");
+          area.remove();
+          if (ok) resolve();
+          else reject(new Error("copy command was rejected"));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    };
+
     if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text);
+      return navigator.clipboard.writeText(text).catch(fallback);
     }
-    return new Promise(function (resolve, reject) {
-      try {
-        const area = document.createElement("textarea");
-        area.value = text;
-        area.setAttribute("readonly", "");
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand("copy");
-        area.remove();
-        resolve();
-      } catch (err) {
-        reject(err);
-      }
-    });
+    return fallback();
   }
 
   function downloadUrl(slug) {
@@ -491,6 +644,18 @@
     api: api,
     clientId: clientId,
     resetClientId: resetClientId,
+    session: readSession,
+    currentUser: currentUser,
+    authToken: authToken,
+    isAdmin: isAdmin,
+    login: login,
+    register: register,
+    logout: logout,
+    requireAuth: requireAuth,
+    setSession: setSession,
+    clearSession: clearSession,
+    safeNext: safeNext,
+    loginPath: loginPath,
     icon: icon,
     icons: hydrateIcons,
     escape: escapeHtml,
@@ -511,6 +676,7 @@
     osMeta: osMeta,
     labHref: labHref,
     labCard: labCard,
+    thumbStyle: thumbStyle,
     skeletonCards: skeletonCards,
     emptyState: emptyState,
     toast: toast,

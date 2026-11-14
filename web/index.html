@@ -3,93 +3,86 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Skeler Labs — Break it on purpose</title>
-  <meta name="description" content="Skeler Labs is a catalog of download, hosted and challenge environments for offensive security practice. Track XP, streaks and catalog clearance on your own terms.">
-  <meta name="theme-color" content="#08080b">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <title>Dashboard · Skeler Labs</title>
+  <meta name="description" content="Your Skeler Labs operator dashboard — XP, level, clearance, modules and the next lab to clear.">
+  <meta name="theme-color" content="#080808">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/app.css">
 </head>
 <body>
-  <main class="page" id="page">
-    <div class="page-head">
-      <div>
-        <div class="eyebrow">Skeler Labs <span class="slash">/</span> Control deck</div>
-        <h1>Break it on purpose. Write it up like it matters.</h1>
-        <p class="page-sub">
-          A working catalog of download, hosted and challenge environments. No account, no
-          waiting list — pick an operation, do the work, and keep a record of what you cleared.
-        </p>
-      </div>
-      <div class="head-actions">
-        <a class="btn" href="tracks.html"><span data-icon="route"></span>Browse tracks</a>
-        <a class="btn btn-primary" href="labs.html">Open catalog<span data-icon="arrowRight"></span></a>
-      </div>
-    </div>
-
-    <section class="card agent-hero" id="agent" data-agent-hero aria-busy="true">
-      <span class="muted">Loading agent dossier…</span>
-    </section>
-
-    <div class="tri-grid" data-triage>
-      <div class="skel" style="height:320px"></div>
-      <div class="skel" style="height:320px"></div>
-      <div class="skel" style="height:320px"></div>
-    </div>
-
-    <section class="section">
-      <div class="section-head">
-        <h2>Featured operations <span class="count" data-featured-count>—</span></h2>
-        <a class="link-arrow" href="labs.html">Full catalog<span data-icon="arrowRight"></span></a>
-      </div>
-      <div class="lab-grid" data-featured-grid>
-        <div class="skel" style="height:312px"></div>
-        <div class="skel" style="height:312px"></div>
-        <div class="skel" style="height:312px"></div>
+  <main class="page dash-page" id="page">
+    <section class="dash-head" data-dash-head aria-busy="true">
+      <div class="dash-head-skel">
+        <div class="skel" style="height:58px;max-width:460px"></div>
       </div>
     </section>
 
-    <div class="bottom-grid" data-bottom>
-      <div class="skel" style="height:270px"></div>
-      <div class="skel" style="height:270px"></div>
-    </div>
-
-    <section class="section">
-      <div class="section-head">
-        <h2>Start here</h2>
-        <a class="link-arrow" href="about.html">Read the manual<span data-icon="arrowRight"></span></a>
-      </div>
-      <div class="resources">
-        <a class="resource-card" href="about.html">
-          <span class="resource-icon"><span data-icon="book"></span></span>
-          <div>
-            <h4>How the platform works</h4>
-            <p>Delivery types, anonymous identity, and what actually counts as a solve.</p>
-          </div>
-        </a>
-        <a class="resource-card" href="tracks.html">
-          <span class="resource-icon"><span data-icon="route"></span></span>
-          <div>
-            <h4>Structured tracks</h4>
-            <p>Guided paths from recon fundamentals through exploitation and forensics.</p>
-          </div>
-        </a>
-        <a class="resource-card" href="about.html#api">
-          <span class="resource-icon"><span data-icon="code"></span></span>
-          <div>
-            <h4>Open JSON API</h4>
-            <p>The same API this interface uses — catalog, tracks, flags and leaderboard.</p>
-          </div>
-        </a>
-      </div>
+    <section class="dash-top" data-dash-top>
+      <div class="skel" style="height:186px"></div>
+      <div class="skel" style="height:186px"></div>
+      <div class="skel" style="height:186px"></div>
     </section>
+
+    <div class="dash-content">
+      <section class="dash-panel ops-panel">
+        <div class="ops-head">
+          <div class="ops-tabs" role="tablist" aria-label="Operation lists">
+            <button class="ops-tab is-active" type="button" role="tab" id="ops-tab-for-you"
+              data-ops-tab="for-you" aria-selected="true" aria-controls="ops-panel">For you <span data-ops-count="for-you">—</span></button>
+            <button class="ops-tab" type="button" role="tab" id="ops-tab-in-progress"
+              data-ops-tab="in-progress" aria-selected="false" aria-controls="ops-panel" tabindex="-1">In progress <span data-ops-count="in-progress">—</span></button>
+            <button class="ops-tab" type="button" role="tab" id="ops-tab-completed"
+              data-ops-tab="completed" aria-selected="false" aria-controls="ops-panel" tabindex="-1">Solved <span data-ops-count="completed">—</span></button>
+          </div>
+          <a class="link-arrow" href="labs.html">Full catalog<span data-icon="arrowRight"></span></a>
+        </div>
+        <div class="ops-grid" id="ops-panel" role="tabpanel" aria-labelledby="ops-tab-for-you" data-ops-grid>
+          <div class="skel" style="height:300px"></div>
+          <div class="skel" style="height:300px"></div>
+        </div>
+      </section>
+
+      <aside class="dash-side">
+        <section class="dash-panel">
+          <div class="side-head">
+            <h2>Modules <span class="side-count" data-track-count>—</span></h2>
+            <a class="link-arrow" href="tracks.html">All<span data-icon="arrowRight"></span></a>
+          </div>
+          <div class="side-modules" data-modules>
+            <div class="skel" style="height:150px;margin:12px"></div>
+          </div>
+        </section>
+
+        <section class="dash-panel">
+          <div class="side-head">
+            <h2>Leaderboard</h2>
+            <a class="link-arrow" href="leaderboard.html">View all<span data-icon="arrowRight"></span></a>
+          </div>
+          <div class="side-lb" data-leaderboard>
+            <div class="skel" style="height:180px;margin:12px"></div>
+          </div>
+        </section>
+
+        <a class="dash-help" href="about.html">
+          <img src="assets/img/skully-plush.webp" width="2000" height="2000" alt="" loading="lazy" decoding="async">
+          <span class="dash-help-copy">
+            <strong>New here?</strong>
+            <span>Read the manual — delivery types, flags and XP.</span>
+          </span>
+          <span class="dash-help-go" data-icon="arrowRight"></span>
+        </a>
+      </aside>
+    </div>
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js"></script>
-  <script src="assets/js/shell.js"></script>
-  <script src="assets/js/dashboard.js"></script>
+  <script src="assets/js/core.js?v=5"></script>
+  <script src="assets/js/shell.js?v=5"></script>
+  <script src="assets/js/dashboard.js?v=5"></script>
 </body>
 </html>

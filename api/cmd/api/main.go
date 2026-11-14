@@ -58,6 +58,8 @@ func main() {
 	}
 	slog.Info("database connected")
 
+	st := store.New(pool)
+
 	if cfg.AutoMigrate {
 		applied, err := migrate.Apply(ctx, pool)
 		if err != nil {
@@ -71,9 +73,15 @@ func main() {
 		}
 	}
 
+	if err := st.EnsureAdmin(ctx, cfg.BootstrapAdminEmail, cfg.BootstrapAdminPassword); err != nil {
+		slog.Error("bootstrap admin failed", "err", err)
+	} else {
+		slog.Info("bootstrap administrator ready", "email", cfg.BootstrapAdminEmail)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(store.New(pool), cfg),
+		Handler:           httpapi.New(st, cfg),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

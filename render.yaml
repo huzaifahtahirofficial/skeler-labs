@@ -15,6 +15,15 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      # Shared bearer token for admin automation. Optional: admins can sign in
+      # with their account instead.
+      - key: ADMIN_TOKEN
+        sync: false
+      # Initial administrator seeded at startup when the email is unknown.
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
       - key: ALLOWED_ORIGINS
         value: https://skelerlabs.vercel.app,https://*.vercel.app,http://localhost:3000,http://127.0.0.1:3000
       - key: APP_ENV

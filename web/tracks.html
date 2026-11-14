@@ -6,7 +6,9 @@
   <title>Tracks · Skeler Labs</title>
   <meta name="description" content="Guided learning paths through the Skeler Labs catalog — recon, web exploitation, Linux privilege escalation, containers and forensics.">
   <meta name="theme-color" content="#08080b">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -20,12 +22,15 @@
         <h1>Follow the path. Then break off it.</h1>
         <p class="page-sub">
           Curated sequences through the catalog. Each track mixes delivery types so you spend
-          less time assembling a plan and more time working the target. <span data-track-summary>Progress is per device.</span>
+          less time assembling a plan and more time working the target. <span data-track-summary>Progress is saved to your account.</span>
         </p>
       </div>
+      <figure class="head-peek" aria-hidden="true">
+        <img src="assets/img/skully-explorer.webp" width="2000" height="2000" alt="" loading="lazy" decoding="async">
+      </figure>
       <div class="head-actions">
         <a class="btn" href="labs.html"><span data-icon="layers"></span>Browse catalog</a>
-        <a class="btn btn-primary" href="leaderboard.html">View leaderboard<span data-icon="arrowRight"></span></a>
+        <a class="btn btn-primary" href="labs.html" data-track-cta>Continue a track<span data-icon="arrowRight"></span></a>
       </div>
     </div>
 
@@ -46,15 +51,15 @@
       <div class="manual-grid">
         <article class="card manual-card">
           <h3><span data-icon="route"></span>One path, every delivery</h3>
-          <p>A track can mix hosted targets, downloaded appliances and challenges. Clear any entry and it ticks off — no separate enrollment step.</p>
+          <p>A track can mix hosted targets, downloaded appliances and challenges. Clear any entry and it counts toward progress — no separate enrollment step.</p>
         </article>
         <article class="card manual-card">
           <h3><span data-icon="target"></span>Order is a suggestion</h3>
           <p>Entries are listed in the order we recommend, not a lock. Jump to the lab you need if the earlier material is already familiar.</p>
         </article>
         <article class="card manual-card">
-          <h3><span data-icon="activity"></span>Progress is local</h3>
-          <p>Your track state comes from the same anonymous client identity as XP and streaks. Clearing site data resets it.</p>
+          <h3><span data-icon="activity"></span>Saved to your account</h3>
+          <p>Track state comes from the same account as XP and streaks, so it follows you to any signed-in device. Clearing this browser's storage does not reset it.</p>
         </article>
       </div>
     </section>

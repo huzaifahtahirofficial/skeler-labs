@@ -20,6 +20,9 @@ var (
 	ErrAlreadySolved = errors.New("already solved")
 	ErrNotChallenge  = errors.New("not a flag challenge")
 	ErrNotManual     = errors.New("cannot be completed manually")
+	ErrSlugTaken     = errors.New("slug already exists")
+	ErrFlagRequired  = errors.New("challenge flag required")
+	ErrInvalidTrack  = errors.New("unknown track")
 )
 
 // Store owns every database query used by the API.
@@ -40,7 +43,8 @@ type scanner interface {
 }
 
 const labColumns = `
-    l.id, l.slug, l.title, l.tagline, l.description, l.lab_type, l.difficulty,
+    l.id, l.slug, l.title, l.tagline, l.description, coalesce(l.thumbnail_url, ''),
+    l.lab_type, l.difficulty,
     l.os, l.category, l.points, l.rating::float8, l.solves_count, l.likes,
     coalesce(l.badge, ''), l.release_date::text, l.featured, l.is_demo,
     coalesce(l.download_url, ''), coalesce(l.download_format, ''),
@@ -52,8 +56,9 @@ const labColumns = `
 func scanLab(row scanner) (Lab, error) {
 	var l Lab
 	err := row.Scan(
-		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.LabType,
-		&l.Difficulty, &l.OS, &l.Category, &l.Points, &l.Rating, &l.Solves,
+		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Thumbnail,
+		&l.LabType, &l.Difficulty,
+		&l.OS, &l.Category, &l.Points, &l.Rating, &l.Solves,
 		&l.Likes, &l.Badge, &l.ReleaseDate, &l.Featured, &l.IsDemo,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
 		&l.hostedURL, &l.hostedProvider, &l.hasFlag, &l.hintCount,
@@ -307,7 +312,7 @@ func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 
 func (s *Store) Profile(ctx context.Context, clientID string) (Profile, error) {
 	rows, err := s.pool.Query(ctx, `
-		select l.slug, l.title, l.lab_type, s.points, s.solved_at
+		select l.slug, l.title, l.lab_type, coalesce(l.thumbnail_url, ''), s.points, s.solved_at
 		from solves s
 		join labs l on l.id = s.lab_id
 		where s.client_id = $1
@@ -325,7 +330,7 @@ func (s *Store) Profile(ctx context.Context, clientID string) (Profile, error) {
 	times := make([]time.Time, 0, 8)
 	for rows.Next() {
 		var sv Solve
-		if err := rows.Scan(&sv.Slug, &sv.Title, &sv.LabType, &sv.Points, &sv.SolvedAt); err != nil {
+		if err := rows.Scan(&sv.Slug, &sv.Title, &sv.LabType, &sv.Thumbnail, &sv.Points, &sv.SolvedAt); err != nil {
 			return Profile{}, fmt.Errorf("scan solve: %w", err)
 		}
 		p.XP += sv.Points

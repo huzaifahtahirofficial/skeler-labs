@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Skeler Labs</title>
+  <meta name="description" content="Sign in to Skeler Labs to track XP, clear labs, follow modules and climb the leaderboard.">
+  <meta name="theme-color" content="#080808">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body class="auth-body">
+  <main class="auth-shell">
+    <section class="auth-brand" aria-labelledby="auth-brand-title">
+      <a class="brand auth-logo" href="index.html" aria-label="Skeler Labs home">
+        <span class="brand-mark"><img src="assets/img/plush-mark.png" width="128" height="128" alt="" decoding="async"></span>
+        <span class="brand-text"><strong>SKELER</strong><span>LABS</span></span>
+      </a>
+
+      <div class="auth-brand-copy">
+        <span class="eyebrow">Offensive security training</span>
+        <h1 id="auth-brand-title">Train on your terms.<br><em>Break on purpose.</em></h1>
+        <p>
+          A focused range of download, hosted and challenge environments. Clear labs, earn XP,
+          follow structured modules and keep a permanent record of the work.
+        </p>
+        <ul class="auth-points">
+          <li><span data-icon="target"></span><span><strong>Real practice</strong> — appliances, live targets and flags.</span></li>
+          <li><span data-icon="activity"></span><span><strong>Measured progress</strong> — XP, levels, streaks and clearance.</span></li>
+          <li><span data-icon="route"></span><span><strong>Guided modules</strong> — curated paths from recon to exploitation.</span></li>
+        </ul>
+      </div>
+
+      <figure class="auth-crew">
+        <img src="assets/img/crew.webp" width="1024" height="572" decoding="async"
+             alt="Skully and Skella running through the range carrying laptops">
+        <figcaption><span>Skully + Skella</span> Range crew</figcaption>
+      </figure>
+
+      <div class="auth-terminal" aria-hidden="true">
+        <div class="term-bar"><span></span><span></span><span></span><b>skeler@labs:~</b></div>
+        <pre><span class="t-dim">$</span> skeler auth whoami
+<span class="t-red">operator</span> · clearance pending
+<span class="t-dim">$</span> skeler labs open --catalog
+<span class="t-dim">[</span>ok<span class="t-dim">]</span> uplink ready · 5 operations online</pre>
+      </div>
+
+      <p class="auth-brand-foot">© <span data-year></span> Skeler Security · Train on your own terms.</p>
+    </section>
+
+    <section class="auth-panel" aria-labelledby="auth-title">
+      <div class="auth-card">
+        <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" class="auth-tab active" data-auth-mode="login" role="tab" aria-selected="true">Sign in</button>
+          <button type="button" class="auth-tab" data-auth-mode="register" role="tab" aria-selected="false">Create account</button>
+        </div>
+
+        <div class="auth-head">
+          <span class="auth-icon" data-icon="lock"></span>
+          <h2 id="auth-title" data-auth-title>Welcome back</h2>
+          <p data-auth-sub>Sign in to continue your operation record.</p>
+        </div>
+
+        <form class="auth-form" data-auth-form novalidate>
+          <label class="field" data-email-field>
+            <span class="field-label">Email address</span>
+            <input type="email" name="email" autocomplete="email" inputmode="email"
+                   placeholder="you@example.com" required data-auth-email>
+          </label>
+
+          <label class="field" data-handle-field hidden>
+            <span class="field-label">Handle <span class="field-opt">optional</span></span>
+            <input type="text" name="handle" autocomplete="username" maxlength="24"
+                   placeholder="operator handle" spellcheck="false" data-auth-handle>
+            <span class="field-help">3–24 characters. Letters, digits, dot, dash or underscore.</span>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Password</span>
+            <span class="pw-wrap">
+              <input type="password" name="password" autocomplete="current-password"
+                     placeholder="At least 8 characters" minlength="8" required data-auth-password>
+              <button type="button" class="pw-toggle" data-pw-toggle aria-label="Show password">Show</button>
+            </span>
+          </label>
+
+          <div class="form-msg" data-auth-msg role="alert"></div>
+
+          <button class="btn btn-primary btn-block auth-submit" type="submit" data-auth-submit>
+            Sign in
+          </button>
+
+          <p class="auth-switch">
+            <span data-auth-switch-text>New to Skeler Labs?</span>
+            <button type="button" class="link-btn" data-auth-switch>Create an account</button>
+          </p>
+        </form>
+
+        <p class="auth-legal">
+          Sessions last 30 days in this browser. Passwords are hashed with bcrypt and never stored
+          in plaintext. By continuing you agree to use only labs you are authorised to test.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/login.js"></script>
+</body>
+</html>

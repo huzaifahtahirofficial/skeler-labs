@@ -6,7 +6,7 @@
   "use strict";
 
   const S = window.Skeler;
-  S.mountShell("manual");
+  S.mountShell("manual", { public: true });
 
   document.querySelectorAll("[data-api-base]").forEach(function (el) {
     el.textContent = S.apiBase;
@@ -15,12 +15,16 @@
   const exampleEl = document.querySelector("[data-api-example]");
   if (exampleEl) {
     exampleEl.textContent =
-      "# catalog\n" +
-      "curl -s " + S.apiBase + "/api/labs?type=challenge\n\n" +
-      "# submit a flag\n" +
-      "curl -s -X POST " + S.apiBase + "/api/labs/bone-vault/submit \\\n" +
+      "# sign in and keep the 30-day bearer token\n" +
+      "TOKEN=$(curl -s -X POST " + S.apiBase + "/api/auth/login \\\n" +
       "  -H 'Content-Type: application/json' \\\n" +
-      "  -H 'X-Client-Id: sk_yourclientid123' \\\n" +
+      "  -d '{\"email\":\"you@example.com\",\"password\":\"...\"}' | jq -r .token)\n\n" +
+      "# catalog (public)\n" +
+      "curl -s '" + S.apiBase + "/api/labs?type=challenge'\n\n" +
+      "# submit a flag (authenticated)\n" +
+      "curl -s -X POST " + S.apiBase + "/api/labs/bone-vault/submit \\\n" +
+      "  -H \"Authorization: Bearer $TOKEN\" \\\n" +
+      "  -H 'Content-Type: application/json' \\\n" +
       "  -d '{\"flag\":\"SKLER{...}\"}'";
   }
 
@@ -31,6 +35,17 @@
         S.toast("Demo flag copied.", "ok");
       }).catch(function () {
         S.toast("Could not copy the flag.", "warn");
+      });
+    });
+  }
+
+  const copyBaseBtn = document.querySelector("[data-copy-base]");
+  if (copyBaseBtn) {
+    copyBaseBtn.addEventListener("click", function () {
+      S.copyText(S.apiBase).then(function () {
+        S.toast("API base URL copied.", "ok");
+      }).catch(function () {
+        S.toast("Could not copy the base URL.", "warn");
       });
     });
   }

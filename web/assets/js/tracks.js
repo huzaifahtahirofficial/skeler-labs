@@ -44,9 +44,9 @@
           '<div class="track-lab-list">' +
             (labs.length ? labs.map(function (lab) {
               return '<a class="track-lab' + (lab.solved ? " done" : "") + '" href="' + S.labHref(lab) + '">' +
-                '<span class="tick">' + S.icon("check") + "</span>" +
+                '<span class="t-dot" aria-hidden="true"></span>' +
                 '<span class="t-name">' + S.escape(lab.title) + "</span>" +
-                '<span class="t-pts">' + (Number(lab.points) ? lab.points + " XP" : "NO XP") + "</span>" +
+                '<span class="t-pts">' + (Number(lab.points) ? lab.points + " XP" : "PRACTICE") + "</span>" +
               "</a>";
             }).join("") : '<p class="muted" style="font-size:11px">No operations assigned yet.</p>') +
           "</div>" +
@@ -79,10 +79,27 @@
           '<a class="btn" href="labs.html">Browse the catalog</a>');
         return;
       }
-      gridEl.innerHTML = tracks.map(renderTrack).join("");
+      gridEl.innerHTML = tracks.map(renderTrack).join("") +
+        (tracks.length % 2
+          ? '<a class="catalog-cta track-cta" href="labs.html">' +
+              '<span class="catalog-cta-icon">' + S.icon("layers") + "</span>" +
+              "<strong>Not sure where to start?</strong>" +
+              '<span class="catalog-cta-copy">Browse the full catalog and pick a delivery type that fits your setup.</span>' +
+              '<span class="catalog-cta-go">Browse catalog' + S.icon("arrowRight") + "</span>" +
+            "</a>"
+          : "");
       S.icons(gridEl);
       if (summaryEl) summaryEl.textContent = summarize(tracks);
       if (countEl) countEl.textContent = String(tracks.length);
+      const ctaEl = document.querySelector("[data-track-cta]");
+      if (ctaEl) {
+        const nextTrack = tracks.filter(function (track) { return track.solvedCount < track.labCount; })[0];
+        if (nextTrack) {
+          ctaEl.href = "labs.html?track=" + encodeURIComponent(nextTrack.slug);
+          ctaEl.innerHTML = "Continue " + S.escape(nextTrack.title) + S.icon("arrowRight");
+          S.icons(ctaEl);
+        }
+      }
     } catch (err) {
       gridEl.innerHTML = S.emptyState("server", "Tracks unavailable",
         err.message || "The API did not respond.",

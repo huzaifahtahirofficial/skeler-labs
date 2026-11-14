@@ -158,10 +158,13 @@
     const type = S.typeMeta(lab.labType);
     const points = Number(lab.points) || 0;
     const href = S.labHref(lab);
+    const art = lab.thumbnail
+      ? '<span class="thumb thumb-img" style="' + S.thumbStyle(lab.thumbnail) + '"></span>'
+      : '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>";
     return (
       "<tr>" +
         '<td><a class="row-lab" href="' + href + '">' +
-          '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>" +
+          art +
           "<span><strong>" + S.escape(lab.title) + "</strong>" +
             "<span>" + S.escape(lab.category) + " · " + S.formatCount(lab.solves) + " solves</span></span>" +
         "</a></td>" +

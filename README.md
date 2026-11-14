@@ -28,20 +28,23 @@ not inflate the XP ladder.
 │   ├── cmd/api/              HTTP server entrypoint
 │   ├── cmd/migrate/          standalone migration runner
 │   ├── internal/config/      env + .env loader
-│   ├── internal/httpapi/     routes, CORS, rate limiting, handlers
-│   ├── internal/store/       queries, XP/level/streak logic, response models
+│   ├── internal/httpapi/     routes, auth middleware, CORS, rate limiting, handlers
+│   ├── internal/store/       queries, auth/session queries, XP/level/streak logic, models
 │   ├── internal/migrate/     embedded SQL runner
-│   ├── migrations/           001_init.sql schema, 002_seed.sql demo catalog
+│   ├── migrations/           001_init.sql, 002_seed.sql, 003_auth.sql (users + sessions)
 │   └── .env.example
 ├── web/                      static frontend (deploy this directory)
+│   ├── login.html            sign in / create account
 │   ├── index.html            dashboard
 │   ├── labs.html             catalog (grid/table, filters, URL sync)
 │   ├── lab.html              lab detail
 │   ├── tracks.html           learning tracks
 │   ├── leaderboard.html      board + personal dossier
+│   ├── account.html          profile, handle, password, sessions
 │   ├── about.html            platform/API reference
+│   ├── admin.html            role-gated admin portal
 │   ├── config.js             runtime config (API base URL, demo flag)
-│   └── assets/               css/app.css and js/{core,shell,...}.js
+│   └── assets/               css/app.css and js/{core,shell,admin,...}.js
 ├── render.yaml               Render blueprint
 └── .gitignore
 ```
@@ -68,10 +71,21 @@ Edit `api/.env` and set the **pooled** Neon connection string:
 ```ini
 DATABASE_URL=postgresql://USER:PASSWORD@ep-xxxx-pooler.REGION.aws.neon.tech/skeler_labs?sslmode=require
 ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+ADMIN_TOKEN=replace-with-a-long-random-token
+BOOTSTRAP_ADMIN_EMAIL=admin@example.com
+BOOTSTRAP_ADMIN_PASSWORD=change-this-before-first-boot
 APP_ENV=development
 AUTO_MIGRATE=true
 PORT=8080
 ```
+
+`ADMIN_TOKEN` is an optional automation token for `/api/admin/*`. Real administration uses an
+account with the `admin` role.
+
+On startup the API creates the `BOOTSTRAP_ADMIN_*` account if it does not exist and promotes it to
+`admin` if it already exists. **The password is only used at creation time; restarting never resets
+it.** If those variables are unset the defaults in `internal/config` apply — set explicit values
+before deploying to production.
 
 The pooled host ends in `-pooler.<region>.aws.neon.tech`. Direct (non-pooled) connections also work
 locally but will exhaust Neon's connection limit faster on Render.
@@ -83,8 +97,8 @@ cd api
 go run ./cmd/api
 ```
 
-On first boot with `AUTO_MIGRATE=true` the server applies `001_init.sql` and `002_seed.sql`, then
-listens on `http://localhost:8080`. Verify:
+On first boot with `AUTO_MIGRATE=true` the server applies `001_init.sql`, `002_seed.sql` and
+`003_auth.sql`, creates the bootstrap administrator, then listens on `http://localhost:8080`. Verify:
 
 ```powershell
 curl http://localhost:8080/api/health
@@ -105,7 +119,8 @@ From the repository root:
 python -m http.server 3000 --directory web
 ```
 
-Open **http://localhost:3000**. `web/config.js` already points at `http://localhost:8080`.
+Open **http://localhost:3000** and sign in. `web/config.js` already points at
+`http://localhost:8080`.
 
 > Any static server works, but it must run on port `3000` (or `5500`) unless you also add its origin
 > to `ALLOWED_ORIGINS`.
@@ -138,12 +153,17 @@ real virtual appliances.
 
 ---
 
-## Identity and progress
+## Accounts, sessions and progress
 
-There is no login yet. The frontend creates a per-device identifier (`sk_<uuid>`) in `localStorage`
-under `skeler.client.id` and sends it as the `X-Client-Id` header. The API derives a handle such as
-`agent_3f9a1c` from the tail of that ID.
+Create an account from `login.html` with an email, a password (8–72 bytes) and an optional handle.
+Passwords are bcrypt-hashed. Signing in returns a 32-byte session token once; the browser stores it
+under `skeler.session` and sends it as `Authorization: Bearer <token>`. The database stores only the
+SHA-256 hash of the token in `sessions`, with a 30-day expiry.
 
+- **Client binding:** every account owns a stable `client_id` (`sk_<32 hex>`). The existing solve,
+  XP, streak and leaderboard queries key off that ID, so progress follows the account across devices.
+- **Roles:** `member` and `admin`. Administrators manage the catalog and the account directory.
+  Suspending an account revokes all of its sessions immediately.
 - **XP** comes from challenge flags only.
 - **Challenges:** `POST /api/labs/{slug}/submit` verifies the flag hash and awards the lab's points once.
 - **Downloads / hosted:** `POST /api/labs/{slug}/complete` records a 0-XP solve once. It clears track
@@ -151,10 +171,11 @@ under `skeler.client.id` and sends it as the `X-Client-Id` header. The API deriv
 - **Levels:** `level = floor(sqrt(xp / 40)) + 1`; ranks are Initiate (1), Operator (4), Specialist (7),
   Phantom (10), Skeler Elite (15).
 - **Streak:** consecutive ISO weeks with at least one solve.
-- **Leaderboard:** seeded operators plus the current client, sorted by XP.
+- **Leaderboard:** seeded operators plus the signed-in account, sorted by XP.
+- **Rate limits:** registration 10 requests / 10 minutes per IP; login 10 / 5 minutes per IP+email.
+- **Password changes** revoke every other session; the current session survives.
 
-Client IDs are public identifiers, not credentials. Anyone who knows an ID can read that client's
-progress. Do not treat XP as authoritative until real authentication is added.
+Profile, solve, submit and complete routes require a valid session. Catalog reads remain public.
 
 ---
 
@@ -164,19 +185,46 @@ Base URL: `http://localhost:8080` locally, or your Render URL.
 
 All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 
-| Method | Path | Header | Description |
+| Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | `GET` | `/` | — | Service index and route list |
 | `GET` | `/api/health` | — | Liveness plus database status |
 | `GET` | `/api/stats` | — | Catalog totals (`total`, `downloads`, `hosted`, `challenges`, `pointsAvailable`) |
 | `GET` | `/api/labs` | optional | Filtered catalog list |
-| `GET` | `/api/labs/{slug}` | optional | Full lab detail (`X-Client-Id` marks `solved`) |
+| `GET` | `/api/labs/{slug}` | optional | Full lab detail (bearer token marks `solved`) |
 | `GET` | `/api/labs/{slug}/download` | — | `302` to the artifact, or a labelled demo manifest |
-| `POST` | `/api/labs/{slug}/submit` | **required** | Submit a challenge flag |
-| `POST` | `/api/labs/{slug}/complete` | **required** | Mark a download/hosted lab complete |
+| `POST` | `/api/auth/register` | — | Create an account; returns a session |
+| `POST` | `/api/auth/login` | — | Exchange email + password for a session |
+| `POST` | `/api/auth/logout` | **bearer** | Revoke the current session |
+| `GET` | `/api/auth/me` | **bearer** | Current account and role |
+| `PATCH` | `/api/auth/profile` | **bearer** | Change the public handle |
+| `POST` | `/api/auth/password` | **bearer** | Rotate password, revoke other sessions |
+| `POST` | `/api/labs/{slug}/submit` | **bearer** | Submit a challenge flag |
+| `POST` | `/api/labs/{slug}/complete` | **bearer** | Mark a download/hosted lab complete |
 | `GET` | `/api/tracks` | optional | Tracks with per-lab solve state |
-| `GET` | `/api/profile` | **required** | XP, level, rank, streak, solved labs |
-| `GET` | `/api/leaderboard` | optional | Top 8 seeded operators plus the current client's `you` row |
+| `GET` | `/api/profile` | **bearer** | XP, level, rank, streak, solved labs |
+| `GET` | `/api/leaderboard` | optional | Top 8 seeded operators plus your `you` row |
+| `GET` | `/api/admin/users` | **admin** | Account directory with XP, solves and session counts |
+| `PATCH` | `/api/admin/users/{id}` | **admin** | Change a role or suspend/activate an account |
+
+### Admin endpoints
+
+Every `/api/admin/*` route accepts either a signed-in account with `role=admin` or the optional
+`ADMIN_TOKEN` automation token sent as `Authorization: Bearer $ADMIN_TOKEN`. With neither a valid
+session nor a configured token the routes return `401 unauthorized`; a suspended account gets
+`403 account_suspended`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/admin/session` | Validate the token; returns version and environment |
+| `GET` | `/api/admin/labs` | Every lab including drafts, plus `tracks` and an `overview` summary |
+| `POST` | `/api/admin/labs` | Create a lab. Send the flag in plaintext; the API hashes it |
+| `PUT` | `/api/admin/labs/{id}` | Update a lab by UUID. A blank `flag` keeps the stored hash |
+| `DELETE` | `/api/admin/labs/{id}` | Delete a lab and its hints, track links and solves (cascade) |
+
+```bash
+curl -H "Authorization: Bearer $ADMIN_TOKEN" http://localhost:8080/api/admin/labs
+```
 
 ### List parameters (`GET /api/labs`)
 
@@ -194,33 +242,78 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 ### Examples
 
 ```bash
-# Catalog
+# Catalog (public)
 curl "http://localhost:8080/api/labs?type=challenge"
 
-# Profile for a device
-curl -H "X-Client-Id: sk_0123456789abcdef" http://localhost:8080/api/profile
+# Sign in and keep the token
+TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"..."}' | jq -r .token)
+
+# Profile for the signed-in account
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/profile
 
 # Submit a flag
 curl -X POST -H "Content-Type: application/json" \
-  -H "X-Client-Id: sk_0123456789abcdef" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"flag":"SKLER{b0ne_v4ult_0p3n}"}' \
   http://localhost:8080/api/labs/bone-vault/submit
 
 # Mark a download lab complete
-curl -X POST -H "X-Client-Id: sk_0123456789abcdef" \
+curl -X POST -H "Authorization: Bearer $TOKEN" \
   http://localhost:8080/api/labs/skelera-vm/complete
 ```
 
 Limits and validation:
 
-- `X-Client-Id` must match `^[A-Za-z0-9_-]{8,64}$`.
-- Flag submissions are rate limited to **8 attempts per minute per client** (in-memory, per instance).
+- Emails are normalised to lowercase; passwords are 8–72 bytes; handles match `^[A-Za-z0-9][A-Za-z0-9._-]{2,23}$`.
+- Registration is limited to **10 requests per 10 minutes per IP**; login to **10 per 5 minutes per IP+email**.
+- Flag submissions are rate limited to **8 attempts per minute per account** (in-memory, per instance).
 - Flags are compared with a constant-time SHA-256 comparison after trimming whitespace.
 - CORS allows the origins in `ALLOWED_ORIGINS`, including `https://*.vercel.app` patterns.
 
 ---
 
+## Admin portal
+
+Sign in with an account whose role is `admin`, then open `web/admin.html`. The page also accepts the
+optional `ADMIN_TOKEN` (kept in `sessionStorage` for that tab only) so scripts and CI can administer
+the catalog without a user session.
+
+The portal provides:
+
+- an overview strip (total, published, drafts, challenges, solves, XP available);
+- a searchable lab table with live/draft/challenge filters;
+- a create/edit drawer covering identity, classification, delivery payload, tracks and hints;
+- **Publish / Unpublish** per row without leaving the page;
+- **Delete** with an explicit confirmation that spells out the cascade;
+- an **Accounts** directory with role, status, XP, solves, active sessions and last login. You can
+  promote members or suspend accounts, but not change your own role or status.
+
+Server-side behaviour:
+
+- New labs default to published in the UI; uncheck **Published** to stage a draft.
+- Drafts are excluded from the public catalog, track listings and leaderboard totals. Fetching a
+  draft's detail page directly returns `404`.
+- Challenge flags are hashed (SHA-256) inside the API; the stored value is never returned. On update,
+  leave the flag field blank to keep the existing hash.
+- Slugs must match `^[a-z0-9][a-z0-9-]{1,80}$`. Hints are capped at 12 × 600 characters; a lab can
+  belong to at most 24 tracks.
+- Downloads require a format, hosted labs require an `http(s)` launch URL, and a challenge must have
+  a flag on creation.
+- Deleting a lab cascades to its hints, track membership and solves.
+
+The admin page is static and marked `noindex`, but the API enforces the gate: admin sessions and
+the legacy token are both checked server-side. Serve the frontend over HTTPS, keep
+`BOOTSTRAP_ADMIN_PASSWORD` out of source control, and leave `ADMIN_TOKEN` unset when you do not need
+token automation.
+
+---
+
 ## Creating real labs
+
+The admin portal is the preferred way to add entries. The SQL below documents the underlying tables
+for bulk imports or seeding.
 
 Labs live in the `labs` table. The `lab_type` decides which delivery columns are required
 (`download_format`, `hosted_url`, or `flag_sha256`). `download_url`, `hosted_url`, and `flag_sha256`
@@ -297,7 +390,7 @@ insert into lab_hints (lab_id, position, body)
 select id, 2, 'Second nudge.' from labs where slug = 'my-challenge';
 ```
 
-Hints are ordered by `position`. Points are awarded exactly once per client and lab.
+Hints are ordered by `position`. Points are awarded exactly once per account and lab.
 
 ### Track membership
 
@@ -354,9 +447,11 @@ Steps:
 1. Push this repository to GitHub.
 2. In Render: **New → Blueprint**, select the repo, apply `render.yaml`.
 3. Set the secret **`DATABASE_URL`** to the Neon pooled string when prompted.
-4. Update **`ALLOWED_ORIGINS`** with your real Vercel domain (the blueprint ships with
+4. Set **`BOOTSTRAP_ADMIN_EMAIL`** and **`BOOTSTRAP_ADMIN_PASSWORD`** so the first administrator is
+   created on boot, and optionally **`ADMIN_TOKEN`** for token-based automation.
+5. Update **`ALLOWED_ORIGINS`** with your real Vercel domain (the blueprint ships with
    `https://skelerlabs.vercel.app,https://*.vercel.app` plus localhost).
-5. Deploy, then confirm `https://<service>.onrender.com/api/health` returns `"database":"up"`.
+6. Deploy, then confirm `https://<service>.onrender.com/api/health` returns `"database":"up"`.
 
 Free Render services sleep after inactivity; the first request after sleep can take ~30–60 seconds.
 The frontend shows an offline state while the API wakes.
@@ -397,8 +492,10 @@ override, useful for quick checks; `web/config.js` remains the source of truth.
 
 ## Security notes
 
-- This is a training catalog, not a multi-tenant auth system. Client IDs are bearer-like handles
-  stored in `localStorage`; there are no passwords or sessions yet.
+- Sessions are bearer tokens in `localStorage`; treat XSS as account takeover. The API stores only
+  token hashes, so a database leak does not expose usable sessions.
+- Rotate the bootstrap administrator password after the first deployment. `EnsureAdmin` never
+  overwrites an existing password on restart.
 - Never store live flags in plaintext. Only `flag_sha256` is read by the submit path.
 - Hosted labs launch third-party sites in a new tab. Review those providers' terms before linking
   them from a commercial catalog.

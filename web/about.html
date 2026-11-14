@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Manual · Skeler Labs</title>
-  <meta name="description" content="How Skeler Labs works: delivery types, anonymous identity, XP, streaks, flag format and the JSON API that powers the platform.">
+  <meta name="description" content="The Skeler Labs field manual: delivery types, accounts and sessions, XP, streaks, flag format, live status and the JSON API that powers the platform.">
   <meta name="theme-color" content="#08080b">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -16,166 +18,330 @@
   <main class="page" id="page">
     <div class="page-head">
       <div>
-        <div class="eyebrow">Manual <span class="slash">/</span> Operating notes</div>
+        <div class="eyebrow">Manual <span class="slash">/</span> Field guide</div>
         <h1>Read this before you break anything.</h1>
         <p class="page-sub">
           Skeler Labs is a catalog, not a hosting provider. Every entry tells you exactly how it is
-          delivered — a file, a public target, or a challenge — and every solve is recorded against
-          an anonymous identity on this device.
+          delivered — a file, a public target, or a briefing with a flag — and every solve is
+          recorded against your operator account.
         </p>
+        <div class="manual-facts" aria-label="Manual at a glance">
+          <span><span data-icon="layers"></span>3 delivery types</span>
+          <span><span data-icon="flag"></span>SKLER{...} flags</span>
+          <span><span data-icon="clock"></span>30-day sessions</span>
+        </div>
       </div>
       <div class="head-actions">
         <a class="btn" href="labs.html"><span data-icon="layers"></span>Open catalog</a>
-        <a class="btn btn-primary" href="labs.html?type=challenge">Try the demo flag<span data-icon="arrowRight"></span></a>
+        <a class="btn btn-primary" href="lab.html?slug=bone-vault">Open Bone Vault<span data-icon="arrowRight"></span></a>
       </div>
     </div>
 
-    <div class="manual-grid">
-      <article class="card manual-card">
-        <h3><span data-icon="layers"></span>Three delivery types</h3>
-        <p>Download an appliance, launch a hosted target, or submit a flag. The badge on every card tells you which one you are walking into.</p>
-        <ul>
-          <li><strong>Download</strong> — you run it on your own machine.</li>
-          <li><strong>Hosted</strong> — a public instance, opened in a new tab.</li>
-          <li><strong>Challenge</strong> — a briefing, a flag, and XP.</li>
-        </ul>
-      </article>
-      <article class="card manual-card">
-        <h3><span data-icon="fingerprint"></span>Anonymous by default</h3>
-        <p>No signup, email or password. A client ID is generated in your browser and sent as <code>X-Client-Id</code> on every request.</p>
-        <p>Clearing local storage or resetting the identity creates a new record. Old resolves stay with the old client and cannot be merged automatically.</p>
-      </article>
-      <article class="card manual-card">
-        <h3><span data-icon="target"></span>XP without noise</h3>
-        <p>Challenges award XP. Downloads and hosted labs award none — they are practice, not score. Marking them complete still counts toward catalog clearance and track progress.</p>
-        <p>Levels and streaks are derived from solves, never stored as mutable counters.</p>
-      </article>
-    </div>
-
-    <section class="card info-card">
-      <h2><span data-icon="info"></span>What each delivery means</h2>
-      <div class="prose">
-        <h3>Download</h3>
+    <section class="sticker-strip" aria-labelledby="kit-title">
+      <div class="sticker-strip-head">
+        <div>
+          <span class="eyebrow">Field kit</span>
+          <h2 id="kit-title">Pick your entry point.</h2>
+        </div>
         <p>
-          The access panel exposes the artifact format, size and checksum. Skeler does not host lab
-          machines: the file is served by the operator, an object store or a release host. The demo
-          catalog returns a clearly labelled manifest placeholder instead of a real appliance so the
-          flow can be tested end to end.
+          Three mascots, three delivery types. The sticker on a lab card is the same signal:
+          recon path, hosted range, or an appliance you take home.
         </p>
-        <h3>Hosted</h3>
-        <p>
-          The launch button opens an external public instance in a new tab. Nothing runs on Skeler
-          infrastructure and no data you enter on a third-party target is stored by us. Treat those
-          targets with the same rules of engagement as any public practice site.
-        </p>
-        <h3>Challenge</h3>
-        <p>
-          A challenge has a briefing, optional progressive hints and a flag hash stored server-side.
-          Submission is rate limited, hashed, and recorded once per client. Correct answers award XP
-          and immediately update your level, streak and leaderboard position.
-        </p>
+      </div>
+      <div class="sticker-rail">
+        <a class="sticker-card" href="tracks.html">
+          <span class="sticker-art explorer"><img src="assets/img/skully-explorer.webp" width="2000" height="2000" decoding="sync" alt="Skully the skeleton explorer holding a compass and lantern"></span>
+          <span class="sticker-body">
+            <span class="sticker-kicker"><span data-icon="radar"></span>Guided paths</span>
+            <strong>Skully Explorer</strong>
+            <span class="sticker-copy">Maps the route through tracks so you stop guessing what to hack next.</span>
+            <span class="sticker-go">Follow a track<span data-icon="arrowRight"></span></span>
+          </span>
+        </a>
+        <a class="sticker-card" href="labs.html?type=hosted">
+          <span class="sticker-art infrastructure"><img src="assets/img/skully-infrastructure.webp" width="2000" height="2000" decoding="sync" alt="Skully wiring together a rack of servers and monitors"></span>
+          <span class="sticker-body">
+            <span class="sticker-kicker"><span data-icon="server"></span>Hosted ranges</span>
+            <strong>Infrastructure</strong>
+            <span class="sticker-copy">Public instances wired up for you. Open a tab, work the target, leave nothing behind.</span>
+            <span class="sticker-go">Browse hosted labs<span data-icon="arrowRight"></span></span>
+          </span>
+        </a>
+        <a class="sticker-card" href="labs.html?type=download">
+          <span class="sticker-art holding"><img src="assets/img/skully-holding-lab.webp" width="2000" height="2000" decoding="sync" alt="Skully sitting down and holding a small lab appliance"></span>
+          <span class="sticker-body">
+            <span class="sticker-kicker"><span data-icon="box"></span>Take-home labs</span>
+            <strong>Skully Holding a Lab</strong>
+            <span class="sticker-copy">Grab the artifact, verify the checksum, and run the whole range on your own metal.</span>
+            <span class="sticker-go">Browse downloads<span data-icon="arrowRight"></span></span>
+          </span>
+        </a>
       </div>
     </section>
 
-    <section class="card info-card">
-      <h2><span data-icon="flag"></span>Flag format</h2>
-      <div class="prose">
-        <p>
-          Flags use <code>SKLER{...}</code> with lowercase words separated by underscores and no
-          spaces. Whitespace around the submitted value is trimmed; the rest must match exactly.
-          Hints do not reduce the award.
-        </p>
+    <section class="section" aria-labelledby="delivery-title">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Delivery</span>
+          <h2 id="delivery-title">Three ways in</h2>
+        </div>
+        <span class="results-meta">The badge on every card tells you which one you are walking into.</span>
       </div>
-      <div class="chip-row">
-        <span class="chip hot"><span data-icon="flag"></span>SKLER{b0ne_v4ult_0p3n}</span>
-        <button class="btn btn-sm" type="button" data-copy-flag>Copy demo flag</button>
+      <div class="delivery-grid">
+        <article class="card delivery-card">
+          <div class="delivery-top">
+            <span class="delivery-icon"><span data-icon="download"></span></span>
+            <span class="chip">Download</span>
+          </div>
+          <h3>Run it on your own machine.</h3>
+          <p>
+            The access panel exposes format, size and SHA256. Skeler does not host lab machines —
+            the file is served by the operator, an object store or a release host.
+          </p>
+          <div class="delivery-rows">
+            <div><span>Artifact</span><strong>OVA · ISO · archive</strong></div>
+            <div><span>Runs on</span><strong>Your hardware</strong></div>
+            <div><span>Reward</span><strong>Practice only</strong></div>
+          </div>
+          <a class="delivery-link" href="labs.html?type=download">Browse downloads<span data-icon="arrowRight"></span></a>
+        </article>
+
+        <article class="card delivery-card">
+          <div class="delivery-top">
+            <span class="delivery-icon"><span data-icon="globe"></span></span>
+            <span class="chip">Hosted</span>
+          </div>
+          <h3>Open a public target in a new tab.</h3>
+          <p>
+            Nothing runs on Skeler infrastructure and no data you enter on a third-party target is
+            stored by us. Treat those ranges with the same rules of engagement as any public
+            practice site.
+          </p>
+          <div class="delivery-rows">
+            <div><span>Launch</span><strong>External tab</strong></div>
+            <div><span>Hosting</span><strong>Third party</strong></div>
+            <div><span>Reward</span><strong>Practice only</strong></div>
+          </div>
+          <a class="delivery-link" href="labs.html?type=hosted">Browse hosted labs<span data-icon="arrowRight"></span></a>
+        </article>
+
+        <article class="card delivery-card">
+          <div class="delivery-top">
+            <span class="delivery-icon"><span data-icon="flag"></span></span>
+            <span class="chip hot">Challenge</span>
+          </div>
+          <h3>Submit a flag. Take the XP.</h3>
+          <p>
+            Every challenge ships a briefing, optional progressive hints and a flag hash stored
+            server-side. Submissions are rate limited, hashed and recorded once per account.
+          </p>
+          <div class="delivery-rows">
+            <div><span>Flag</span><strong>SKLER{...}</strong></div>
+            <div><span>Attempts</span><strong>8 per minute</strong></div>
+            <div><span>Reward</span><strong>XP + streak</strong></div>
+          </div>
+          <a class="delivery-link" href="labs.html?type=challenge">Browse challenges<span data-icon="arrowRight"></span></a>
+        </article>
       </div>
-      <p class="form-hint" style="margin-top:8px">
-        The seeded Bone Vault challenge uses this flag. Submit it from the lab page to test XP
-        end to end. Replace it with a fresh hash before publishing a real challenge.
+      <p class="section-note">
+        Downloads and hosted labs carry no XP — they are practice, not score. Marking them complete
+        still counts toward catalog clearance and track progress.
       </p>
     </section>
 
-    <div class="bottom-grid">
-      <section class="card info-card" id="api">
-        <h2><span data-icon="code"></span>JSON API</h2>
-        <p class="muted" style="font-size:11.5px;margin-bottom:10px">
-          Base URL <code data-api-base>http://localhost:8080</code>. All responses are JSON and
-          require no authentication. Mutating calls need a valid <code>X-Client-Id</code>.
+    <section class="section" aria-labelledby="account-title">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Account</span>
+          <h2 id="account-title">One record, everywhere.</h2>
+        </div>
+        <span class="results-meta">Progress travels with the account, not the device.</span>
+      </div>
+      <div class="manual-grid">
+        <article class="card manual-card">
+          <h3><span data-icon="fingerprint"></span>One account, one record</h3>
+          <p>Create an operator with an email and a handle. Passwords are hashed with bcrypt and never stored in plaintext.</p>
+          <p>Signing in issues a 30-day session token stored in this browser. XP, streaks and solves travel with the account, not the device.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="spark"></span>XP without noise</h3>
+          <p>Challenges award XP. Downloads and hosted labs award none — they are practice, not score. Marking them complete still counts toward catalog clearance and track progress.</p>
+          <p>Levels and streaks are derived from solves, never stored as mutable counters.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="key"></span>Sessions &amp; revocation</h3>
+          <p>Every sign-in is its own session. Signing out revokes the current token; rotating your password revokes the others, so a lost laptop cannot keep your record open.</p>
+          <p>Handles are public on the leaderboard. Emails never are.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="flag-card" aria-labelledby="flag-title">
+      <div class="flag-copy">
+        <span class="eyebrow">Flag format</span>
+        <h2 id="flag-title">Exactly <code>SKLER{...}</code>. Nothing else.</h2>
+        <p>
+          Lowercase words separated by underscores, no spaces. Whitespace around the submitted value
+          is trimmed; the rest must match exactly. Hints never reduce the award.
         </p>
-        <div class="table-wrap" style="background:transparent">
+        <div class="flag-demo">
+          <code>SKLER{b0ne_v4ult_0p3n}</code>
+          <button class="btn btn-sm" type="button" data-copy-flag><span data-icon="copy"></span>Copy demo flag</button>
+        </div>
+        <p class="form-hint">
+          The seeded Bone Vault challenge uses this flag. Submit it from the lab page to test XP end
+          to end. Replace it with a fresh hash before publishing a real challenge.
+        </p>
+        <a class="btn btn-sm flag-open" href="lab.html?slug=bone-vault"><span data-icon="flag"></span>Open Bone Vault<span data-icon="arrowRight"></span></a>
+      </div>
+      <ul class="flag-rules">
+        <li><span data-icon="check"></span>Whitespace is trimmed, case is not.</li>
+        <li><span data-icon="check"></span>Hints cost time, never XP.</li>
+        <li><span data-icon="check"></span>One solve per account, recorded server-side.</li>
+        <li><span data-icon="check"></span>Wrong flags are rate limited to eight attempts per minute.</li>
+      </ul>
+    </section>
+
+    <section class="section api-section" id="api" aria-labelledby="api-title">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Reference</span>
+          <h2 id="api-title">JSON API</h2>
+        </div>
+        <div class="api-base">
+          <span>Base URL</span>
+          <code data-api-base>http://localhost:8080</code>
+          <button class="api-copy" type="button" data-copy-base aria-label="Copy API base URL"><span data-icon="copy"></span></button>
+        </div>
+      </div>
+      <p class="section-lede">
+        All responses are JSON. Catalog reads are public. Profile, solves and submissions require an
+        <code>Authorization: Bearer &lt;token&gt;</code> header from <code>/api/auth/login</code>.
+      </p>
+
+      <div class="api-groups">
+        <article class="card api-group">
+          <div class="api-group-head"><h3><span data-icon="layers"></span>Catalog</h3><span>Public</span></div>
           <table class="endpoint-table">
-            <thead><tr><th>Endpoint</th><th>Purpose</th></tr></thead>
             <tbody>
-              <tr><td>GET /api/health</td><td>Service and database status</td></tr>
-              <tr><td>GET /api/stats</td><td>Catalog counts by delivery type</td></tr>
-              <tr><td>GET /api/labs</td><td>Filterable catalog (<code>type</code>, <code>difficulty</code>, <code>os</code>, <code>q</code>, <code>track</code>, <code>sort</code>)</td></tr>
-              <tr><td>GET /api/labs/{slug}</td><td>Full briefing, hints and tracks</td></tr>
-              <tr><td>GET /api/labs/{slug}/download</td><td>Redirect or placeholder manifest</td></tr>
-              <tr><td>POST /api/labs/{slug}/submit</td><td>Submit a flag as <code>{"flag":"SKLER{...}"}</code></td></tr>
-              <tr><td>POST /api/labs/{slug}/complete</td><td>Self-mark a hosted or download lab</td></tr>
-              <tr><td>GET /api/tracks</td><td>Tracks with per-client progress</td></tr>
-              <tr><td>GET /api/profile</td><td>XP, level, streak and solved labs</td></tr>
-              <tr><td>GET /api/leaderboard</td><td>Top operators plus your position</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/health</code></td><td>Service and database status</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/stats</code></td><td>Catalog counts by delivery</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs</code></td><td>Filterable catalog</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}</code></td><td>Briefing, hints and tracks</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}/download</code></td><td>Artifact redirect or manifest</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/tracks</code></td><td>Tracks plus your progress</td></tr>
             </tbody>
           </table>
-        </div>
-        <div class="code-block" data-api-example style="margin-top:12px">Loading example…</div>
-      </section>
+        </article>
 
-      <article class="card cycle-card">
-        <div class="card-head"><h3>Live status</h3><span>Neon · Render</span></div>
-        <div class="access-rows">
-          <div class="access-row">
-            <span>API</span>
-            <strong>
-              <span class="status-chip" style="height:24px">
-                <span class="dot" data-api-dot></span>
-                <span data-api-status>Checking</span>
-              </span>
-            </strong>
-          </div>
-          <div class="access-row"><span>Database</span><strong data-api-db>—</strong></div>
-          <div class="access-row"><span>Version</span><strong data-api-version>—</strong></div>
-          <div class="access-row"><span>Environment</span><strong data-api-env>—</strong></div>
-        </div>
-        <p class="muted" style="font-size:11px;line-height:1.55;margin-top:12px">
-          The front end is static and can outlive the API. If the uplink drops, the catalog and your
-          dossier will show a degraded state rather than stale data.
-        </p>
-      </article>
-    </div>
+        <article class="card api-group">
+          <div class="api-group-head"><h3><span data-icon="fingerprint"></span>Account</h3><span>Session</span></div>
+          <table class="endpoint-table">
+            <tbody>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/auth/register</code></td><td>Create an operator</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/auth/login</code></td><td>Issue a 30-day token</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/auth/me</code></td><td>Current account and role</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/auth/logout</code></td><td>Revoke this session</td></tr>
+              <tr><td class="ep"><span class="method patch">PATCH</span><code>/api/auth/profile</code></td><td>Change your public handle</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/auth/password</code></td><td>Rotate password, revoke sessions</td></tr>
+            </tbody>
+          </table>
+        </article>
 
-    <section class="card info-card">
-      <h2><span data-icon="database"></span>This is a demo catalog</h2>
-      <div class="prose">
-        <p>
-          The five seeded operations are disposable scaffolding: two hosted entries pointing at
-          public practice sites, two download entries returning placeholder manifests, and one live
-          challenge. The leaderboard is seeded with eight fictional operators so ranking can be
-          verified before real traffic arrives.
-        </p>
-        <p>
-          When the real labs are ready, point the download entries at their artifacts and mark them
-          non-demo. No redeploy is needed — the API reads the row on every request.
-        </p>
+        <article class="card api-group">
+          <div class="api-group-head"><h3><span data-icon="activity"></span>Progress</h3><span>Bearer</span></div>
+          <table class="endpoint-table">
+            <tbody>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/submit</code></td><td>Submit <code>{"flag":"SKLER{...}"}</code></td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/complete</code></td><td>Self-mark hosted or download</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/profile</code></td><td>XP, level, streak and solves</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/leaderboard</code></td><td>Top operators and your rank</td></tr>
+            </tbody>
+          </table>
+        </article>
+
+        <article class="card api-group">
+          <div class="api-group-head"><h3><span data-icon="lock"></span>Admin</h3><span>Admin only</span></div>
+          <table class="endpoint-table">
+            <tbody>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/users</code></td><td>Account directory</td></tr>
+              <tr><td class="ep"><span class="method patch">PATCH</span><code>/api/admin/users/{id}</code></td><td>Role and account status</td></tr>
+            </tbody>
+          </table>
+          <p class="api-group-note">Administrators see this group; other operators receive <code>403</code>.</p>
+        </article>
       </div>
-      <div class="code-block" style="margin-top:12px"><span class="c">-- publish a real artifact without touching the frontend</span>
+
+      <div class="api-example">
+        <div class="api-example-head">
+          <h3>Quick start</h3>
+          <span class="chip">curl</span>
+        </div>
+        <div class="code-block" data-api-example>Loading example…</div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="demo-title">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Reality check</span>
+          <h2 id="demo-title">This is a demo catalog</h2>
+        </div>
+      </div>
+      <div class="bottom-grid">
+        <article class="card info-card">
+          <div class="prose">
+            <p>
+              The seeded operations are disposable scaffolding: hosted entries point at public
+              practice sites, download entries return clearly labelled manifests, and one challenge
+              is live end to end. The leaderboard ships with fictional operators so ranking can be
+              verified before real traffic arrives.
+            </p>
+            <p>
+              When the real labs are ready, point the download entries at their artifacts and mark
+              them non-demo. No redeploy is needed — the API reads the row on every request.
+            </p>
+          </div>
+          <div class="code-block" style="margin-top:12px"><span class="c">-- publish a real artifact without touching the frontend</span>
 <span class="k">update</span> labs
    <span class="k">set</span> download_url    = 'https://cdn.example.com/skelera-vm.ova',
        download_size_mb = 2140,
        download_sha256  = '&lt;sha256 of the artifact&gt;',
        is_demo          = false
  <span class="k">where</span> slug = 'skelera-vm';</div>
-      <p class="form-hint" style="margin-top:10px">
-        Full deployment and seeding notes live in the repository README.
-      </p>
+          <p class="form-hint" style="margin-top:10px">
+            Full deployment and seeding notes live in the repository README.
+          </p>
+        </article>
+
+        <aside class="card status-card" aria-labelledby="status-title">
+          <div class="status-card-head">
+            <h3 id="status-title">Live status</h3>
+            <span class="status-chip">
+              <span class="dot" data-api-dot></span>
+              <span data-api-status>Checking</span>
+            </span>
+          </div>
+          <div class="access-rows">
+            <div class="access-row"><span>Database</span><strong data-api-db>—</strong></div>
+            <div class="access-row"><span>Version</span><strong data-api-version>—</strong></div>
+            <div class="access-row"><span>Environment</span><strong data-api-env>—</strong></div>
+          </div>
+          <p class="status-note">
+            The front end is static and can outlive the API. If the uplink drops, the catalog and
+            your dossier show a degraded state rather than stale data.
+          </p>
+          <div class="status-foot">
+            <span>Neon</span><span>Render</span>
+          </div>
+        </aside>
+      </div>
     </section>
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js"></script>
-  <script src="assets/js/shell.js"></script>
-  <script src="assets/js/about.js"></script>
+  <script src="assets/js/core.js?v=4"></script>
+  <script src="assets/js/shell.js?v=4"></script>
+  <script src="assets/js/about.js?v=4"></script>
 </body>
 </html>

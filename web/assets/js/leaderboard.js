@@ -58,41 +58,16 @@
       "</div>" +
       '<div class="access-rows" style="margin-top:4px;width:100%">' +
         '<div class="access-row"><span>Handle</span><strong>' + S.escape(p.handle) + "</strong></div>" +
-        '<div class="access-row"><span>Client ID</span><strong><code>' + S.escape(p.clientId) + "</code></strong></div>" +
+        '<div class="access-row"><span>Email</span><strong>' + S.escape(S.currentUser() ? S.currentUser().email : "—") + "</strong></div>" +
       "</div>" +
       '<div class="head-actions" style="width:100%;margin-top:2px">' +
-        '<button class="btn btn-sm" type="button" data-copy-client>Copy client ID</button>' +
-        '<button class="btn btn-sm btn-ghost" type="button" data-reset-client>Reset identity</button>' +
+        '<a class="btn btn-sm" href="account.html">Account settings</a>' +
       "</div>" +
       '<p class="form-hint" style="text-align:left;margin-top:2px">' +
-        "No account, no email. This handle lives in your browser's local storage and travels as an anonymous client header." +
+        "XP, solves and streaks belong to this account and follow you to any device. Sessions last 30 days and can be revoked from account settings." +
       "</p>";
 
     S.icons(dossierEl);
-
-    const copyBtn = dossierEl.querySelector("[data-copy-client]");
-    if (copyBtn) {
-      copyBtn.addEventListener("click", function () {
-        S.copyText(p.clientId).then(function () {
-          S.toast("Client ID copied.", "ok");
-        }).catch(function () {
-          S.toast("Could not copy the client ID.", "warn");
-        });
-      });
-    }
-
-    const resetBtn = dossierEl.querySelector("[data-reset-client]");
-    if (resetBtn) {
-      resetBtn.addEventListener("click", function () {
-        const sure = window.confirm(
-          "Reset this device's anonymous identity? Solves and XP stay on the old client and cannot be recovered without its ID."
-        );
-        if (!sure) return;
-        S.resetClientId();
-        S.toast("New anonymous identity created.", "ok");
-        window.setTimeout(function () { window.location.reload(); }, 600);
-      });
-    }
   }
 
   function renderSolves(p) {
@@ -111,10 +86,13 @@
         "<thead><tr><th>Operation</th><th>Delivery</th><th>XP</th><th>Solved</th><th></th></tr></thead>" +
         "<tbody>" + solved.map(function (item) {
           const type = S.typeMeta(item.labType);
+          const art = item.thumbnail
+            ? '<span class="thumb thumb-img" style="' + S.thumbStyle(item.thumbnail) + '"></span>'
+            : '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>";
           return (
             "<tr>" +
               '<td><a class="row-lab" href="' + S.labHref(item) + '">' +
-                '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>" +
+                art +
                 "<span><strong>" + S.escape(item.title) + "</strong>" +
                   "<span>" + S.escape(item.slug) + "</span></span>" +
               "</a></td>" +

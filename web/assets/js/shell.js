@@ -1,41 +1,61 @@
 /* ==========================================================================
    Skeler Labs — shell.js
-   Renders the persistent sidebar, topbar and footer around <main id="page">.
-   Pages call Skeler.mountShell("dashboard" | "labs" | "tracks" |
-   "leaderboard" | "manual") once, before their page script renders content.
+   Persistent app chrome: sidebar, topbar, account menu and footer. App pages
+   require a signed-in session; pages that pass { public: true } (the manual)
+   render a guest shell instead of redirecting to the login screen.
    ========================================================================== */
 (function () {
   "use strict";
 
   const S = window.Skeler;
 
-  function sidebarHTML() {
+  function sidebarHTML(user, guest) {
+    const guestNext = encodeURIComponent(
+      window.location.pathname.split("/").pop() + window.location.search
+    );
+    const adminLink = !guest && user.role === "admin"
+      ? '<a class="nav-item" data-nav="admin" href="admin.html">' +
+          S.icon("lock") + "<span>Admin portal</span>" +
+        "</a>"
+      : "";
+
+    const agent = guest
+      ? '<a class="agent-mini agent-mini-guest" href="login.html?next=' + guestNext + '">' +
+          '<span class="agent-mini-mark">' + S.icon("fingerprint") + "</span>" +
+          '<span class="agent-mini-info">' +
+            "<strong>Guest session</strong>" +
+            "<span>Sign in to save progress</span>" +
+          "</span>" +
+          '<span class="agent-mini-go">' + S.icon("chevronRight") + "</span>" +
+        "</a>"
+      : '<a class="agent-mini" href="account.html" data-agent-mini>' +
+          '<span data-agent-avatar>' + S.avatar(user.handle) + "</span>" +
+          '<span class="agent-mini-info">' +
+            "<strong>" + S.escape(user.handle) + "</strong>" +
+            '<span data-agent-meta>Level — · Initiate</span>' +
+          "</span>" +
+          '<span class="tier-tag" data-agent-level>LVL —</span>' +
+        "</a>";
+
     return (
       '<aside class="sidebar" aria-label="Primary navigation">' +
-        '<a class="brand" href="index.html">' +
-          '<span class="brand-mark">' + S.icon("skull") + "</span>" +
-          '<span class="brand-text"><strong>SKELER</strong><span>Labs Platform</span></span>' +
+        '<a class="brand" href="index.html" aria-label="Skeler Labs home">' +
+          '<span class="brand-mark"><img src="assets/img/plush-mark.png" width="128" height="128" alt="" decoding="async"></span>' +
+          '<span class="brand-text"><strong>SKELER</strong><span>LABS</span></span>' +
         "</a>" +
         '<div class="sidebar-scroll">' +
-          '<a class="agent-mini" href="index.html#agent" data-agent-mini>' +
-            '<span data-agent-avatar>' + S.avatar("agent") + "</span>" +
-            '<span class="agent-mini-info">' +
-              '<strong data-agent-handle>agent</strong>' +
-              '<span data-agent-meta>Connecting…</span>' +
-            "</span>" +
-            '<span class="tier-tag" data-agent-level>LVL —</span>' +
-          "</a>" +
+          agent +
           '<nav class="nav-group" aria-label="Platform">' +
             '<span class="nav-label">Platform</span>' +
             '<a class="nav-item" data-nav="dashboard" href="index.html">' +
               S.icon("grid") + "<span>Dashboard</span>" +
             "</a>" +
             '<a class="nav-item" data-nav="labs" href="labs.html">' +
-              S.icon("layers") + "<span>Lab Catalog</span>" +
+              S.icon("layers") + "<span>Labs</span>" +
               '<span class="nav-badge" data-count-total>—</span>' +
             "</a>" +
             '<a class="nav-item" data-nav="tracks" href="tracks.html">' +
-              S.icon("route") + "<span>Tracks</span>" +
+              S.icon("route") + "<span>Modules</span>" +
             "</a>" +
             '<a class="nav-item" data-nav="leaderboard" href="leaderboard.html">' +
               S.icon("trophy") + "<span>Leaderboard</span>" +
@@ -45,7 +65,7 @@
             "</a>" +
           "</nav>" +
           '<nav class="nav-group" aria-label="Filter by delivery">' +
-            '<span class="nav-label">By delivery</span>' +
+            '<span class="nav-label">Categories</span>' +
             '<a class="nav-item" data-nav="download" href="labs.html?type=download">' +
               S.icon("download") + "<span>Download labs</span>" +
               '<span class="nav-badge" data-count-download>—</span>' +
@@ -59,6 +79,11 @@
               '<span class="nav-badge" data-count-challenge>—</span>' +
             "</a>" +
           "</nav>" +
+          (adminLink
+            ? '<nav class="nav-group" aria-label="Administration">' +
+                '<span class="nav-label">Administration</span>' + adminLink +
+              "</nav>"
+            : "") +
         "</div>" +
         '<div class="sidebar-foot">' +
           '<div class="uplink">' +
@@ -68,7 +93,7 @@
           "</div>" +
           '<div class="foot-links">' +
             '<a href="about.html">Manual</a>' +
-            '<a href="labs.html">Catalog</a>' +
+            '<a href="account.html">Account</a>' +
             '<a href="about.html#api">API</a>' +
           "</div>" +
         "</div>" +
@@ -76,27 +101,50 @@
     );
   }
 
-  function topbarHTML() {
+  function topbarHTML(user, guest) {
+    const guestNext = encodeURIComponent(
+      window.location.pathname.split("/").pop() + window.location.search
+    );
+    const adminLink = !guest && user.role === "admin"
+      ? '<a class="menu-item" href="admin.html">' + S.icon("lock") + "Admin portal</a>"
+      : "";
+    const account = guest
+      ? '<div class="guest-actions">' +
+          '<a class="btn btn-sm" href="login.html?next=' + guestNext + '">Sign in</a>' +
+          '<a class="btn btn-primary btn-sm" href="login.html?mode=register&next=' + guestNext + '">Create account</a>' +
+        "</div>"
+      : '<div class="account-menu" data-account-menu>' +
+          '<button class="agent-pill" type="button" data-account-toggle aria-haspopup="menu" aria-expanded="false">' +
+            '<span data-agent-avatar-pill>' + S.avatar(user.handle, "sm") + "</span>" +
+            '<span class="handle">' + S.escape(user.handle) + "</span>" +
+            S.icon("chevronDown") +
+          "</button>" +
+          '<div class="menu-pop" data-account-pop hidden role="menu">' +
+            '<div class="menu-id">' +
+              "<strong>" + S.escape(user.handle) + "</strong>" +
+              "<span>" + S.escape(user.email) + "</span>" +
+            "</div>" +
+            '<a class="menu-item" href="account.html" role="menuitem">' + S.icon("fingerprint") + "Account settings</a>" +
+            adminLink +
+            '<button class="menu-item danger" type="button" data-signout role="menuitem">' + S.icon("external") + "Sign out</button>" +
+          "</div>" +
+        "</div>";
     return (
       '<button class="nav-toggle" type="button" data-nav-toggle aria-label="Open navigation" aria-expanded="false">' +
         S.icon("menu") +
       "</button>" +
       '<form class="global-search" data-search-form role="search">' +
         S.icon("search") +
-        '<input type="search" name="q" placeholder="Search the catalog — title, OS, category" ' +
+        '<input type="search" name="q" placeholder="Search labs, categories, platforms" ' +
           'autocomplete="off" aria-label="Search the lab catalog" data-search-input>' +
         "<kbd>Ctrl /</kbd>" +
       "</form>" +
       '<div class="top-meta">' +
-        '<span class="demo-chip" data-demo-chip>Demo catalog</span>' +
+        '<span class="season-chip">' + S.icon("spark") + (S.config.season || "Season 01") + "</span>" +
         '<span class="status-chip" data-health-chip>' +
           '<span class="dot"></span><span data-health-text>Uplink</span>' +
         "</span>" +
-        '<a class="agent-pill" href="leaderboard.html" data-agent-pill>' +
-          '<span data-agent-avatar-pill>' + S.avatar("agent", "sm") + "</span>" +
-          '<span class="handle" data-agent-handle-pill>agent</span>' +
-          S.icon("chevronDown") +
-        "</a>" +
+        account +
       "</div>"
     );
   }
@@ -107,7 +155,8 @@
       "<span>© " + year + " Skeler Security · Train on your own terms.</span>" +
       '<div class="f-links">' +
         '<a href="about.html">Manual</a>' +
-        '<a href="tracks.html">Tracks</a>' +
+        '<a href="tracks.html">Modules</a>' +
+        '<a href="account.html">Account</a>' +
         '<a href="about.html#api">API</a>' +
       "</div>"
     );
@@ -158,7 +207,7 @@
       dot.classList.toggle("ok", !!ok);
       dot.classList.toggle("bad", !ok);
     }
-    setText("[data-health-text]", ok ? "Uplink online" : "Uplink degraded");
+    setText("[data-health-text]", ok ? "Online" : "Degraded");
     setText("[data-health-short]", ok ? "Uplink online" : "Uplink degraded");
     setText("[data-health-latency]", ok && latencyMs ? latencyMs + " ms" : "");
   }
@@ -169,17 +218,18 @@
     if (inFlight) return inFlight;
     inFlight = (async function () {
       const started = performance.now();
-      const results = await Promise.allSettled([
-        S.api("/api/stats"),
-        S.api("/api/health"),
-        S.api("/api/profile"),
-      ]);
+      const signedIn = Boolean(S.session());
+      const requests = [S.api("/api/stats"), S.api("/api/health")];
+      if (signedIn) requests.push(S.api("/api/profile"));
+      const results = await Promise.allSettled(requests);
       const latency = Math.round(performance.now() - started);
 
       if (results[0].status === "fulfilled") applyStats(results[0].value);
       if (results[1].status === "fulfilled") applyHealth(results[1].value, latency);
       else applyHealth({ database: "down" }, 0);
-      if (results[2].status === "fulfilled") applyProfile(results[2].value);
+      if (signedIn && results[2] && results[2].status === "fulfilled") {
+        applyProfile(results[2].value);
+      }
 
       document.dispatchEvent(new CustomEvent("skeler:shell"));
       inFlight = null;
@@ -232,8 +282,43 @@
       if (event.key === "Escape") close();
     });
     window.addEventListener("resize", function () {
-      if (window.innerWidth > 960) close();
+      if (window.innerWidth > 1024) close();
     });
+  }
+
+  function wireAccountMenu() {
+    const wrap = document.querySelector("[data-account-menu]");
+    if (!wrap) return;
+    const toggle = wrap.querySelector("[data-account-toggle]");
+    const pop = wrap.querySelector("[data-account-pop]");
+    const close = function () {
+      if (!pop || pop.hidden) return;
+      pop.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+    };
+    const open = function () {
+      pop.hidden = false;
+      toggle.setAttribute("aria-expanded", "true");
+      const first = pop.querySelector("a,button");
+      if (first) first.focus();
+    };
+    toggle.addEventListener("click", function (event) {
+      event.stopPropagation();
+      if (pop.hidden) open(); else close();
+    });
+    document.addEventListener("click", function (event) {
+      if (!wrap.contains(event.target)) close();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") close();
+    });
+    const signout = wrap.querySelector("[data-signout]");
+    if (signout) {
+      signout.addEventListener("click", function () {
+        signout.disabled = true;
+        S.logout();
+      });
+    }
   }
 
   function markActive(active) {
@@ -245,7 +330,16 @@
     });
   }
 
-  function mountShell(active) {
+  function mountShell(active, options) {
+    const isPublic = Boolean(options && options.public);
+    const session = isPublic ? S.session() : S.requireAuth();
+    if (!session && !isPublic) return null;
+
+    const guest = !session;
+    const user = session ? session.user : { handle: "guest", email: "", role: "guest" };
+    S.state.user = user;
+    if (guest) document.body.classList.add("is-guest");
+
     const page = document.getElementById("page");
     if (!page) {
       console.error("Skeler shell: <main id=\"page\"> not found.");
@@ -254,7 +348,7 @@
 
     const shell = document.createElement("div");
     shell.className = "shell";
-    shell.innerHTML = sidebarHTML();
+    shell.innerHTML = sidebarHTML(user, guest);
 
     const scrim = document.createElement("div");
     scrim.className = "nav-scrim";
@@ -265,7 +359,7 @@
 
     const topbar = document.createElement("header");
     topbar.className = "topbar";
-    topbar.innerHTML = topbarHTML();
+    topbar.innerHTML = topbarHTML(user, guest);
 
     const footer = document.createElement("footer");
     footer.className = "footer";
@@ -297,6 +391,7 @@
     markActive(active);
     wireSearch();
     wireNav();
+    wireAccountMenu();
     S.icons(document);
 
     document.addEventListener("skeler:progress", function () {

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account · Skeler Labs</title>
+  <meta name="description" content="Manage your Skeler Labs operator profile, password and active session.">
+  <meta name="theme-color" content="#080808">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Account <span class="slash">/</span> Settings</div>
+        <h1>Your operator profile.</h1>
+        <p class="page-sub">
+          Identity, credentials and session controls. Progress is attached to this account and
+          follows you across devices.
+        </p>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="leaderboard.html"><span data-icon="trophy"></span>Leaderboard</a>
+        <a class="btn btn-primary" href="index.html"><span data-icon="grid"></span>Dashboard</a>
+      </div>
+    </div>
+
+    <div class="account-grid">
+      <section class="card account-card profile-card" data-profile-card aria-busy="true">
+        <div class="skel" style="height:280px"></div>
+      </section>
+
+      <div class="account-stack">
+        <section class="card account-card">
+          <div class="card-head"><h2>Public handle</h2><span>Visible on the leaderboard</span></div>
+          <form class="stack-form" data-handle-form novalidate>
+            <label class="field">
+              <span class="field-label">Handle</span>
+              <input type="text" name="handle" maxlength="24" spellcheck="false"
+                     autocomplete="username" required data-handle-input>
+              <span class="field-help">3–24 characters. Letters, digits, dot, dash or underscore.</span>
+            </label>
+            <div class="form-msg" data-handle-msg role="alert"></div>
+            <button class="btn btn-primary" type="submit" data-handle-submit>Save handle</button>
+          </form>
+        </section>
+
+        <section class="card account-card">
+          <div class="card-head"><h2>Password</h2><span>Other sessions are signed out</span></div>
+          <form class="stack-form" data-password-form novalidate>
+            <label class="field">
+              <span class="field-label">Current password</span>
+              <input type="password" name="currentPassword" autocomplete="current-password" required data-current-password>
+            </label>
+            <label class="field">
+              <span class="field-label">New password</span>
+              <input type="password" name="newPassword" autocomplete="new-password" minlength="8" required data-new-password>
+              <span class="field-help">At least 8 characters. Use a unique password.</span>
+            </label>
+            <div class="form-msg" data-password-msg role="alert"></div>
+            <button class="btn btn-primary" type="submit" data-password-submit>Update password</button>
+          </form>
+        </section>
+
+        <section class="card account-card">
+          <div class="card-head"><h2>Session</h2><span data-session-role>Operator</span></div>
+          <div class="access-rows" data-session-rows>
+            <div class="access-row"><span>Email</span><strong data-session-email>—</strong></div>
+            <div class="access-row"><span>Signed in</span><strong data-session-created>—</strong></div>
+            <div class="access-row"><span>Last login</span><strong data-session-last>—</strong></div>
+            <div class="access-row"><span>Session expiry</span><strong data-session-expiry>—</strong></div>
+          </div>
+          <div class="account-actions">
+            <button class="btn btn-danger" type="button" data-account-signout>
+              <span data-icon="external"></span>Sign out of this device
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class="section" data-progress-section>
+      <div class="section-head">
+        <h2>Progress <span class="count" data-progress-count>—</span></h2>
+        <a class="link-arrow" href="leaderboard.html">Full dossier<span data-icon="arrowRight"></span></a>
+      </div>
+      <div class="account-progress" data-progress>
+        <div class="skel" style="height:140px"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/shell.js"></script>
+  <script src="assets/js/account.js"></script>
+</body>
+</html>
