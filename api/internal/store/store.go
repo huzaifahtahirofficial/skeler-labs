@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -53,16 +54,18 @@ const labColumns = `
     (l.flag_sha256 is not null),
     (select count(*)::int from lab_hints h where h.lab_id = l.id)`
 
-func scanLab(row scanner) (Lab, error) {
+func scanLab(row scanner, extra ...any) (Lab, error) {
 	var l Lab
-	err := row.Scan(
+	dest := []any{
 		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Thumbnail,
 		&l.LabType, &l.Difficulty,
 		&l.OS, &l.Category, &l.Points, &l.Rating, &l.Solves,
 		&l.Likes, &l.Badge, &l.ReleaseDate, &l.Featured, &l.IsDemo,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
 		&l.hostedURL, &l.hostedProvider, &l.hasFlag, &l.hintCount,
-	)
+	}
+	dest = append(dest, extra...)
+	err := row.Scan(dest...)
 	if err != nil {
 		return Lab{}, err
 	}
@@ -117,13 +120,6 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 
 	whereSQL := strings.Join(where, " and ")
 
-	var total int
-	if err := s.pool.QueryRow(ctx,
-		"select count(*)::int from labs l where "+whereSQL, args...,
-	).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count labs: %w", err)
-	}
-
 	order := "l.featured desc, l.release_date desc, l.title asc"
 	switch f.Sort {
 	case "points":
@@ -137,7 +133,7 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 	}
 
 	args = append(args, f.Limit, f.Offset)
-	query := "select " + labColumns + " from labs l where " + whereSQL +
+	query := "select " + labColumns + ", count(*) over()::int as total_rows from labs l where " + whereSQL +
 		fmt.Sprintf(" order by %s limit $%d offset $%d", order, len(args)-1, len(args))
 
 	rows, err := s.pool.Query(ctx, query, args...)
@@ -146,9 +142,10 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 	}
 	defer rows.Close()
 
+	total := 0
 	labs := make([]Lab, 0, f.Limit)
 	for rows.Next() {
-		lab, err := scanLab(rows)
+		lab, err := scanLab(rows, &total)
 		if err != nil {
 			return nil, 0, fmt.Errorf("scan lab: %w", err)
 		}
@@ -171,11 +168,28 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 	return labs, total, nil
 }
 
+// GetLab loads the lab, its hints, its tracks and the caller's solve state in a
+// single round trip. Every query to Neon costs a network hop (and can wake a
+// suspended compute), so keeping this to one statement matters for latency.
 func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) {
-	row := s.pool.QueryRow(ctx,
-		"select "+labColumns+" from labs l where l.slug = $1 and l.is_active", slug)
+	row := s.pool.QueryRow(ctx, `
+		select `+labColumns+`,
+			coalesce((
+				select json_agg(json_build_object('position', h.position, 'body', h.body) order by h.position)
+				from lab_hints h where h.lab_id = l.id
+			), '[]'::json),
+			coalesce((
+				select json_agg(json_build_object('slug', t.slug, 'title', t.title) order by t.sort_order)
+				from track_labs tl join tracks t on t.id = tl.track_id
+				where tl.lab_id = l.id
+			), '[]'::json),
+			exists(select 1 from solves s where s.client_id = $2 and s.lab_id = l.id)
+		from labs l
+		where l.slug = $1 and l.is_active`, slug, clientID)
 
-	lab, err := scanLab(row)
+	var hintsJSON, tracksJSON []byte
+	var solved bool
+	lab, err := scanLab(row, &hintsJSON, &tracksJSON, &solved)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Lab{}, ErrNotFound
 	}
@@ -183,48 +197,13 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) 
 		return Lab{}, fmt.Errorf("get lab: %w", err)
 	}
 
-	hintRows, err := s.pool.Query(ctx,
-		`select position, body from lab_hints where lab_id = $1 order by position`, lab.ID)
-	if err != nil {
+	if err := json.Unmarshal(hintsJSON, &lab.Hints); err != nil {
 		return Lab{}, fmt.Errorf("lab hints: %w", err)
 	}
-	defer hintRows.Close()
-	for hintRows.Next() {
-		var h Hint
-		if err := hintRows.Scan(&h.Position, &h.Body); err != nil {
-			return Lab{}, fmt.Errorf("scan hint: %w", err)
-		}
-		lab.Hints = append(lab.Hints, h)
-	}
-
-	trackRows, err := s.pool.Query(ctx, `
-		select t.slug, t.title
-		from track_labs tl
-		join tracks t on t.id = tl.track_id
-		where tl.lab_id = $1
-		order by t.sort_order`, lab.ID)
-	if err != nil {
+	if err := json.Unmarshal(tracksJSON, &lab.Tracks); err != nil {
 		return Lab{}, fmt.Errorf("lab tracks: %w", err)
 	}
-	defer trackRows.Close()
-	for trackRows.Next() {
-		var t TrackRef
-		if err := trackRows.Scan(&t.Slug, &t.Title); err != nil {
-			return Lab{}, fmt.Errorf("scan lab track: %w", err)
-		}
-		lab.Tracks = append(lab.Tracks, t)
-	}
-
-	if clientID != "" {
-		var solved bool
-		if err := s.pool.QueryRow(ctx,
-			`select exists (select 1 from solves where client_id = $1 and lab_id = $2)`,
-			clientID, lab.ID,
-		).Scan(&solved); err != nil {
-			return Lab{}, fmt.Errorf("solve lookup: %w", err)
-		}
-		lab.Solved = solved
-	}
+	lab.Solved = solved
 
 	return lab, nil
 }
@@ -382,17 +361,12 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 		return lb, nil
 	}
 
-	var xp int
-	if err := s.pool.QueryRow(ctx,
-		`select coalesce(sum(points), 0)::int from solves where client_id = $1`, clientID,
-	).Scan(&xp); err != nil {
-		return Leaderboard{}, fmt.Errorf("leader xp: %w", err)
-	}
-
-	var above int
-	if err := s.pool.QueryRow(ctx,
-		`select count(*)::int from operators where xp > $1`, xp,
-	).Scan(&above); err != nil {
+	var xp, above int
+	if err := s.pool.QueryRow(ctx, `
+		with mine as (select coalesce(sum(points), 0)::int as xp from solves where client_id = $1)
+		select mine.xp, (select count(*)::int from operators o where o.xp > mine.xp) from mine`,
+		clientID,
+	).Scan(&xp, &above); err != nil {
 		return Leaderboard{}, fmt.Errorf("leader rank: %w", err)
 	}
 

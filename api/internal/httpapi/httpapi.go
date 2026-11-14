@@ -36,6 +36,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", a.handleRoot)
+	mux.HandleFunc("GET /api/ping", a.handlePing)
 	mux.HandleFunc("GET /api/health", a.handleHealth)
 	mux.HandleFunc("GET /api/stats", a.handleStats)
 	mux.HandleFunc("GET /api/labs", a.handleLabs)
@@ -87,6 +88,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 		"version": a.cfg.Version,
 		"status":  "operational",
 		"endpoints": []string{
+			"GET /api/ping",
 			"GET /api/health",
 			"GET /api/stats",
 			"GET /api/labs",
@@ -111,6 +113,17 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"PUT /api/admin/labs/{id} (bearer)",
 			"DELETE /api/admin/labs/{id} (bearer)",
 		},
+	})
+}
+
+// handlePing is a dependency-free liveness probe. Render health checks and the
+// keep-alive schedule use it so an idle deployment stays warm without waking
+// the Neon compute every few seconds.
+func (a *API) handlePing(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"version": a.cfg.Version,
+		"time":    time.Now().UTC().Format(time.RFC3339),
 	})
 }
 
@@ -543,6 +556,9 @@ func (a *API) recoverer(next http.Handler) http.Handler {
 // https://*.vercel.app, which keeps preview deployments working.
 func cors(allowed []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		origin := r.Header.Get("Origin")
 		if origin != "" && originAllowed(origin, allowed) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
