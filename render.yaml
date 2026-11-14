@@ -12,6 +12,11 @@ services:
     startCommand: ./bin/skeler-api
     healthCheckPath: /api/ping
     autoDeploy: true
+    # Docs and frontend-only commits should not rebuild or restart the API.
+    buildFilter:
+      paths:
+        - api/**
+        - render.yaml
     envVars:
       - key: DATABASE_URL
         sync: false
