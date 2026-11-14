@@ -40,4 +40,9 @@ jobs:
           body=$(printf '%s' "$response" | sed '$d')
           echo "HTTP ${status}"
           echo "$body"
-          test "$status" = "201"
+          # Render answers 201 for a new deploy and 202 when one is already
+          # queued for this service. Anything else means the trigger failed.
+          case "$status" in
+            201|202) ;;
+            *) exit 1 ;;
+          esac

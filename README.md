@@ -189,8 +189,9 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| `GET` | `/` | — | Service index and route list |
-| `GET` | `/api/health` | — | Liveness plus database status |
+| `GET` | `/` | – | Service index and route list |
+| `GET` | `/api/ping` | – | Dependency-free liveness probe (never touches Postgres) |
+| `GET` | `/api/health` | – | Liveness plus database status |
 | `GET` | `/api/stats` | — | Catalog totals (`total`, `downloads`, `hosted`, `challenges`, `pointsAvailable`) |
 | `GET` | `/api/labs` | optional | Filtered catalog list |
 | `GET` | `/api/labs/{slug}` | optional | Full lab detail (bearer token marks `solved`) |
@@ -433,7 +434,9 @@ redeploy the frontend. The API is catalog-agnostic — no code changes are requi
 | API | https://skeler-labs-api.onrender.com | Render service `skeler-labs-api` (`srv-dbs88ulg1s2s73efs72g`), Singapore, free |
 | Database | Neon `red-grass-29279469` / `skeler_labs` | pooled `?sslmode=require` string in `DATABASE_URL` |
 
-Pushes to `master` deploy both halves automatically (Render auto-deploy + Vercel Git integration).
+Pushes to `master` deploy both halves automatically (Render auto-deploy + Vercel Git integration);
+`.github/workflows/deploy-api.yml` additionally triggers Render through its API whenever `api/**` or
+`render.yaml` changes, which covers pushes where Render's webhook does not fire.
 `web/config.js` holds the API base URL and must be updated if the Render service is renamed.
 
 The steps below reproduce this setup from scratch.
@@ -454,7 +457,7 @@ Migrations run automatically on the first API boot when `AUTO_MIGRATE=true`.
 - root directory: `api`
 - build: `go build -trimpath -o bin/skeler-api ./cmd/api`
 - start: `./bin/skeler-api`
-- health check: `/api/health`
+- health check: `/api/ping`
 - region: Singapore, free plan
 
 Steps:
@@ -470,6 +473,19 @@ Steps:
 
 Free Render services sleep after inactivity; the first request after sleep can take ~30–60 seconds.
 The frontend shows an offline state while the API wakes.
+
+The health check deliberately points at `/api/ping`, which answers without touching Postgres. Render
+probes it every five seconds, and a DB-backed probe would keep the Neon compute awake around the
+clock (~182 CU-hours/month, almost the whole free allowance).
+
+`.github/workflows/keep-warm.yml` keeps the Render instance itself warm by pinging `/api/ping` every
+five minutes. Instead of a frequent cron it runs four ~5h50m jobs a day: each scheduled run bills its
+full wall-clock time against the private repo's 2,000 monthly Actions minutes, so this costs roughly
+1,400 minutes/month instead of the ~8,600 a `*/5` cron would need. Because the ping never reaches
+Postgres, Neon is still free to suspend between visits.
+
+> GitHub pauses scheduled workflows after 60 days without repository activity; push a commit or run
+> the workflow manually if the keep-warm job stops.
 
 ### 3. Vercel (frontend)
 
@@ -497,13 +513,35 @@ override, useful for quick checks; `web/config.js` remains the source of truth.
 
 ## Operations
 
-- **Health:** `GET /api/health` reports process status and database reachability.
+- **Health:** `GET /api/health` reports process status and database reachability; `GET /api/ping`
+  answers without a database call and is what Render and the keep-warm job probe.
 - **Logs:** structured JSON via `log/slog` on stdout.
 - **Graceful shutdown:** SIGINT/SIGTERM with a 10-second drain.
 - **Connection pool:** max 6 connections, 5-minute idle timeout, 30-minute lifetime.
 - **Migrations:** embedded in the binary; `cmd/migrate` applies them without serving traffic.
 - **Rate limits:** in-memory, per API instance. If you run multiple instances, move the limiter to
   a shared store.
+
+### Performance
+
+Database work is deliberately one round trip per request, because every extra statement is another
+hop to Neon (and, on a suspended compute, another wake-up):
+
+| Endpoint | Before | Now |
+| --- | --- | --- |
+| `GET /api/labs` | count query + page query (+ solve lookup) | page query with `count(*) over()` (+ solve lookup) |
+| `GET /api/labs/{slug}` | lab + hints + tracks + solved | one statement with `json_agg` and `exists` |
+| `GET /api/leaderboard` | XP query + rank query + list | one CTE for XP and rank |
+
+Measured from Render's logs, handlers finish in **1–9 ms**. What a browser sees is dominated by the
+network path (Singapore region), so the win is in round trips, not query micro-tuning:
+
+- the dashboard fires its five requests with `Promise.allSettled`, over one warm HTTP/2 connection;
+- every page `<head>` preconnects (and DNS-prefetches) the API origin;
+- responses are Brotli-compressed by Render and marked `Cache-Control: no-store` so dashboards never
+  show stale XP or solves;
+- `web/vercel.json` serves assets with `stale-while-revalidate`, so repeat visits never block on a
+  304, and sends HSTS on both halves.
 
 ## Security notes
 
