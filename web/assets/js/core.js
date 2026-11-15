@@ -410,6 +410,19 @@
     return profile.rank === "Elite" && position ? base + " #" + position : base;
   }
 
+  // Rank insignia: admin-assigned artwork when present, otherwise the default
+  // stamped glyph. Size and frame come from the calling surface's CSS.
+  function rankInsignia(profile, fallbackName, cls) {
+    const url = profile && profile.rankIcon ? String(profile.rankIcon) : "";
+    if (url) {
+      return (
+        '<img class="' + (cls || "") + '" src="' + escapeHtml(url) +
+        '" alt="" loading="lazy" decoding="async">'
+      );
+    }
+    return icon(fallbackName || "skull", cls);
+  }
+
   function formatSize(mb) {
     const n = Number(mb) || 0;
     if (!n) return "—";
@@ -830,6 +843,7 @@
     formatCount: formatCount,
     formatXP: formatXP,
     rankLabel: rankLabel,
+    rankInsignia: rankInsignia,
     formatSize: formatSize,
     shortDate: shortDate,
     shortDateTime: shortDateTime,

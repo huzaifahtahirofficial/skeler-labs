@@ -846,6 +846,7 @@ kbd {
 }
 
 .rank-tag svg { width: 11px; height: 11px; }
+.rank-tag img { width: 11px; height: 11px; border-radius: 2px; object-fit: contain; }
 
 /* ------------------------------------------------------------------ forms */
 .field { display: flex; flex-direction: column; gap: 7px; }
@@ -1661,6 +1662,14 @@ kbd {
   font-size: 9px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+.lb-tier-icon {
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  border-radius: 2px;
+  object-fit: contain;
+  vertical-align: -2px;
 }
 
 .lb-you-label {
@@ -2895,6 +2904,7 @@ kbd {
 /* ------------------------------------------------------------- leaderboard */
 .rank-card { padding: 22px; display: flex; flex-direction: column; align-items: flex-start; }
 .rank-card .sigil { width: 34px; height: 34px; margin-bottom: 12px; color: var(--red-bright); stroke-width: 1.2; }
+.rank-card img.sigil { object-fit: contain; }
 .rank-level { color: var(--muted); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
 .rank-level strong { margin-left: 3px; color: var(--white); font-size: 16px; }
 .rank-card .progress-block { margin-top: 15px; }
@@ -3504,6 +3514,46 @@ kbd {
 }
 
 .avatar-preview .avatar { width: 56px; height: 56px; }
+
+/* Rank insignia: one row per rung with a live URL preview. */
+.rank-admin-list { display: flex; flex-direction: column; gap: 8px; padding: 0 18px 18px; }
+
+.rank-admin-item {
+  display: grid;
+  grid-template-columns: 46px minmax(130px, 180px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.rank-admin-medal {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--red-line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, rgba(229, 27, 35, 0.22), rgba(229, 27, 35, 0.04) 72%);
+  color: var(--red-bright);
+}
+
+.rank-admin-medal img { width: 30px; height: 30px; object-fit: contain; }
+.rank-admin-medal svg { width: 20px; height: 20px; }
+
+.rank-admin-copy strong { display: block; color: var(--white); font-size: 12px; }
+.rank-admin-copy .mono { display: block; margin-top: 2px; color: var(--muted-2); font-family: var(--font-mono); font-size: 9px; }
+.rank-admin-state { display: block; margin-top: 3px; color: var(--muted); font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; }
+
+.rank-admin-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rank-admin-form .rank-admin-url { flex: 1 1 220px; min-width: 0; min-height: 38px; font-size: 12px; }
+
+@media (max-width: 720px) {
+  .rank-admin-item { grid-template-columns: 46px minmax(0, 1fr); }
+  .rank-admin-form { grid-column: 1 / -1; }
+}
 .avatar-preview img:not([src]) { visibility: hidden; }
 
 .admin-flag-state { color: var(--muted-2); font-family: var(--font-mono); font-size: 10px; }
@@ -4046,6 +4096,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   color: var(--red-bright);
 }
 .rank-medal svg { width: 24px; height: 24px; }
+.rank-medal img { width: 32px; height: 32px; object-fit: contain; }
 .rank-name { display: block; color: var(--white); font-family: var(--font-display); font-size: 18px; font-weight: 600; line-height: 1.2; }
 .rank-level { display: block; margin-top: 2px; color: var(--muted); font-family: var(--font-mono); font-size: 10px; }
 .rank-level b { color: var(--white); font-size: 12px; }

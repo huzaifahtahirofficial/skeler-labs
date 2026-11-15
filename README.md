@@ -305,7 +305,11 @@ The portal provides:
 - **Publish / Unpublish** per row without leaving the page;
 - **Delete** with an explicit confirmation that spells out the cascade;
 - an **Accounts** directory with role, status, XP, solves, active sessions and last login. You can
-  promote members or suspend accounts, but not change your own role or status.
+  promote members or suspend accounts, but not change your own role or status;
+- an **Avatars** library that curates the portraits members can pick from;
+- a **Ranks** panel that assigns an image link to each rung of the operator ladder. A configured
+  icon applies to all three grades of that rank and replaces the default skull on dashboards,
+  dossiers and the leaderboard. Clearing it restores the default.
 
 Server-side behaviour:
 
@@ -318,6 +322,9 @@ Server-side behaviour:
   belong to at most 24 tracks.
 - Downloads require a format, hosted labs require an `http(s)` launch URL, and a challenge must have
   a flag on creation.
+- Rank icons are stored in `rank_icons` keyed by rank name. The URL must be an `http(s)` image link
+  or a site-relative path (500 characters max); the ladder itself stays in code, so only the eight
+  published ranks are accepted.
 - Deleting a lab cascades to its hints, track membership and solves.
 
 The admin page is static and marked `noindex`, but the API enforces the gate: admin sessions and

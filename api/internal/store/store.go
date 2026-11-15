@@ -362,6 +362,14 @@ func (s *Store) Profile(ctx context.Context, clientID string) (Profile, error) {
 	p.LevelEnd = p.LevelStart + p.XPForNext
 	p.StreakWeeks = streakWeeks(times)
 
+	// Insignia artwork is optional and admin-managed; an empty value tells the
+	// client to draw the default stamp for this rank.
+	icons, err := s.rankIconMap(ctx)
+	if err != nil {
+		return Profile{}, err
+	}
+	p.RankIcon = icons[p.Rank]
+
 	// Elite operators are shown with their position on the real-account board.
 	// Only signed-in accounts are ranked, so anonymous profiles never carry one.
 	if p.Rank == "Elite" {
@@ -404,6 +412,11 @@ func (s *Store) globalPosition(ctx context.Context, clientID string) (int, error
 // demo operators are gone; anonymous browsers only keep local progress until
 // they register or sign in, when that progress is merged into the account.
 func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, error) {
+	icons, err := s.rankIconMap(ctx)
+	if err != nil {
+		return Leaderboard{}, err
+	}
+
 	rows, err := s.pool.Query(ctx, `
 		with totals as (
 			select u.client_id, u.handle, coalesce(sum(s.points), 0)::int as xp
@@ -433,6 +446,7 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 		}
 		row.Level, row.RankName, row.RankGrade, _, _ = levelForXP(row.XP)
 		row.RankLabel = rankLabel(row.RankName, row.RankGrade)
+		row.RankIcon = icons[row.RankName]
 		if row.Rank <= 8 {
 			lb.Leaders = append(lb.Leaders, row)
 		}
@@ -440,6 +454,7 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 			lb.You = &LeaderYou{
 				Handle: row.Handle, XP: row.XP, Rank: row.Rank, Level: row.Level,
 				RankName: row.RankName, RankGrade: row.RankGrade, RankLabel: row.RankLabel,
+				RankIcon: row.RankIcon,
 			}
 		}
 	}

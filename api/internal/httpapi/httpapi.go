@@ -121,6 +121,10 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("PUT /api/admin/avatars/{id}", a.requireAdmin(a.handleAdminUpdateAvatar))
 	mux.HandleFunc("DELETE /api/admin/avatars/{id}", a.requireAdmin(a.handleAdminDeleteAvatar))
 
+	mux.HandleFunc("GET /api/admin/ranks", a.requireAdmin(a.handleAdminRanks))
+	mux.HandleFunc("PUT /api/admin/ranks/{rank}", a.requireAdmin(a.handleAdminSetRankIcon))
+	mux.HandleFunc("DELETE /api/admin/ranks/{rank}", a.requireAdmin(a.handleAdminClearRankIcon))
+
 	// Flush payment mail left over from a previous process before new requests
 	// arrive; the worker is a no-op when the outbox is empty.
 	go a.drainMailQueue(context.Background())
@@ -207,6 +211,9 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/avatars (bearer)",
 			"PUT /api/admin/avatars/{id} (bearer)",
 			"DELETE /api/admin/avatars/{id} (bearer)",
+			"GET /api/admin/ranks (bearer)",
+			"PUT /api/admin/ranks/{rank} (bearer)",
+			"DELETE /api/admin/ranks/{rank} (bearer)",
 		},
 	})
 }

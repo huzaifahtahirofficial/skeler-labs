@@ -57,6 +57,8 @@
   const avatarsEl = document.querySelector("[data-admin-avatars]");
   const avatarsCountEl = document.querySelector("[data-admin-avatars-count]");
   const avatarNewBtn = document.querySelector("[data-avatar-new]");
+  const ranksEl = document.querySelector("[data-admin-ranks]");
+  const ranksCountEl = document.querySelector("[data-admin-ranks-count]");
   const tabsEl = document.querySelector("[data-admin-tabs]");
   const overviewEl = document.querySelector("[data-admin-overview]");
   const plansEl = document.querySelector("[data-admin-plans]");
@@ -84,6 +86,7 @@
     tracks: [],
     seasons: [],
     avatars: [],
+    ranks: [],
     users: [],
     plans: [],
     subs: [],
@@ -94,6 +97,7 @@
     plansLoaded: false,
     subsLoaded: false,
     billingLoaded: false,
+    ranksLoaded: false,
     view: "overview",
     filter: "all",
     q: "",
@@ -185,7 +189,7 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars"];
+  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
@@ -195,6 +199,7 @@
     billing: "receipt",
     users: "users",
     avatars: "fingerprint",
+    ranks: "shield",
   };
   const TAB_TITLES = {
     overview: "Overview",
@@ -205,6 +210,7 @@
     billing: "Billing",
     users: "Accounts",
     avatars: "Avatars",
+    ranks: "Ranks",
   };
 
   document.querySelectorAll("[data-tab-icon]").forEach(function (el) {
@@ -239,6 +245,7 @@
     if (name === "plans" && !state.plansLoaded) loadPlans();
     if (name === "subscriptions" && !state.subsLoaded) loadSubscriptions();
     if (name === "billing" && !state.billingLoaded) loadBilling();
+    if (name === "ranks" && !state.ranksLoaded) loadRanks();
     if (name === "overview") renderOverview();
   }
 
@@ -274,7 +281,7 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";
@@ -343,6 +350,8 @@
     setTabCount("billing", pendingProofs ? pendingProofs + " pending" : S.formatCount(state.vouchers.length));
     setTabCount("users", S.formatCount(state.users.length));
     setTabCount("avatars", S.formatCount(state.avatars.length));
+    const customRanks = state.ranks.filter(function (rank) { return !!rank.iconUrl; }).length;
+    setTabCount("ranks", customRanks + "/" + state.ranks.length);
   }
 
   function overviewMeta(rows) {
@@ -981,6 +990,131 @@
     });
   }
 
+  /* ------------------------------------------------------------------ ranks */
+
+  function rankPreview(url) {
+    return url
+      ? '<img src="' + S.escape(url) + '" alt="" loading="lazy" decoding="async">'
+      : S.icon("skull");
+  }
+
+  function renderRanks() {
+    if (!ranksEl) return;
+    const ranks = state.ranks;
+    const custom = ranks.filter(function (rank) { return !!rank.iconUrl; }).length;
+    if (ranksCountEl) {
+      ranksCountEl.textContent = custom + " of " + ranks.length + " customised";
+    }
+    if (!ranks.length) {
+      ranksEl.innerHTML = '<p class="muted">No ranks returned by the API.</p>';
+      return;
+    }
+    ranksEl.innerHTML = ranks
+      .map(function (item) {
+        const levels = (item.milestones || []).join(" · ");
+        return (
+          '<article class="rank-admin-item">' +
+            '<span class="rank-admin-medal" data-rank-preview="' + S.escape(item.rank) + '">' +
+              rankPreview(item.iconUrl) + "</span>" +
+            '<div class="rank-admin-copy">' +
+              "<strong>" + S.escape(item.rank) + "</strong>" +
+              '<span class="mono">Levels ' + S.escape(levels) + "</span>" +
+              '<span class="rank-admin-state">' +
+                (item.iconUrl ? "Custom icon" : "Default insignia") + "</span>" +
+            "</div>" +
+            '<form class="rank-admin-form" data-rank-form data-rank="' + S.escape(item.rank) + '">' +
+              '<input class="input rank-admin-url" name="iconUrl" type="text" spellcheck="false" ' +
+                'value="' + S.escape(item.iconUrl || "") + '" ' +
+                'placeholder="/assets/img/ranks/' + S.escape(item.rank.toLowerCase()) +
+                '.webp or https://…" aria-label="' + S.escape(item.rank) + ' insignia URL">' +
+              '<button class="btn btn-sm btn-primary" type="submit">Save</button>' +
+              '<button class="btn btn-sm btn-ghost" type="button" data-rank-clear' +
+                (item.iconUrl ? "" : " disabled") + ">Clear</button>" +
+            "</form>" +
+          "</article>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadRanks() {
+    if (!ranksEl) return;
+    try {
+      const data = await adminApi("/api/admin/ranks");
+      state.ranks = data.items || [];
+      state.ranksLoaded = true;
+      renderRanks();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      ranksEl.innerHTML = '<p class="muted">Ranks unavailable. ' + S.escape(err.message || "") + "</p>";
+    }
+  }
+
+  if (ranksEl) {
+    ranksEl.addEventListener("input", function (event) {
+      const input = event.target.closest('input[name="iconUrl"]');
+      if (!input) return;
+      const form = input.closest("[data-rank-form]");
+      const preview = form && ranksEl.querySelector(
+        '[data-rank-preview="' + form.getAttribute("data-rank") + '"]'
+      );
+      if (preview) preview.innerHTML = rankPreview(input.value.trim());
+    });
+
+    ranksEl.addEventListener("submit", async function (event) {
+      const form = event.target.closest("[data-rank-form]");
+      if (!form) return;
+      event.preventDefault();
+      const rank = form.getAttribute("data-rank");
+      const input = form.querySelector('input[name="iconUrl"]');
+      const saveBtn = form.querySelector('button[type="submit"]');
+      const url = (input.value || "").trim();
+      if (!/^(https?:\/\/|\/)/.test(url)) {
+        S.toast("Use an http(s) image URL or a path starting with /.", "warn");
+        input.focus();
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        await adminApi("/api/admin/ranks/" + encodeURIComponent(rank), {
+          method: "PUT",
+          body: JSON.stringify({ iconUrl: url }),
+        });
+        S.toast(rank + " icon saved.", "ok");
+        await loadRanks();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        S.toast(err.message, "warn");
+      }
+    });
+
+    ranksEl.addEventListener("click", async function (event) {
+      const clear = event.target.closest("[data-rank-clear]");
+      if (!clear) return;
+      const form = clear.closest("[data-rank-form]");
+      if (!form) return;
+      const rank = form.getAttribute("data-rank");
+      const ok = await confirmDialog({
+        title: "Clear " + rank + " icon?",
+        body: "The default skull insignia returns on the dashboard, dossier and leaderboard.",
+        confirm: "Clear icon",
+      });
+      if (!ok) return;
+      clear.disabled = true;
+      try {
+        await adminApi("/api/admin/ranks/" + encodeURIComponent(rank), { method: "DELETE" });
+        S.toast(rank + " icon cleared.", "ok");
+        await loadRanks();
+      } catch (err) {
+        clear.disabled = false;
+        if (authExpired(err)) return;
+        S.toast(err.message, "warn");
+      }
+    });
+  }
+
   /* -------------------------------------------------------------------- rows */
 
   function visibleLabs() {
@@ -1110,7 +1244,7 @@
   refreshBtn.addEventListener("click", async function () {
     refreshBtn.disabled = true;
     try {
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks()]);
       S.toast("Admin data reloaded.", "ok");
     } finally {
       refreshBtn.disabled = false;
@@ -2955,7 +3089,7 @@
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks()]);
       setView(viewFromHash());
       return;
     }
@@ -2969,7 +3103,7 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";

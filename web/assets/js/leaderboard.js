@@ -22,7 +22,14 @@
           (row.you ? '<span class="lb-you-label">YOU</span>' : "") +
         "</span>" +
         '<span class="lb-xp">' +
-          (row.rankLabel ? '<span class="lb-tier">' + S.escape(row.rankLabel) + "</span>" : "") +
+          (row.rankLabel
+            ? '<span class="lb-tier">' +
+                (row.rankIcon
+                  ? '<img class="lb-tier-icon" src="' + S.escape(row.rankIcon) +
+                    '" alt="" loading="lazy" decoding="async">'
+                  : "") +
+                S.escape(row.rankLabel) + "</span>"
+            : "") +
           S.formatCount(row.xp) + " XP</span>" +
       "</div>"
     );
@@ -37,7 +44,7 @@
     if (lb.you && !lb.leaders.some(function (row) { return row.you; })) {
       rows += rowHTML({
         rank: lb.you.rank, handle: lb.you.handle, xp: lb.you.xp,
-        rankLabel: lb.you.rankLabel, you: true,
+        rankLabel: lb.you.rankLabel, rankIcon: lb.you.rankIcon, you: true,
       });
     }
     boardEl.innerHTML = rows;
@@ -47,7 +54,7 @@
   function renderDossier(p) {
     const clearance = S.percent(p.solves, S.state.stats ? S.state.stats.total : 0);
     dossierEl.innerHTML =
-      S.icon("skull", "sigil") +
+      S.rankInsignia(p, "skull", "sigil") +
       '<div class="rank-level">Level <strong>' + p.level + "</strong></div>" +
       '<div class="cycle-rank" style="margin-top:0">' + S.escape(S.rankLabel(p).toUpperCase()) + "</div>" +
       '<div class="progress-block">' +

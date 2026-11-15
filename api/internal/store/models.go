@@ -301,6 +301,7 @@ type Profile struct {
 	Rank         string  `json:"rank"`
 	RankGrade    string  `json:"rankGrade"`
 	RankLabel    string  `json:"rankLabel"`
+	RankIcon     string  `json:"rankIcon,omitempty"`
 	RankPosition int     `json:"rankPosition,omitempty"`
 	XPIntoLevel  int     `json:"xpIntoLevel"`
 	XPForNext    int     `json:"xpForNext"`
@@ -323,6 +324,7 @@ type LeaderRow struct {
 	RankName  string `json:"rankName"`
 	RankGrade string `json:"rankGrade"`
 	RankLabel string `json:"rankLabel"`
+	RankIcon  string `json:"rankIcon,omitempty"`
 	You       bool   `json:"you"`
 }
 
@@ -334,6 +336,7 @@ type LeaderYou struct {
 	RankName  string `json:"rankName"`
 	RankGrade string `json:"rankGrade"`
 	RankLabel string `json:"rankLabel"`
+	RankIcon  string `json:"rankIcon,omitempty"`
 }
 
 type Leaderboard struct {

@@ -63,7 +63,7 @@
       '<article class="dash-card rank-card">' +
         '<span class="dash-label">Current rank</span>' +
         '<div class="rank-line">' +
-          '<span class="rank-medal" aria-hidden="true">' + S.icon("skull") + "</span>" +
+          '<span class="rank-medal" aria-hidden="true">' + S.rankInsignia(p, "skull") + "</span>" +
           '<div class="rank-copy">' +
             '<strong class="rank-name">' + S.escape(S.rankLabel(p)) + "</strong>" +
             '<span class="rank-level">Level <b>' + p.level + "</b></span>" +
