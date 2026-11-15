@@ -385,6 +385,9 @@ func (s *Store) globalPosition(ctx context.Context, clientID string) (int, error
 		        where m.client_id = $1 and o.xp > m.xp)
 		from totals mine
 		where mine.client_id = $1`, clientID).Scan(&position)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf("global position: %w", err)
 	}
@@ -404,13 +407,13 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 			group by u.client_id, u.handle
 		), ranked as (
 			select t.client_id, t.handle, t.xp,
-			       (select count(*)::int + 1 from totals o where o.xp > t.xp) as position
+			       row_number() over (order by t.xp desc, t.handle asc) as position
 			from totals t
 		)
-		select position, handle, xp, coalesce(client_id = nullif($1, ''), false)
+		select position, handle, xp, client_id = $1
 		from ranked
-		where position <= 8 or client_id = nullif($1, '')
-		order by xp desc, handle asc`, clientID)
+		where position <= 8 or client_id = $1
+		order by position`, clientID)
 	if err != nil {
 		return Leaderboard{}, fmt.Errorf("leaderboard: %w", err)
 	}
