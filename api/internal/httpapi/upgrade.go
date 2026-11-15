@@ -181,6 +181,12 @@ func (a *API) handleCreatePayment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"payment": proof,
 		"message": "Receipt received. Access is granted once an administrator verifies the payment.",
+		"retention": map[string]any{
+			"screenshotPurgeAfter": proof.PurgeAfter,
+			"retentionBusinessDays": store.ReceiptRetentionBusinessDays,
+			"refundWindowHours":     store.RefundWindowHours,
+			"refundDeadline":        proof.RefundDeadline,
+		},
 	})
 }
 
@@ -193,6 +199,10 @@ func (a *API) handleUserPayments(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
+
+	// Sweep expired receipts opportunistically so the retention window is
+	// honoured even when nobody opens the admin queue.
+	_, _ = a.store.PurgePaymentReceiptsIfDue(ctx)
 
 	items, err := a.store.UserPayments(ctx, user.ID)
 	if err != nil {
@@ -334,12 +344,35 @@ func (a *API) handleAdminPayments(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
+	// Keep the queue honest: expired screenshots are swept before the list is
+	// built, so the thumbnail state matches the retention policy.
+	_, _ = a.store.PurgePaymentReceiptsIfDue(ctx)
+
 	items, err := a.store.AdminPayments(ctx)
 	if err != nil {
 		a.adminFail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// handleAdminPurgePayments deletes every receipt past its retention window.
+// The keep-warm workflow calls it on a schedule so deletion does not depend on
+// anyone opening the portal.
+func (a *API) handleAdminPurgePayments(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	removed, err := a.store.PurgePaymentReceipts(ctx)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"purged":                removed,
+		"retentionBusinessDays": store.ReceiptRetentionBusinessDays,
+		"refundWindowHours":     store.RefundWindowHours,
+	})
 }
 
 // handleAdminPaymentImage streams the stored receipt. Receipts can contain
@@ -354,9 +387,12 @@ func (a *API) handleAdminPaymentImage(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
+	_, _ = a.store.PurgePaymentReceiptsIfDue(ctx)
+
 	mime, data, err := a.store.PaymentImage(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "not_found", "Receipt not found.")
+		writeError(w, http.StatusNotFound, "not_found",
+			"Receipt not found, or it was deleted after the 3-business-day retention window.")
 		return
 	}
 	if err != nil {

@@ -79,6 +79,14 @@ func main() {
 		slog.Info("bootstrap administrator ready", "email", cfg.BootstrapAdminEmail)
 	}
 
+	// Sweep receipts that outlived their retention window. Startup runs the
+	// sweep unconditionally; ordinary reads use a throttled variant.
+	if removed, err := st.PurgePaymentReceipts(ctx); err != nil {
+		slog.Error("payment receipt purge failed", "err", err)
+	} else if removed > 0 {
+		slog.Info("payment receipts purged", "count", removed)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           httpapi.New(st, cfg),

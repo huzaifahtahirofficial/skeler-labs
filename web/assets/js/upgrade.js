@@ -230,7 +230,7 @@
         "</div>" +
         '<label class="field"><span class="field-label">Receipt screenshot</span>' +
           '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" required data-proof-file>' +
-          '<span class="field-help">PNG, JPEG or WebP · up to 5 MB · one image per payment.</span>' +
+          '<span class="field-help">PNG, JPEG or WebP · up to 5 MB · deleted after 3 business days.</span>' +
         "</label>" +
         '<div class="proof-preview" data-proof-preview hidden>' +
           '<img alt="Selected payment receipt preview" data-proof-preview-img>' +
@@ -239,6 +239,8 @@
         '<label class="field"><span class="field-label">Note <span class="field-opt">optional</span></span>' +
           '<textarea name="note" rows="2" maxlength="500" placeholder="Anything the reviewer should know" ' +
             'data-proof-note></textarea></label>' +
+        '<p class="proof-policy">Screenshots delete after 3 business days. ' +
+          "Refunds are only possible within 48 hours of the payment.</p>" +
         '<div class="proof-submit-row">' +
           '<span class="proof-amount" data-proof-amount>PKR 500 · 1 month</span>' +
           '<button class="btn btn-primary" type="submit" data-proof-submit>' +
@@ -296,6 +298,14 @@
               "</div>" +
               (item.reference ? '<p class="proof-ref">Ref <code>' + S.escape(item.reference) + "</code></p>" : "") +
               (item.reviewNote ? '<p class="proof-review">' + S.escape(item.reviewNote) + "</p>" : "") +
+              '<p class="proof-policy">' +
+                (item.purgedAt
+                  ? "Screenshot deleted " + S.shortDate(item.purgedAt) + " (3-business-day retention)."
+                  : "Screenshot deletes " + S.shortDateTime(item.purgeAfter) + ".") +
+                (item.refundOpen
+                  ? " Refund window open until " + S.shortDateTime(item.refundDeadline) + "."
+                  : " Refund window closed (48 hours after payment).") +
+              "</p>" +
             "</article>"
           );
         }).join("") +

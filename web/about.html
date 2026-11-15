@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=10">
+  <link rel="stylesheet" href="assets/css/app.css?v=11">
 </head>
 <body>
   <main class="page" id="page">
@@ -286,6 +286,11 @@
             <tbody>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/users</code></td><td>Account directory</td></tr>
               <tr><td class="ep"><span class="method patch">PATCH</span><code>/api/admin/users/{id}</code></td><td>Role and account status</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/payments</code></td><td>Review queue (pending, approved, rejected, purged)</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/payments/purge</code></td><td>Force-delete receipts past their 3-business-day window</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/payments/{id}/image</code></td><td>Receipt screenshot (private, 404 after retention)</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/payments/{id}/approve</code></td><td>Grant the months to the account</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/payments/{id}/reject</code></td><td>Reject with a note visible to the operator</td></tr>
             </tbody>
           </table>
           <p class="api-group-note">Administrators see this group; other operators receive <code>403</code>.</p>
@@ -312,10 +317,9 @@
         <article class="card info-card">
           <div class="prose">
             <p>
-              The seeded operations are disposable scaffolding: hosted entries point at public
-              practice sites, download entries return clearly labelled manifests, and one challenge
-              is live end to end. The leaderboard ships with fictional operators so ranking can be
-              verified before real traffic arrives.
+              Receipt screenshots are kept for three business days (Monday–Friday, Asia/Karachi), then
+              deleted automatically. The payment row itself survives for accounting and audit. Refunds
+              are only possible within 48 hours of the payment.
             </p>
             <p>
               When the real labs are ready, point the download entries at their artifacts and mark
@@ -360,8 +364,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=10"></script>
-  <script src="assets/js/shell.js?v=10"></script>
-  <script src="assets/js/about.js?v=10"></script>
+  <script src="assets/js/core.js?v=11"></script>
+  <script src="assets/js/shell.js?v=11"></script>
+  <script src="assets/js/about.js?v=11"></script>
 </body>
 </html>

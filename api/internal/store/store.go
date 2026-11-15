@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -31,6 +32,11 @@ var (
 // Store owns every database query used by the API.
 type Store struct {
 	pool *pgxpool.Pool
+
+	// lastReceiptPurge is a unix-nano timestamp that throttles receipt purges
+	// triggered by ordinary reads. Startup and the admin purge endpoint call the
+	// sweep directly and ignore this guard.
+	lastReceiptPurge atomic.Int64
 }
 
 func New(pool *pgxpool.Pool) *Store {

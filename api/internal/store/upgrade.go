@@ -39,7 +39,8 @@ type VoucherInput struct {
 }
 
 // PaymentProof is one manual payment submission. The screenshot lives in a
-// separate query so list responses stay small.
+// separate query so list responses stay small. Screenshots are deleted after
+// three business days; the row itself is kept for accounting and audit.
 type PaymentProof struct {
 	ID         string     `json:"id"`
 	UserID     string     `json:"userId"`
@@ -55,7 +56,22 @@ type PaymentProof struct {
 	ReviewNote string     `json:"reviewNote"`
 	ReviewedAt *time.Time `json:"reviewedAt,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
+	PurgeAfter time.Time  `json:"purgeAfter"`
+	PurgedAt   *time.Time `json:"purgedAt,omitempty"`
+	// RefundDeadline closes 48 hours after the payment was submitted. RefundOpen
+	// is evaluated when the receipt is read, so the admin queue can show it live.
+	RefundDeadline time.Time `json:"refundDeadline"`
+	RefundOpen     bool      `json:"refundOpen"`
 }
+
+const (
+	// ReceiptRetentionBusinessDays is how long a payment screenshot is kept.
+	ReceiptRetentionBusinessDays = 3
+	// RefundWindowHours is the only window in which a refund can be requested.
+	RefundWindowHours = 48
+	// receiptPurgeInterval throttles opportunistic purges during reads.
+	receiptPurgeInterval = 10 * time.Minute
+)
 
 const voucherColumns = `
     v.id::text, v.code, v.label, v.plan_slug, v.months, v.max_redemptions,
@@ -257,13 +273,19 @@ func (s *Store) CreatePaymentProof(
 const paymentColumns = `
     p.id::text, p.user_id::text, u.email, u.handle, p.plan_slug, p.months,
     p.amount_pkr, p.method, p.reference, p.note, p.status, p.review_note,
-    p.reviewed_at, p.created_at`
+    p.reviewed_at, p.created_at, p.purge_after, p.purged_at`
 
 func scanPayment(row scanner) (PaymentProof, error) {
 	var p PaymentProof
+	var purgeAfter *time.Time
 	err := row.Scan(&p.ID, &p.UserID, &p.Email, &p.Handle, &p.PlanSlug, &p.Months,
 		&p.AmountPKR, &p.Method, &p.Reference, &p.Note, &p.Status, &p.ReviewNote,
-		&p.ReviewedAt, &p.CreatedAt)
+		&p.ReviewedAt, &p.CreatedAt, &purgeAfter, &p.PurgedAt)
+	if purgeAfter != nil {
+		p.PurgeAfter = *purgeAfter
+	}
+	p.RefundDeadline = p.CreatedAt.Add(RefundWindowHours * time.Hour)
+	p.RefundOpen = time.Now().UTC().Before(p.RefundDeadline)
 	return p, err
 }
 
@@ -326,12 +348,19 @@ func (s *Store) AdminPayments(ctx context.Context) ([]PaymentProof, error) {
 	return items, rows.Err()
 }
 
-// PaymentImage returns the stored receipt bytes for the admin viewer.
+// PaymentImage returns the stored receipt bytes for the admin viewer. The
+// retention window is enforced here as well as by the purge job, so an expired
+// screenshot is never served even if the bytes have not been swept yet.
 func (s *Store) PaymentImage(ctx context.Context, id string) (string, []byte, error) {
 	var mime string
 	var data []byte
-	err := s.pool.QueryRow(ctx,
-		`select image_mime, image_data from payment_proofs where id::text = $1`, id,
+	err := s.pool.QueryRow(ctx, `
+		select image_mime, image_data
+		  from payment_proofs
+		 where id::text = $1
+		   and image_data is not null
+		   and image_mime is not null
+		   and purge_after > now()`, id,
 	).Scan(&mime, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, ErrNotFound
@@ -340,6 +369,42 @@ func (s *Store) PaymentImage(ctx context.Context, id string) (string, []byte, er
 		return "", nil, fmt.Errorf("payment image: %w", err)
 	}
 	return mime, data, nil
+}
+
+// PurgePaymentReceipts deletes receipt bytes whose three-business-day window
+// has closed. The payment row survives for accounting, and purged_at records
+// when the screenshot was removed.
+func (s *Store) PurgePaymentReceipts(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		update payment_proofs set
+			image_data = null,
+			image_mime = null,
+			purged_at = coalesce(purged_at, now())
+		where image_data is not null
+		  and purge_after <= now()`)
+	if err != nil {
+		return 0, fmt.Errorf("purge payment receipts: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// PurgePaymentReceiptsIfDue rate-limits opportunistic purges so ordinary reads
+// stay cheap. It runs at most once per receiptPurgeInterval per process.
+func (s *Store) PurgePaymentReceiptsIfDue(ctx context.Context) (int64, error) {
+	now := time.Now().UnixNano()
+	last := s.lastReceiptPurge.Load()
+	if last != 0 && now-last < int64(receiptPurgeInterval) {
+		return 0, nil
+	}
+	if !s.lastReceiptPurge.CompareAndSwap(last, now) {
+		return 0, nil
+	}
+	removed, err := s.PurgePaymentReceipts(ctx)
+	if err != nil {
+		s.lastReceiptPurge.Store(0)
+		return 0, err
+	}
+	return removed, nil
 }
 
 // ApprovePayment marks a proof approved and grants its months of Pro access.

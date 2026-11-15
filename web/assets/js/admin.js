@@ -1804,6 +1804,15 @@
   function paintProofThumbs() {
     document.querySelectorAll("[data-proof-img]").forEach(function (host) {
       const id = host.getAttribute("data-proof-img");
+      const proof = proofById(id);
+      // A purged proof has no bytes left, so asking for the image would only
+      // log a 404 in the console. Render the deleted state directly.
+      if (proof && proof.purgedAt) {
+        host.classList.add("is-missing");
+        host.innerHTML = S.icon("receipt");
+        host.title = "Screenshot deleted after the 3-business-day retention window.";
+        return;
+      }
       fetchProofImage(id)
         .then(function (url) {
           host.innerHTML = '<img src="' + url + '" alt="" loading="lazy" decoding="async">';
@@ -1824,19 +1833,24 @@
     const reviewNote = proof.status === "rejected" && proof.reviewNote
       ? '<span class="admin-sub">' + S.escape(proof.reviewNote) + "</span>"
       : "";
+    const receiptNote = proof.purgedAt
+      ? '<span class="admin-sub">Shot deleted</span>'
+      : '<span class="admin-sub">Until ' + S.escape(S.shortDate(proof.purgeAfter)) + "</span>";
+    const refundNote = '<span class="admin-sub">' +
+      (proof.refundOpen ? "Refund open" : "Refund closed") + "</span>";
     return (
       "<tr>" +
         '<td><button class="proof-thumb" type="button" data-proof-open data-id="' + S.escape(proof.id) +
           '" aria-label="Open receipt for ' + S.escape(proof.email || proof.handle) + '">' +
           '<span data-proof-img="' + S.escape(proof.id) + '">' + S.icon("receipt") + "</span>" +
-        "</button></td>" +
+        "</button>" + receiptNote + "</td>" +
         '<td><span class="admin-name">' + S.escape(proof.email || proof.handle) + "</span>" +
           '<span class="admin-sub">' + S.escape(proof.handle || "") + "</span></td>" +
         "<td>" + S.escape(proof.planSlug || "pro") +
           '<span class="admin-sub">' + proof.months + " " + S.plural(proof.months, "month") + "</span></td>" +
         '<td class="mono">' + S.escape("PKR " + S.formatCount(proof.amountPkr)) + "</td>" +
         '<td class="hide-sm">' + S.escape(methodLabel(proof.method)) + reference + "</td>" +
-        "<td>" + proofStatus(proof.status) + reviewNote + "</td>" +
+        "<td>" + proofStatus(proof.status) + refundNote + reviewNote + "</td>" +
         '<td class="admin-sub hide-sm">' + S.escape(S.timeAgo(proof.createdAt)) + "</td>" +
         '<td><div class="admin-row-actions">' +
           '<button class="btn btn-sm" type="button" data-proof-open data-id="' + S.escape(proof.id) + '">Open</button>' +
@@ -1887,6 +1901,16 @@
           "<div><span>Months</span><strong>" + proof.months + "</strong></div>" +
           "<div><span>Reference</span><strong>" + S.escape(proof.reference || "—") + "</strong></div>" +
           "<div><span>Submitted</span><strong>" + S.escape(S.shortDate(proof.createdAt)) + "</strong></div>" +
+          "<div><span>Screenshot</span><strong>" +
+            (proof.purgedAt
+              ? "Deleted " + S.escape(S.shortDate(proof.purgedAt))
+              : "Deletes " + S.escape(S.shortDateTime(proof.purgeAfter))) +
+          "</strong></div>" +
+          "<div><span>Refund window</span><strong>" +
+            (proof.refundOpen
+              ? "Open until " + S.escape(S.shortDateTime(proof.refundDeadline))
+              : "Closed · 48 hours passed") +
+          "</strong></div>" +
         "</div>" +
         (proof.note ? '<p class="proof-note">' + S.escape(proof.note) + "</p>" : "") +
         '<div class="proof-shot" data-proof-shot><span class="proof-loading">Loading receipt…</span></div>' +
@@ -1903,14 +1927,20 @@
     document.body.appendChild(scrim);
 
     const shot = scrim.querySelector("[data-proof-shot]");
-    fetchProofImage(proof.id)
-      .then(function (url) {
-        shot.innerHTML = '<img src="' + url + '" alt="Payment receipt">';
-        shot.classList.add("has-img");
-      })
-      .catch(function () {
-        shot.innerHTML = "<span>Receipt image could not be loaded.</span>";
-      });
+    if (proof.purgedAt) {
+      shot.innerHTML = '<span class="proof-purged">Screenshot deleted after 3 business days. ' +
+        "The payment record is kept for accounting and audit.</span>";
+      shot.classList.add("is-purged");
+    } else {
+      fetchProofImage(proof.id)
+        .then(function (url) {
+          shot.innerHTML = '<img src="' + url + '" alt="Payment receipt">';
+          shot.classList.add("has-img");
+        })
+        .catch(function () {
+          shot.innerHTML = "<span>Receipt image could not be loaded.</span>";
+        });
+    }
 
     function close() {
       scrim.remove();

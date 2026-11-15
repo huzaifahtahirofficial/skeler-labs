@@ -5037,6 +5037,38 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   line-height: 1.55;
 }
 
+/* Retention and refund terms stay visible next to the payment route. The
+   square markers echo the arcade styling of the header CTA. */
+.pay-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px dashed var(--line-soft);
+  list-style: none;
+}
+
+.pay-terms li {
+  position: relative;
+  padding-left: 14px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.pay-terms li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.52em;
+  width: 6px;
+  height: 6px;
+  background: var(--red-bright);
+}
+
+.pay-terms strong { color: var(--white); font-weight: 600; }
+
 .voucher-card,
 .history-card,
 .upgrade-help { padding: 0; }
@@ -5150,6 +5182,17 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .proof-ref { margin-top: 6px; color: var(--muted); font-size: 10px; }
 .proof-ref code { color: var(--white); }
 .proof-review { margin-top: 6px; padding: 7px 9px; border-left: 2px solid var(--red-line); background: var(--bg); color: var(--muted); font-size: 10px; line-height: 1.5; }
+.proof-policy { margin-top: 7px; color: var(--muted-2); font-size: 9.5px; line-height: 1.5; }
+.proof-purged {
+  display: block;
+  padding: 22px 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+  text-align: center;
+}
 
 .history-empty { display: flex; gap: 10px; padding: 16px 18px; color: var(--muted-2); }
 .history-empty svg { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 2px; color: var(--red-bright); }

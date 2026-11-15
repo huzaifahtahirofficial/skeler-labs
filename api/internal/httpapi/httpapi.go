@@ -90,6 +90,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/vouchers/{id}", a.requireAdmin(a.handleAdminDeleteVoucher))
 
 	mux.HandleFunc("GET /api/admin/payments", a.requireAdmin(a.handleAdminPayments))
+	mux.HandleFunc("POST /api/admin/payments/purge", a.requireAdmin(a.handleAdminPurgePayments))
 	mux.HandleFunc("GET /api/admin/payments/{id}/image", a.requireAdmin(a.handleAdminPaymentImage))
 	mux.HandleFunc("POST /api/admin/payments/{id}/approve", a.requireAdmin(a.handleAdminApprovePayment))
 	mux.HandleFunc("POST /api/admin/payments/{id}/reject", a.requireAdmin(a.handleAdminRejectPayment))
@@ -170,6 +171,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"PATCH /api/admin/vouchers/{id} (bearer)",
 			"DELETE /api/admin/vouchers/{id} (bearer)",
 			"GET /api/admin/payments (bearer)",
+			"POST /api/admin/payments/purge (bearer)",
 			"GET /api/admin/payments/{id}/image (bearer)",
 			"POST /api/admin/payments/{id}/approve (bearer)",
 			"POST /api/admin/payments/{id}/reject (bearer)",

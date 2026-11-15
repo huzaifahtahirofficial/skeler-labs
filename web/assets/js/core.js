@@ -417,10 +417,25 @@
   }
 
   function shortDate(value) {
-    if (!value) return "—";
+    if (!value) return "-";
     const date = new Date(value);
-    if (isNaN(date.getTime())) return "—";
+    if (isNaN(date.getTime())) return "-";
     return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  }
+
+  // Deadlines (refund windows, receipt deletion) need the clock, not just the
+  // day, so they get their own compact formatter.
+  function shortDateTime(value) {
+    if (!value) return "-";
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return "-";
+    return date.toLocaleString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   }
 
   function timeAgo(value) {
@@ -817,6 +832,7 @@
     rankLabel: rankLabel,
     formatSize: formatSize,
     shortDate: shortDate,
+    shortDateTime: shortDateTime,
     timeAgo: timeAgo,
     percent: percent,
     avatar: avatar,
