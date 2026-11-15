@@ -47,7 +47,7 @@ update payment_proofs
 
 create index if not exists payment_proofs_purge_idx
     on payment_proofs (purge_after)
- where image_data is not null;
+    where image_data is not null;
 
 create or replace function payment_proofs_default_purge_after()
 returns trigger

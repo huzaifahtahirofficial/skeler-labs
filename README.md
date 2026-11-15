@@ -485,16 +485,13 @@ probes it every five seconds, and a DB-backed probe would keep the Neon compute 
 clock (~182 CU-hours/month, almost the whole free allowance).
 
 `.github/workflows/keep-warm.yml` keeps the Render instance itself warm by pinging `/api/ping` every
-five minutes and periodically purging payment receipts past their 3-business-day window. The 6-hour
+five minutes and sweeps payment receipts past their 3-business-day window once per run. The 6-hour
 loop is deliberate: each scheduled run bills its full wall-clock time against the private repo's
 2,000 monthly Actions minutes, so four ~5h50m runs a day (~1,400 min/month) costs far less than a
 `*/5` cron, which would be ~8,600 runs. The ping never touches Postgres, so Neon is still free to
 suspend and stay inside its compute quota. Receipts are kept for three business days (Monday–Friday,
 Asia/Karachi); the payment row survives for accounting, and `purged_at` records when the screenshot
 was removed. Refunds are only possible within 48 hours of the payment.
-full wall-clock time against the private repo's 2,000 monthly Actions minutes, so this costs roughly
-1,400 minutes/month instead of the ~8,600 a `*/5` cron would need. Because the ping never reaches
-Postgres, Neon is still free to suspend between visits.
 
 > GitHub pauses scheduled workflows after 60 days without repository activity; push a commit or run
 > the workflow manually if the keep-warm job stops.

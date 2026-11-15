@@ -27,6 +27,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 358
     steps:
+      # Run the sweep first: the ping loop below holds the job open for almost
+      # six hours, and it exits early if the API stops answering. Purging at
+      # the start keeps retention exact even when the rest of the run fails.
+      - name: Purge expired payment receipts
+        env:
+          SKELER_ADMIN_TOKEN: ${{ secrets.SKELER_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$SKELER_ADMIN_TOKEN" ]; then
+            echo "SKELER_ADMIN_TOKEN is not set; skipping purge."
+            exit 0
+          fi
+          PURGE_URL="https://skeler-labs-api.onrender.com/api/admin/payments/purge"
+          PURGE_CODE=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -X POST "$PURGE_URL" \
+            -H "Authorization: Bearer $SKELER_ADMIN_TOKEN" \
+            --max-time 30 || echo 000)
+          echo "$(date -u +%FT%TZ) purge -> $PURGE_CODE"
+          if [ "$PURGE_CODE" != "200" ]; then
+            echo "::warning::receipt purge returned $PURGE_CODE"
+          fi
       - name: Ping /api/ping every five minutes
         env:
           API_URL: https://skeler-labs-api.onrender.com/api/ping
@@ -47,22 +67,3 @@ jobs:
             fi
             sleep 300
           done
-      - name: Purge expired payment receipts
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
-          SKELER_ADMIN_TOKEN: ${{ secrets.SKELER_ADMIN_TOKEN }}
-        run: |
-          if [ -z "$SKELER_ADMIN_TOKEN" ]; then
-            echo "SKELER_ADMIN_TOKEN is not set; skipping purge."
-            exit 0
-          fi
-          PURGE_URL="https://skeler-labs-api.onrender.com/api/admin/payments/purge"
-          # The refund window is 48 hours, so we want to sweep receipts
-          # at least once per day to avoid keeping them longer than needed.
-          # This keeps the database small and respects the 3-business-day policy.
-          PURGE_CODE=$(curl -sS -o /dev/null -w '%{http_code}' \
-            -X POST "$PURGE_URL" \
-            -H "Authorization: Bearer $SKELER_ADMIN_TOKEN" \
-            --max-time 30 || echo 000)
-          echo "$(date -u +%FT%TZ) purge -> $PURGE_CODE"
