@@ -33,6 +33,7 @@
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-pixel: "Press Start 2P", "JetBrains Mono", ui-monospace, monospace;
 
   --shadow: 0 20px 48px rgba(0, 0, 0, 0.5);
   --shadow-red: 0 0 0 1px rgba(229, 27, 35, 0.32), 0 18px 42px rgba(0, 0, 0, 0.5);
@@ -4745,26 +4746,57 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .season-item { align-items: flex-start; }
 }
 /* ---------------------------------------------------------------- upgrade */
-/* Persistent free-account entry point in the app chrome. */
+/* Persistent free-account entry point in the app chrome. The header chip is
+   deliberately arcade-flavoured: pixel lettering and a hard offset shadow that
+   presses down like a physical cabinet button. */
 .upgrade-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 11px;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
   border: 1px solid var(--red-line);
-  border-radius: 999px;
-  background: var(--red-soft);
+  border-radius: 4px;
+  background:
+    linear-gradient(180deg, rgba(229, 27, 35, 0.26), rgba(229, 27, 35, 0.08)),
+    var(--surface);
+  box-shadow: 2px 2px 0 rgba(229, 27, 35, 0.32);
   color: var(--white);
-  font-size: 10.5px;
-  font-weight: 500;
   white-space: nowrap;
-  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+  transition:
+    transform 120ms var(--ease),
+    box-shadow 120ms var(--ease),
+    border-color 140ms var(--ease),
+    background 140ms var(--ease);
+}
+
+.upgrade-chip > span {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.75);
 }
 
 .upgrade-chip svg { width: 12px; height: 12px; color: var(--red-bright); }
 .upgrade-chip strong { color: var(--red-bright); font-family: var(--font-mono); font-size: 9px; font-weight: 400; letter-spacing: 0.04em; }
-.upgrade-chip:hover { border-color: var(--red); background: rgba(229, 27, 35, 0.2); }
+.upgrade-chip:hover {
+  border-color: var(--red);
+  background:
+    linear-gradient(180deg, rgba(229, 27, 35, 0.34), rgba(229, 27, 35, 0.14)),
+    var(--surface);
+  box-shadow: 1px 1px 0 rgba(229, 27, 35, 0.5);
+  transform: translate(1px, 1px);
+}
+.upgrade-chip:active {
+  box-shadow: none;
+  transform: translate(2px, 2px);
+}
+.upgrade-chip:focus-visible {
+  outline: 2px solid var(--red-bright);
+  outline-offset: 2px;
+}
 
 .sidebar-upgrade {
   display: flex;
