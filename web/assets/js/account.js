@@ -9,6 +9,7 @@
   S.mountShell("account");
 
   const profileEl = document.querySelector("[data-profile-card]");
+  const membershipEl = document.querySelector("[data-membership-card]");
   const progressEl = document.querySelector("[data-progress]");
   const progressCount = document.querySelector("[data-progress-count]");
 
@@ -23,8 +24,75 @@
   const passwordMsg = document.querySelector("[data-password-msg]");
   const passwordSubmit = document.querySelector("[data-password-submit]");
 
-  const user = S.currentUser();
+  let user = S.currentUser();
   const session = S.session();
+
+  function planState(account) {
+    if (!account) return { premium: false, expired: false, expiresAt: "" };
+    if (account.role === "admin") return { premium: true, expired: false, expiresAt: "" };
+    const expires = account.planExpiresAt ? new Date(account.planExpiresAt) : null;
+    const expired = Boolean(expires && expires.getTime() <= Date.now());
+    return {
+      premium: account.plan === "premium" && !expired,
+      expired: account.plan === "premium" && expired,
+      expiresAt: expires && !isNaN(expires.getTime()) ? expires.toISOString() : "",
+    };
+  }
+
+  function renderMembership() {
+    if (!membershipEl || !user) return;
+    membershipEl.setAttribute("aria-busy", "false");
+    const plan = planState(user);
+    const expiry = plan.expiresAt ? S.shortDate(plan.expiresAt) : "";
+    const memberMessage =
+      "Hi Skeler Labs — I would like a membership on the account " + (user.email || user.handle) + ".";
+
+    if (plan.premium) {
+      const admin = user.role === "admin";
+      membershipEl.innerHTML =
+        '<div class="membership-head">' +
+          '<span class="membership-icon">' + S.icon(admin ? "shield" : "key") + "</span>" +
+          "<div><span class=\"eyebrow\">Membership</span><h2>" +
+            (admin ? "Administrator access" : "Active subscriber") + "</h2></div>" +
+          '<span class="tier-tag ranked">' + (admin ? "ADMIN" : "PREMIUM") + "</span>" +
+        "</div>" +
+        '<p class="membership-copy">' +
+          (admin
+            ? "Every lab, season and premium drop is open to your account."
+            : "New labs open on drop day and the retired premium archive is unlocked. Free accounts join later.") +
+        "</p>" +
+        '<div class="membership-meta">' +
+          "<span><strong>Plan</strong> " + (admin ? "Administrator" : "Premium") + "</span>" +
+          "<span><strong>" + (expiry && !admin ? "Renews" : "Expiry") + "</strong> " +
+            (admin ? "Never" : expiry || "Indefinite") + "</span>" +
+        "</div>" +
+        '<a class="btn btn-ghost btn-block" target="_blank" rel="noopener noreferrer" href="' +
+          S.whatsappUrl(memberMessage) + '">' + S.icon("external") + "Manage on WhatsApp</a>";
+    } else {
+      membershipEl.innerHTML =
+        '<div class="membership-head">' +
+          '<span class="membership-icon is-free">' + S.icon("lock") + "</span>" +
+          '<div><span class="eyebrow">Membership</span><h2>' +
+            (plan.expired ? "Membership expired" : "Free operator") + "</h2></div>" +
+          '<span class="tier-tag">' + (plan.expired ? "EXPIRED" : "FREE") + "</span>" +
+        "</div>" +
+        '<p class="membership-copy">' +
+          (plan.expired
+            ? "Your premium window ended on " + S.escape(expiry) + ". Renew to reopen the premium archive and early drops."
+            : "Free labs reach you after the early window. A membership opens them on drop day and unlocks every retired premium lab.") +
+        "</p>" +
+        '<ul class="gate-list">' +
+          "<li>" + S.icon("clock") + "New free labs days before public release</li>" +
+          "<li>" + S.icon("layers") + "The full archive of old premium labs</li>" +
+          "<li>" + S.icon("key") + "Hints and artifacts included</li>" +
+        "</ul>" +
+        '<a class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer" href="' +
+          S.whatsappUrl(memberMessage) + '">' + S.icon("external") + "Get a membership on WhatsApp</a>" +
+        '<p class="form-hint">Message <strong>' + S.escape(S.config.whatsappDisplay || "us on WhatsApp") +
+          "</strong>. An operator activates the plan on this account — no card details in the app.</p>";
+    }
+    S.icons(membershipEl);
+  }
 
   function setMsg(el, text, kind) {
     if (!el) return;
@@ -211,12 +279,26 @@
   }
 
   hydrateIdentity();
+  renderMembership();
 
   (async function load() {
     profileEl.innerHTML = '<div class="skel" style="height:280px"></div>';
     progressEl.innerHTML = '<div class="skel" style="height:140px"></div>';
-    const results = await Promise.allSettled([S.api("/api/profile"), S.api("/api/stats")]);
+    const results = await Promise.allSettled([
+      S.api("/api/profile"),
+      S.api("/api/stats"),
+      S.api("/api/auth/me"),
+    ]);
     if (results[1].status === "fulfilled") S.state.stats = results[1].value;
+    if (results[2].status === "fulfilled" && results[2].value.user) {
+      user = results[2].value.user;
+      const current = S.session();
+      if (current) {
+        S.setSession({ token: current.token, expiresAt: current.expiresAt, user: user });
+      }
+      hydrateIdentity();
+      renderMembership();
+    }
     if (results[0].status === "fulfilled") {
       renderProfile(results[0].value);
       renderProgress(results[0].value);

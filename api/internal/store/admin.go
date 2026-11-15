@@ -23,7 +23,9 @@ func HashFlag(flag string) string {
 const adminColumns = `
     l.id::text, l.slug, l.title, l.tagline, l.description, coalesce(l.thumbnail_url, ''),
     l.lab_type, l.difficulty, l.os, l.category, l.points, l.rating::float8,
-    coalesce(l.badge, ''), l.release_date::text, l.featured, l.is_demo, l.is_active,
+    coalesce(l.badge, ''), l.release_date::text, l.release_at, l.featured, l.is_demo, l.is_active,
+    coalesce(l.access_tier, 'free'),
+    coalesce(l.season_id::text, ''), coalesce(s.slug, ''), coalesce(s.name, ''),
     coalesce(l.download_url, ''), coalesce(l.download_format, ''),
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
     coalesce(l.hosted_url, ''), coalesce(l.hosted_provider, ''),
@@ -36,7 +38,8 @@ func scanAdminLab(row scanner) (AdminLab, error) {
 	err := row.Scan(
 		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Thumbnail,
 		&l.LabType, &l.Difficulty, &l.OS, &l.Category, &l.Points, &l.Rating,
-		&l.Badge, &l.ReleaseDate, &l.Featured, &l.IsDemo, &l.IsActive,
+		&l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo, &l.IsActive,
+		&l.AccessTier, &l.SeasonID, &l.SeasonSlug, &l.SeasonName,
 		&l.DownloadURL, &l.DownloadFormat, &l.DownloadSizeMB, &l.DownloadSHA256,
 		&l.HostedURL, &l.HostedProvider, &l.FlagSet, &l.Solves,
 		&l.CreatedAt, &l.UpdatedAt,
@@ -55,7 +58,7 @@ func scanAdminLab(row scanner) (AdminLab, error) {
 // AdminLabs returns every catalog entry, including drafts, newest edit first.
 func (s *Store) AdminLabs(ctx context.Context) ([]AdminLab, error) {
 	rows, err := s.pool.Query(ctx,
-		"select "+adminColumns+" from labs l order by l.updated_at desc, l.title asc")
+		"select "+adminColumns+" from labs l left join seasons s on s.id = l.season_id order by l.updated_at desc, l.title asc")
 	if err != nil {
 		return nil, fmt.Errorf("admin labs: %w", err)
 	}
@@ -116,7 +119,7 @@ func (s *Store) AdminLabs(ctx context.Context) ([]AdminLab, error) {
 // AdminLabByID returns one entry with hints and track membership.
 func (s *Store) AdminLabByID(ctx context.Context, id string) (AdminLab, error) {
 	row := s.pool.QueryRow(ctx,
-		"select "+adminColumns+" from labs l where l.id::text = $1", id)
+		"select "+adminColumns+" from labs l left join seasons s on s.id = l.season_id where l.id::text = $1", id)
 	lab, err := scanAdminLab(row)
 	if err != nil {
 		return AdminLab{}, err
@@ -207,30 +210,36 @@ func (s *Store) AdminCreateLab(ctx context.Context, in AdminLabInput) (AdminLab,
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	release := in.ReleaseDate
-	if release == "" {
-		release = time.Now().UTC().Format("2006-01-02")
+	release := in.ReleaseAt
+	if release.IsZero() {
+		release = time.Now().UTC()
+	}
+	releaseDate := in.ReleaseDate
+	if releaseDate == "" {
+		releaseDate = release.UTC().Format("2006-01-02")
 	}
 
 	var id string
 	err = tx.QueryRow(ctx, `
 		insert into labs (
 			slug, title, tagline, description, thumbnail_url, lab_type, difficulty, os, category,
-			points, rating, badge, release_date, featured, is_demo, is_active,
+			points, rating, badge, release_date, release_at, featured, is_demo, is_active,
+			access_tier, season_id,
 			download_url, download_format, download_size_mb, download_sha256,
 			hosted_url, hosted_provider, flag_sha256
 		) values (
 			$1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9,
-			$10, $11, nullif($12, ''), $13::date, $14, $15, $16,
-			nullif($17, ''), nullif($18, ''), nullif($19, 0), nullif($20, ''),
-			nullif($21, ''), nullif($22, ''), nullif($23, '')
+			$10, $11, nullif($12, ''), $13::date, $14, $15, $16, $17,
+			$18, nullif($19, '')::uuid,
+			nullif($20, ''), nullif($21, ''), nullif($22, 0), nullif($23, ''),
+			nullif($24, ''), nullif($25, ''), nullif($26, '')
 		)
 		returning id::text`,
 		in.Slug, in.Title, in.Tagline, in.Description, in.Thumbnail, in.LabType,
-		in.Difficulty, in.OS, in.Category, in.Points, in.Rating, in.Badge, release,
-		in.Featured, in.IsDemo, in.IsActive, in.DownloadURL, in.DownloadFormat,
-		in.DownloadSizeMB, in.DownloadSHA256, in.HostedURL, in.HostedProvider,
-		in.FlagHash,
+		in.Difficulty, in.OS, in.Category, in.Points, in.Rating, in.Badge, releaseDate,
+		release, in.Featured, in.IsDemo, in.IsActive, in.AccessTier, in.SeasonID,
+		in.DownloadURL, in.DownloadFormat, in.DownloadSizeMB, in.DownloadSHA256,
+		in.HostedURL, in.HostedProvider, in.FlagHash,
 	).Scan(&id)
 	if err != nil {
 		return AdminLab{}, wrapAdminErr(err, "insert lab")
@@ -278,9 +287,13 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 		}
 	}
 
-	release := in.ReleaseDate
-	if release == "" {
-		release = time.Now().UTC().Format("2006-01-02")
+	release := in.ReleaseAt
+	if release.IsZero() {
+		release = time.Now().UTC()
+	}
+	releaseDate := in.ReleaseDate
+	if releaseDate == "" {
+		releaseDate = release.UTC().Format("2006-01-02")
 	}
 
 	tag, err := tx.Exec(ctx, `
@@ -289,17 +302,20 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 			thumbnail_url = nullif($6, ''),
 			lab_type = $7, difficulty = $8, os = $9, category = $10,
 			points = $11, rating = $12, badge = nullif($13, ''),
-			release_date = $14::date, featured = $15, is_demo = $16, is_active = $17,
-			download_url = nullif($18, ''), download_format = nullif($19, ''),
-			download_size_mb = nullif($20, 0), download_sha256 = nullif($21, ''),
-			hosted_url = nullif($22, ''), hosted_provider = nullif($23, ''),
-			flag_sha256 = nullif($24, ''), updated_at = now()
+			release_date = $14::date, release_at = $15, featured = $16,
+			is_demo = $17, is_active = $18,
+			access_tier = $19, season_id = nullif($20, '')::uuid,
+			download_url = nullif($21, ''), download_format = nullif($22, ''),
+			download_size_mb = nullif($23, 0), download_sha256 = nullif($24, ''),
+			hosted_url = nullif($25, ''), hosted_provider = nullif($26, ''),
+			flag_sha256 = nullif($27, ''), updated_at = now()
 		where id::text = $1`,
 		id, in.Slug, in.Title, in.Tagline, in.Description, in.Thumbnail,
 		in.LabType, in.Difficulty, in.OS, in.Category, in.Points, in.Rating,
-		in.Badge, release, in.Featured, in.IsDemo, in.IsActive, in.DownloadURL,
-		in.DownloadFormat, in.DownloadSizeMB, in.DownloadSHA256, in.HostedURL,
-		in.HostedProvider, finalFlag,
+		in.Badge, releaseDate, release, in.Featured, in.IsDemo, in.IsActive,
+		in.AccessTier, in.SeasonID, in.DownloadURL, in.DownloadFormat,
+		in.DownloadSizeMB, in.DownloadSHA256, in.HostedURL, in.HostedProvider,
+		finalFlag,
 	)
 	if err != nil {
 		return AdminLab{}, wrapAdminErr(err, "update lab")

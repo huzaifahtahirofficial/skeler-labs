@@ -21,17 +21,19 @@ import (
 
 // API wires the store and configuration into HTTP handlers.
 type API struct {
-	store   *store.Store
-	cfg     config.Config
-	limiter *limiter
+	store     *store.Store
+	cfg       config.Config
+	limiter   *limiter
+	ticketKey []byte
 }
 
 // New builds the full middleware chain around the router.
 func New(st *store.Store, cfg config.Config) http.Handler {
 	a := &API{
-		store:   st,
-		cfg:     cfg,
-		limiter: newLimiter(),
+		store:     st,
+		cfg:       cfg,
+		limiter:   newLimiter(),
+		ticketKey: newTicketKey(),
 	}
 
 	mux := http.NewServeMux()
@@ -42,9 +44,11 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/labs", a.handleLabs)
 	mux.HandleFunc("GET /api/labs/{slug}", a.handleLab)
 	mux.HandleFunc("GET /api/labs/{slug}/download", a.handleDownload)
+	mux.HandleFunc("POST /api/labs/{slug}/download-ticket", a.requireAuth(a.handleDownloadTicket))
 	mux.HandleFunc("POST /api/labs/{slug}/submit", a.requireAuth(a.handleSubmit))
 	mux.HandleFunc("POST /api/labs/{slug}/complete", a.requireAuth(a.handleComplete))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
+	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/profile", a.requireAuth(a.handleProfile))
 	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
 
@@ -62,6 +66,11 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/labs/{id}", a.requireAdmin(a.handleAdminDeleteLab))
 	mux.HandleFunc("GET /api/admin/users", a.requireAdmin(a.handleAdminUsers))
 	mux.HandleFunc("PATCH /api/admin/users/{id}", a.requireAdmin(a.handleAdminUpdateUser))
+
+	mux.HandleFunc("GET /api/admin/seasons", a.requireAdmin(a.handleAdminSeasons))
+	mux.HandleFunc("POST /api/admin/seasons", a.requireAdmin(a.handleAdminCreateSeason))
+	mux.HandleFunc("PUT /api/admin/seasons/{id}", a.requireAdmin(a.handleAdminUpdateSeason))
+	mux.HandleFunc("DELETE /api/admin/seasons/{id}", a.requireAdmin(a.handleAdminDeleteSeason))
 
 	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, a.withAuth(mux))))
 }
@@ -94,7 +103,9 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/labs",
 			"GET /api/labs/{slug}",
 			"GET /api/labs/{slug}/download",
+			"POST /api/labs/{slug}/download-ticket (bearer)",
 			"GET /api/tracks",
+			"GET /api/seasons",
 			"POST /api/auth/register",
 			"POST /api/auth/login",
 			"POST /api/auth/logout",
@@ -112,6 +123,10 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/labs (bearer)",
 			"PUT /api/admin/labs/{id} (bearer)",
 			"DELETE /api/admin/labs/{id} (bearer)",
+			"GET /api/admin/seasons (bearer)",
+			"POST /api/admin/seasons (bearer)",
+			"PUT /api/admin/seasons/{id} (bearer)",
+			"DELETE /api/admin/seasons/{id} (bearer)",
 		},
 	})
 }
@@ -171,6 +186,7 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 		OS:         strings.ToLower(strings.TrimSpace(q.Get("os"))),
 		Query:      strings.TrimSpace(q.Get("q")),
 		Track:      strings.TrimSpace(q.Get("track")),
+		Season:     strings.TrimSpace(q.Get("season")),
 		Sort:       strings.ToLower(strings.TrimSpace(q.Get("sort"))),
 		Limit:      clampInt(q.Get("limit"), 50, 1, 100),
 		Offset:     clampInt(q.Get("offset"), 0, 0, 100000),
@@ -196,12 +212,20 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 	case filter.Track != "" && !slugPattern.MatchString(filter.Track):
 		writeError(w, http.StatusBadRequest, "invalid_track", "Invalid track slug.")
 		return
+	case filter.Season != "" && !slugPattern.MatchString(filter.Season):
+		writeError(w, http.StatusBadRequest, "invalid_season", "Invalid season slug.")
+		return
 	}
 
 	labs, total, err := a.store.ListLabs(ctx, filter)
 	if err != nil {
 		a.fail(w, err)
 		return
+	}
+	plan, admin := viewerAccess(r)
+	now := time.Now().UTC()
+	for i := range labs {
+		labs[i].ApplyAccess(now, plan, admin)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -227,6 +251,8 @@ func (a *API) handleLab(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	plan, admin := viewerAccess(r)
+	lab.ApplyAccess(time.Now().UTC(), plan, admin)
 	writeJSON(w, http.StatusOK, lab)
 }
 
@@ -243,9 +269,28 @@ func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	lab, err := a.store.GetLab(ctx, slug, "")
+	lab, err := a.store.GetLab(ctx, slug, clientID(r))
 	if err != nil {
 		a.fail(w, err)
+		return
+	}
+	now := time.Now().UTC()
+
+	// A lab that is not open to free viewers requires a signed ticket, because
+	// a plain link cannot carry credentials. Free labs that have left their
+	// early window stay directly downloadable and shareable.
+	if !lab.PubliclyOpen(now) {
+		if !a.validDownloadTicket(slug, r.URL.Query().Get("ticket")) {
+			writeError(w, http.StatusForbidden, "ticket_required",
+				"This download is reserved for subscribers. Request a link from the lab page.")
+			return
+		}
+	}
+
+	plan, admin := viewerAccess(r)
+	lab.ApplyAccess(now, plan, admin)
+	if lab.Access == nil || lab.Access.State != "open" {
+		writeError(w, http.StatusForbidden, "lab_locked", "This download is not available on your current plan.")
 		return
 	}
 	if lab.LabType != "download" || lab.Download == nil {
@@ -335,6 +380,11 @@ func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
+	if err := a.requireOpenLab(ctx, slug, r); err != nil {
+		a.accessError(w, err)
+		return
+	}
+
 	result, err := a.store.SubmitFlag(ctx, slug, cid, body.Flag)
 	if errors.Is(err, store.ErrAlreadySolved) {
 		writeError(w, http.StatusConflict, "already_solved", "This lab is already solved for your client.")
@@ -380,6 +430,11 @@ func (a *API) handleComplete(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
+
+	if err := a.requireOpenLab(ctx, slug, r); err != nil {
+		a.accessError(w, err)
+		return
+	}
 
 	result, err := a.store.CompleteLab(ctx, slug, cid)
 	if errors.Is(err, store.ErrAlreadySolved) {
@@ -478,6 +533,49 @@ func clientID(r *http.Request) string {
 		return id
 	}
 	return ""
+}
+
+// viewerAccess resolves the caller's effective plan and admin status. Paid
+// access ends automatically when plan_expires_at passes.
+func viewerAccess(r *http.Request) (plan string, admin bool) {
+	user := userFrom(r)
+	if user == nil {
+		return "free", false
+	}
+	return planFor(user, time.Now().UTC()), user.Role == "admin"
+}
+
+func planFor(user *store.User, now time.Time) string {
+	if user != nil && user.Premium(now) {
+		return "premium"
+	}
+	return "free"
+}
+
+var errLabLocked = errors.New("lab is not open to this account")
+
+// requireOpenLab is the server-side gate for flag submissions and completion
+// reports. It re-reads the lab so a stale client cannot assert access.
+func (a *API) requireOpenLab(ctx context.Context, slug string, r *http.Request) error {
+	lab, err := a.store.GetLab(ctx, slug, clientID(r))
+	if err != nil {
+		return err
+	}
+	plan, admin := viewerAccess(r)
+	lab.ApplyAccess(time.Now().UTC(), plan, admin)
+	if lab.Access == nil || lab.Access.State != "open" {
+		return errLabLocked
+	}
+	return nil
+}
+
+func (a *API) accessError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errLabLocked) {
+		writeError(w, http.StatusForbidden, "lab_locked",
+			"This lab is not available on your current plan. Upgrade to continue.")
+		return
+	}
+	a.fail(w, err)
 }
 
 func clampInt(raw string, fallback, min, max int) int {

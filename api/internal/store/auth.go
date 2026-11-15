@@ -22,14 +22,25 @@ var (
 // User is the account representation returned by the API. Password hashes and
 // session tokens never leave the store.
 type User struct {
-	ID          string     `json:"id"`
-	Email       string     `json:"email"`
-	Handle      string     `json:"handle"`
-	Role        string     `json:"role"`
-	Status      string     `json:"status"`
-	ClientID    string     `json:"clientId"`
-	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
+	ID            string     `json:"id"`
+	Email         string     `json:"email"`
+	Handle        string     `json:"handle"`
+	Role          string     `json:"role"`
+	Status        string     `json:"status"`
+	ClientID      string     `json:"clientId"`
+	Plan          string     `json:"plan"`
+	PlanExpiresAt *time.Time `json:"planExpiresAt,omitempty"`
+	LastLoginAt   *time.Time `json:"lastLoginAt,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+}
+
+// Premium reports whether the account has an active paid plan at the given
+// moment. Admins are handled separately by the access evaluator.
+func (u User) Premium(now time.Time) bool {
+	if u.Plan != "premium" {
+		return false
+	}
+	return u.PlanExpiresAt == nil || u.PlanExpiresAt.After(now)
 }
 
 // AdminUser adds activity counters for the admin user directory.
@@ -42,12 +53,12 @@ type AdminUser struct {
 
 const userColumns = `
     u.id::text, u.email, u.handle, u.role, u.status, u.client_id,
-    u.last_login_at, u.created_at`
+    u.plan, u.plan_expires_at, u.last_login_at, u.created_at`
 
 func scanUser(row scanner) (User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
-		&u.ClientID, &u.LastLoginAt, &u.CreatedAt)
+		&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt)
 	return u, err
 }
 
@@ -116,10 +127,10 @@ func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, rol
 	err := s.pool.QueryRow(ctx, `
 		insert into users (email, email_key, handle, password_hash, role, client_id)
 		values ($1, $2, $3, $4, $5, $6)
-		returning id::text, email, handle, role, status, client_id, last_login_at, created_at`,
+		returning id::text, email, handle, role, status, client_id, plan, plan_expires_at, last_login_at, created_at`,
 		email, NormalizeEmail(email), handle, passwordHash, role, NewClientID(),
 	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.LastLoginAt, &u.CreatedAt)
+		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -138,7 +149,7 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, er
 		select `+userColumns+`, u.password_hash
 		from users u where u.email_key = $1`, NormalizeEmail(email),
 	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.LastLoginAt, &u.CreatedAt, &hash)
+		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, "", ErrNotFound
 	}
@@ -150,14 +161,11 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, er
 
 // UserBySession resolves a hashed bearer token to an active account.
 func (s *Store) UserBySession(ctx context.Context, tokenHash string) (User, error) {
-	var u User
-	err := s.pool.QueryRow(ctx, `
+	u, err := scanUser(s.pool.QueryRow(ctx, `
 		select `+userColumns+`
 		from sessions s
 		join users u on u.id = s.user_id
-		where s.token_hash = $1 and s.expires_at > now()`, tokenHash,
-	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.LastLoginAt, &u.CreatedAt)
+		where s.token_hash = $1 and s.expires_at > now()`, tokenHash))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -229,10 +237,10 @@ func (s *Store) UpdateHandle(ctx context.Context, userID, handle string) (User, 
 	err := s.pool.QueryRow(ctx, `
 		update users set handle = $2, updated_at = now()
 		where id::text = $1
-		returning id::text, email, handle, role, status, client_id, last_login_at, created_at`,
+		returning id::text, email, handle, role, status, client_id, plan, plan_expires_at, last_login_at, created_at`,
 		userID, handle,
 	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.LastLoginAt, &u.CreatedAt)
+		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -265,7 +273,8 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 	for rows.Next() {
 		var u AdminUser
 		if err := rows.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
-			&u.ClientID, &u.LastLoginAt, &u.CreatedAt, &u.XP, &u.Solves, &u.Sessions,
+			&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt,
+			&u.XP, &u.Solves, &u.Sessions,
 		); err != nil {
 			return nil, fmt.Errorf("scan admin user: %w", err)
 		}
@@ -274,16 +283,17 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 	return users, rows.Err()
 }
 
-// AdminUpdateUser changes an account's role or status.
-func (s *Store) AdminUpdateUser(ctx context.Context, id, role, status string) (User, error) {
+// AdminUpdateUser changes an account's role, status and membership plan.
+func (s *Store) AdminUpdateUser(ctx context.Context, id, role, status, plan string, planExpiresAt *time.Time) (User, error) {
 	var u User
 	err := s.pool.QueryRow(ctx, `
-		update users set role = $2, status = $3, updated_at = now()
-		where id::text = $1
-		returning id::text, email, handle, role, status, client_id, last_login_at, created_at`,
-		id, role, status,
+		update users
+		   set role = $2, status = $3, plan = $4, plan_expires_at = $5, updated_at = now()
+		 where id::text = $1
+		returning id::text, email, handle, role, status, client_id, plan, plan_expires_at, last_login_at, created_at`,
+		id, role, status, plan, planExpiresAt,
 	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.LastLoginAt, &u.CreatedAt)
+		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}

@@ -47,7 +47,9 @@ const labColumns = `
     l.id, l.slug, l.title, l.tagline, l.description, coalesce(l.thumbnail_url, ''),
     l.lab_type, l.difficulty,
     l.os, l.category, l.points, l.rating::float8, l.solves_count, l.likes,
-    coalesce(l.badge, ''), l.release_date::text, l.featured, l.is_demo,
+    coalesce(l.badge, ''), l.release_date::text, l.release_at, l.featured, l.is_demo,
+    coalesce(l.access_tier, 'free'),
+    coalesce(s.slug, ''), coalesce(s.name, ''), coalesce(s.early_access_days, 7),
     coalesce(l.download_url, ''), coalesce(l.download_format, ''),
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
     coalesce(l.hosted_url, ''), coalesce(l.hosted_provider, ''),
@@ -56,11 +58,13 @@ const labColumns = `
 
 func scanLab(row scanner, extra ...any) (Lab, error) {
 	var l Lab
+	var seasonSlug, seasonName string
 	dest := []any{
 		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Thumbnail,
 		&l.LabType, &l.Difficulty,
 		&l.OS, &l.Category, &l.Points, &l.Rating, &l.Solves,
-		&l.Likes, &l.Badge, &l.ReleaseDate, &l.Featured, &l.IsDemo,
+		&l.Likes, &l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo,
+		&l.AccessTier, &seasonSlug, &seasonName, &l.earlyDays,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
 		&l.hostedURL, &l.hostedProvider, &l.hasFlag, &l.hintCount,
 	}
@@ -68,6 +72,9 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 	err := row.Scan(dest...)
 	if err != nil {
 		return Lab{}, err
+	}
+	if seasonSlug != "" {
+		l.Season = &SeasonRef{Slug: seasonSlug, Name: seasonName}
 	}
 	l.derive()
 	return l, nil
@@ -80,6 +87,7 @@ type LabFilter struct {
 	OS         string
 	Query      string
 	Track      string
+	Season     string
 	Sort       string
 	Limit      int
 	Offset     int
@@ -87,7 +95,7 @@ type LabFilter struct {
 }
 
 func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
-	where := []string{"l.is_active"}
+	where := []string{"l.is_active", "l.release_at <= now()"}
 	args := make([]any, 0, 8)
 
 	if f.Type != "" {
@@ -101,6 +109,10 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 	if f.OS != "" {
 		args = append(args, f.OS)
 		where = append(where, fmt.Sprintf("l.os = $%d", len(args)))
+	}
+	if f.Season != "" {
+		args = append(args, f.Season)
+		where = append(where, fmt.Sprintf("s.slug = $%d", len(args)))
 	}
 	if f.Query != "" {
 		args = append(args, "%"+f.Query+"%")
@@ -133,7 +145,8 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 	}
 
 	args = append(args, f.Limit, f.Offset)
-	query := "select " + labColumns + ", count(*) over()::int as total_rows from labs l where " + whereSQL +
+	query := "select " + labColumns + ", count(*) over()::int as total_rows from labs l " +
+		"left join seasons s on s.id = l.season_id where " + whereSQL +
 		fmt.Sprintf(" order by %s limit $%d offset $%d", order, len(args)-1, len(args))
 
 	rows, err := s.pool.Query(ctx, query, args...)
@@ -185,7 +198,8 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) 
 			), '[]'::json),
 			exists(select 1 from solves s where s.client_id = $2 and s.lab_id = l.id)
 		from labs l
-		where l.slug = $1 and l.is_active`, slug, clientID)
+		left join seasons s on s.id = l.season_id
+		where l.slug = $1 and l.is_active and l.release_at <= now()`, slug, clientID)
 
 	var hintsJSON, tracksJSON []byte
 	var solved bool
@@ -217,7 +231,7 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 			count(*) filter (where lab_type = 'hosted')::int,
 			count(*) filter (where lab_type = 'challenge')::int,
 			coalesce(sum(points), 0)::int
-		from labs where is_active`,
+		from labs where is_active and release_at <= now()`,
 	).Scan(&st.Total, &st.Downloads, &st.Hosted, &st.Challenges, &st.PointsAvailable)
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats: %w", err)
@@ -263,7 +277,7 @@ func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 		from track_labs tl
 		join tracks t on t.id = tl.track_id
 		join labs l on l.id = tl.lab_id
-		where l.is_active
+		where l.is_active and l.release_at <= now()
 		order by t.sort_order, tl.position`)
 	if err != nil {
 		return nil, fmt.Errorf("track labs: %w", err)

@@ -64,7 +64,30 @@
     <div data-admin-app hidden>
       <div class="admin-stats" data-admin-stats aria-label="Catalog overview"></div>
 
-      <section class="card admin-panel" aria-label="Lab catalog">
+      <section class="card admin-panel" aria-label="Seasons">
+        <div class="admin-panel-head">
+          <div>
+            <span class="eyebrow">Release planning</span>
+            <h2>Seasons</h2>
+          </div>
+          <div class="admin-head-tools">
+            <span class="admin-count" data-admin-seasons-count></span>
+            <button class="btn btn-sm" type="button" data-season-new>
+              New season
+            </button>
+          </div>
+        </div>
+        <p class="admin-note">
+          Assign labs to a season in the lab editor. Free labs open to subscribers on the release
+          time; free accounts wait out the season's early-access window. Premium labs stay locked to
+          free accounts permanently. Only one season can be active at a time.
+        </p>
+        <div class="season-list" data-admin-seasons>
+          <p class="muted">Loading seasons…</p>
+        </div>
+      </section>
+
+      <section class="card admin-panel" aria-label="Lab catalog" style="margin-top:20px">
         <div class="admin-panel-head">
           <div>
             <span class="eyebrow">Catalog</span>
@@ -126,6 +149,7 @@
                 <th scope="col">Account</th>
                 <th scope="col">Role</th>
                 <th scope="col">Status</th>
+                <th scope="col">Plan</th>
                 <th scope="col">XP</th>
                 <th scope="col">Solves</th>
                 <th scope="col" class="hide-sm">Sessions</th>
@@ -134,7 +158,7 @@
               </tr>
             </thead>
             <tbody data-admin-users>
-              <tr><td colspan="8" class="muted">Loading accounts…</td></tr>
+              <tr><td colspan="9" class="muted">Loading accounts…</td></tr>
             </tbody>
           </table>
         </div>

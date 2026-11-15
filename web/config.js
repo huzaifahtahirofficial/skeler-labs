@@ -7,4 +7,10 @@ window.SKELER_CONFIG = {
   demo: true,
 
   season: "Season 01",
+
+  /* Memberships are granted manually by an administrator. Purchase enquiries
+     go to WhatsApp; the number is stored in international format without a
+     leading plus so it can be dropped straight into a wa.me link. */
+  whatsapp: "923292244004",
+  whatsappDisplay: "+92 329 2244004",
 };

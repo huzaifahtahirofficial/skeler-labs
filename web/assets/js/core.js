@@ -484,6 +484,37 @@
     return OS_META[os] || { label: os || "—", icon: "server" };
   }
 
+  const ACCESS_META = {
+    locked: { label: "Premium", icon: "lock", note: "Active subscription required" },
+    early: { label: "Early access", icon: "clock", note: "Subscribers play now" },
+    scheduled: { label: "Scheduled", icon: "calendar", note: "Not released yet" },
+    open: { label: "Open", icon: "check", note: "" },
+  };
+
+  function accessMeta(lab) {
+    const access = lab && lab.access;
+    const state = access && access.state ? access.state : "open";
+    const meta = ACCESS_META[state] || ACCESS_META.open;
+    return {
+      state: state,
+      label: meta.label,
+      icon: meta.icon,
+      note: meta.note,
+      tier: (access && access.tier) || (lab && lab.accessTier) || "free",
+      opensAt: (access && access.opensAt) || "",
+    };
+  }
+
+  function seasonLabel(lab) {
+    return lab && lab.season && lab.season.name ? lab.season.name : "";
+  }
+
+  function whatsappUrl(message) {
+    const number = String(cfg.whatsapp || "").replace(/[^0-9]/g, "");
+    const text = message || "Hi Skeler Labs — I would like to start a membership.";
+    return "https://wa.me/" + number + "?text=" + encodeURIComponent(text);
+  }
+
   function labHref(lab) {
     return "lab.html?slug=" + encodeURIComponent(lab.slug);
   }
@@ -541,23 +572,28 @@
     const points = Number(lab.points) || 0;
     const href = labHref(lab);
     const thumb = thumbStyle(lab.thumbnail);
+    const access = accessMeta(lab);
+    const gated = access.state !== "open";
     const solved = lab.solved
       ? '<span class="solved-mark">' + icon("check") + "Solved</span>"
       : "";
     return (
-      '<article class="lab-card ' + type.tone + (lab.solved ? " is-solved" : "") + '">' +
+      '<article class="lab-card ' + type.tone + (lab.solved ? " is-solved" : "") +
+        (gated ? " is-gated" : "") + '">' +
         '<a class="lab-art' + (thumb ? " has-thumb" : "") + '" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
           (thumb ? '<span class="lab-art-img" style="' + thumb + '" aria-hidden="true"></span>' : "") +
           '<span class="type-badge type-' + escapeHtml(lab.labType) + '">' +
             icon(type.icon) + escapeHtml(type.label) +
           "</span>" +
-          solved +
+          (gated ? '<span class="access-mark access-' + escapeHtml(access.state) + '">' +
+            icon(access.icon) + escapeHtml(access.label) + "</span>" : solved) +
           (thumb ? "" : '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>") +
           '<span class="lab-art-code">' + escapeHtml(lab.category || "Skeler Labs") + "</span>" +
         "</a>" +
         '<div class="lab-body">' +
           '<div class="lab-kicker">' +
             '<span class="diff diff-' + escapeHtml(lab.difficulty) + '">' + escapeHtml(diffLabel(lab.difficulty)) + "</span>" +
+            (seasonLabel(lab) ? '<span class="lab-season">' + escapeHtml(seasonLabel(lab)) + "</span>" : "") +
             '<span class="lab-points' + (points ? "" : " zero") + '">' +
               (points ? "+" + formatCount(points) + " XP" : "PRACTICE") +
             "</span>" +
@@ -627,6 +663,26 @@
     return API_BASE + "/api/labs/" + encodeURIComponent(slug) + "/download";
   }
 
+  // Downloads behind the paywall need a short-lived signed ticket because a
+  // browser navigation cannot carry the bearer token. Open labs fall back to
+  // the plain URL, which also works for signed-out visitors.
+  async function downloadLab(slug) {
+    const value = typeof slug === "string" ? slug : slug && slug.slug;
+    if (!value) throw new Error("Unknown lab.");
+    try {
+      const data = await api("/api/labs/" + encodeURIComponent(value) + "/download-ticket", {
+        method: "POST",
+      });
+      window.location.href = API_BASE + data.url;
+    } catch (err) {
+      if (err && err.status === 401) {
+        window.location.href = downloadUrl(value);
+        return;
+      }
+      throw err;
+    }
+  }
+
   function emitProgress() {
     document.dispatchEvent(new CustomEvent("skeler:progress"));
   }
@@ -674,6 +730,9 @@
     typeMeta: typeMeta,
     diffLabel: diffLabel,
     osMeta: osMeta,
+    accessMeta: accessMeta,
+    seasonLabel: seasonLabel,
+    whatsappUrl: whatsappUrl,
     labHref: labHref,
     labCard: labCard,
     thumbStyle: thumbStyle,
@@ -682,6 +741,7 @@
     toast: toast,
     copyText: copyText,
     downloadUrl: downloadUrl,
+    downloadLab: downloadLab,
     emitProgress: emitProgress,
   };
 })();

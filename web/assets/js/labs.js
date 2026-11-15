@@ -19,6 +19,7 @@
     sort: S.param("sort", "newest"),
     view: S.param("view", "") === "table" ? "table" : "grid",
     track: S.param("track", ""),
+    season: S.param("season", ""),
   };
 
   const tabsEl = document.querySelector("[data-tabs]");
@@ -30,6 +31,7 @@
 
   let stats = { total: 0, downloads: 0, hosted: 0, challenges: 0 };
   let tracks = [];
+  let seasons = [];
   let lastItems = [];
   let lastTotal = 0;
   let requestSeq = 0;
@@ -66,7 +68,7 @@
   }
 
   function hasActiveFilters() {
-    return Boolean(state.q || state.difficulty || state.os || state.track || state.type);
+    return Boolean(state.q || state.difficulty || state.os || state.track || state.type || state.season);
   }
 
   function syncResetButton() {
@@ -92,6 +94,11 @@
   }
 
   function renderToolbar() {
+    const seasonOptions = [["", "All seasons"]].concat(
+      seasons.map(function (season) {
+        return [season.slug, season.name + (season.isActive ? " · live" : "")];
+      })
+    );
     toolbarEl.innerHTML =
       '<label class="search-input">' + S.icon("search") +
         '<input type="search" data-q value="' + S.escape(state.q) + '" ' +
@@ -103,6 +110,11 @@
       '<select class="select" data-os aria-label="Filter by platform">' +
         OSES.map(function (o) { return optionTag(o[0], o[1], state.os); }).join("") +
       "</select>" +
+      (seasons.length
+        ? '<select class="select" data-season aria-label="Filter by season">' +
+            seasonOptions.map(function (o) { return optionTag(o[0], o[1], state.season); }).join("") +
+          "</select>"
+        : "") +
       '<select class="select" data-sort aria-label="Sort results">' +
         SORTS.map(function (s) { return optionTag(s[0], s[1], state.sort); }).join("") +
       "</select>" +
@@ -131,7 +143,7 @@
 
   function syncUrl() {
     const url = new URL(window.location.href);
-    ["q", "difficulty", "os", "sort", "track", "type"].forEach(function (key) {
+    ["q", "difficulty", "os", "sort", "track", "type", "season"].forEach(function (key) {
       if (state[key]) url.searchParams.set(key, state[key]);
       else url.searchParams.delete(key);
     });
@@ -146,6 +158,7 @@
     const fields = [
       ["[data-difficulty]", state.difficulty],
       ["[data-os]", state.os],
+      ["[data-season]", state.season],
       ["[data-sort]", state.sort],
     ];
     fields.forEach(function (pair) {
@@ -158,9 +171,15 @@
     const type = S.typeMeta(lab.labType);
     const points = Number(lab.points) || 0;
     const href = S.labHref(lab);
+    const access = S.accessMeta(lab);
     const art = lab.thumbnail
       ? '<span class="thumb thumb-img" style="' + S.thumbStyle(lab.thumbnail) + '"></span>'
       : '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>";
+    const status = access.state !== "open"
+      ? '<span class="access-pill access-' + access.state + '">' + S.icon(access.icon) + S.escape(access.label) + "</span>"
+      : lab.solved
+        ? '<span class="table-action" style="color:var(--sage)">' + S.icon("check") + "Solved</span>"
+        : '<span class="muted">Unseen</span>';
     return (
       "<tr>" +
         '<td><a class="row-lab" href="' + href + '">' +
@@ -172,9 +191,7 @@
         '<td><span class="diff diff-' + S.escape(lab.difficulty) + '">' + S.escape(S.diffLabel(lab.difficulty)) + "</span></td>" +
         '<td class="mono">' + S.escape(S.osMeta(lab.os).label) + "</td>" +
         '<td><span class="pts' + (points ? "" : " zero") + '">' + (points ? S.formatCount(points) + " XP" : "—") + "</span></td>" +
-        "<td>" + (lab.solved
-          ? '<span class="table-action" style="color:var(--sage)">' + S.icon("check") + "Solved</span>"
-          : '<span class="muted">Unseen</span>') + "</td>" +
+        "<td>" + status + "</td>" +
         '<td><a class="table-action" href="' + href + '">Open' + S.icon("chevronRight") + "</a></td>" +
       "</tr>"
     );
@@ -232,6 +249,7 @@
       select.addEventListener("change", function () {
         if (select.hasAttribute("data-difficulty")) state.difficulty = select.value;
         if (select.hasAttribute("data-os")) state.os = select.value;
+        if (select.hasAttribute("data-season")) state.season = select.value;
         if (select.hasAttribute("data-sort")) state.sort = select.value;
         syncUrl();
         load();
@@ -259,6 +277,7 @@
     state.os = "";
     state.sort = "newest";
     state.track = "";
+    state.season = "";
     renderTabs();
     renderToolbar();
     wireToolbar();
@@ -279,6 +298,7 @@
         os: state.os,
         sort: state.sort,
         track: state.track,
+        season: state.season,
         limit: 60,
       }));
       if (seq !== requestSeq) return;
@@ -334,13 +354,17 @@
   }
 
   async function bootstrap() {
-    renderToolbar();
-    wireToolbar();
-
-    const results = await Promise.allSettled([S.api("/api/stats"), S.api("/api/tracks")]);
+    const results = await Promise.allSettled([
+      S.api("/api/stats"),
+      S.api("/api/tracks"),
+      S.api("/api/seasons"),
+    ]);
     if (results[0].status === "fulfilled") stats = results[0].value;
     if (results[1].status === "fulfilled") tracks = results[1].value.items || [];
+    if (results[2].status === "fulfilled") seasons = results[2].value.items || [];
 
+    renderToolbar();
+    wireToolbar();
     renderTabs();
     renderTrackBanner();
     load();

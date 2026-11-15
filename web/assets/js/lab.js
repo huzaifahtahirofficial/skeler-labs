@@ -65,6 +65,7 @@
     const os = S.osMeta(lab.os);
     const points = Number(lab.points) || 0;
     const hot = lab.difficulty === "hard" || lab.difficulty === "insane";
+    const access = S.accessMeta(lab);
     const chips = [
       '<span class="chip' + (hot ? " hot" : "") + '">' + S.icon("activity") + S.escape(S.diffLabel(lab.difficulty)) + "</span>",
       '<span class="chip">' + S.icon("target") + (points ? S.formatXP(points) : "No XP") + "</span>",
@@ -73,6 +74,16 @@
       '<span class="chip">' + S.icon("star") + (Number(lab.rating) || 0).toFixed(1) + " rating</span>",
       '<span class="chip">' + S.icon("users") + S.formatCount(lab.solves) + " solves</span>",
     ];
+    if (lab.season) {
+      chips.push('<span class="chip">' + S.icon("spark") + S.escape(lab.season.name) + "</span>");
+    }
+    if (access.state === "locked") {
+      chips.push('<span class="chip hot">' + S.icon("lock") + "Premium lab</span>");
+    } else if (access.state === "early") {
+      chips.push('<span class="chip hot">' + S.icon("clock") + "Early access</span>");
+    } else if (access.state === "scheduled") {
+      chips.push('<span class="chip">' + S.icon("calendar") + "Scheduled</span>");
+    }
     if (lab.labType === "challenge") {
       chips.push('<span class="chip">' + S.icon("flag") + "Flag required</span>");
     }
@@ -89,9 +100,13 @@
   }
 
   function primaryAction(lab) {
+    const access = S.accessMeta(lab);
+    if (access.state !== "open") {
+      return '<a class="btn" href="#access">' + S.icon(access.icon) + S.escape(access.label) + "</a>";
+    }
     if (lab.labType === "download") {
-      return '<a class="btn btn-primary" href="' + S.downloadUrl(lab.slug) + '">' +
-        S.icon("download") + "Download</a>";
+      return '<button class="btn btn-primary" type="button" data-download>' +
+        S.icon("download") + "Download</button>";
     }
     if (lab.labType === "hosted" && lab.hosted) {
       return '<a class="btn btn-primary" href="' + S.escape(lab.hosted.url) + '" target="_blank" rel="noopener noreferrer">' +
@@ -190,9 +205,73 @@
     return '<div class="access-note">' + S.icon(iconName || "info") + "<span>" + text + "</span></div>";
   }
 
+  function gatePanel(lab) {
+    const access = S.accessMeta(lab);
+    const opens = access.opensAt ? S.shortDate(access.opensAt) : "";
+    const accountLink = S.session()
+      ? '<a class="btn btn-ghost btn-block" href="account.html">Membership status</a>'
+      : '<a class="btn btn-ghost btn-block" href="' + S.loginPath() + '">Sign in to your account</a>';
+    const whatsapp = function (verb) {
+      return (
+        '<a class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer" href="' +
+          S.whatsappUrl("Hi Skeler Labs — I would like a membership to " + verb + ' "' + lab.title + '".') + '">' +
+          S.icon("external") + "Get access on WhatsApp</a>"
+      );
+    };
+    const number = S.config.whatsappDisplay
+      ? '<p class="form-hint">Message <strong>' + S.escape(S.config.whatsappDisplay) +
+        "</strong> on WhatsApp. An operator activates the plan on your account.</p>"
+      : "";
+
+    if (access.state === "locked") {
+      return (
+        '<div class="gate-panel">' +
+          '<div class="gate-head">' +
+            '<span class="gate-icon">' + S.icon("lock") + "</span>" +
+            "<div><strong>Subscriber lab</strong><span>Active membership required</span></div>" +
+          "</div>" +
+          "<p>This drop is held back for subscribers. A membership opens it for good, along with the retired premium archive.</p>" +
+          '<ul class="gate-list">' +
+            "<li>" + S.icon("clock") + "New free labs before they go public</li>" +
+            "<li>" + S.icon("layers") + "Every old premium lab, permanently unlocked</li>" +
+            "<li>" + S.icon("key") + "Hints and artifacts included with the lab</li>" +
+          "</ul>" +
+          whatsapp("unlock") + number + accountLink +
+        "</div>"
+      );
+    }
+
+    if (access.state === "early") {
+      return (
+        '<div class="gate-panel">' +
+          '<div class="gate-head">' +
+            '<span class="gate-icon">' + S.icon("clock") + "</span>" +
+            "<div><strong>Early access</strong><span>Public unlock " + S.escape(opens || "shortly") + "</span></div>" +
+          "</div>" +
+          "<p>Subscribers are inside this lab now. Free accounts receive it on " +
+            S.escape(opens || "the public release date") + " at no cost.</p>" +
+          whatsapp("play early") + number + accountLink +
+        "</div>"
+      );
+    }
+
+    return (
+      '<div class="gate-panel">' +
+        '<div class="gate-head">' +
+          '<span class="gate-icon">' + S.icon("calendar") + "</span>" +
+          "<div><strong>Scheduled</strong><span>Unlocks " + S.escape(opens || "soon") + "</span></div>" +
+        "</div>" +
+        "<p>This lab is staged but not live yet. It joins the public catalog on its release date.</p>" +
+        '<a class="btn btn-ghost btn-block" href="labs.html">Back to catalog</a>' +
+      "</div>"
+    );
+  }
+
   function renderAside(lab) {
     const type = S.typeMeta(lab.labType);
     const points = Number(lab.points) || 0;
+    const access = S.accessMeta(lab);
+    const open = access.state === "open";
     let rows = "";
     let action = "";
 
@@ -208,21 +287,23 @@
         row("Released", S.escape(S.shortDate(lab.releaseDate))) +
         row("Solves", S.formatCount(lab.solves));
 
-      action =
-        '<a class="btn btn-primary btn-block" href="' + S.downloadUrl(lab.slug) + '">' +
-          S.icon("download") + "Download " + S.escape(lab.download.format || "artifact") + "</a>";
+      if (open) {
+        action =
+          '<button class="btn btn-primary btn-block" type="button" data-download>' +
+            S.icon("download") + "Download " + S.escape(lab.download.format || "artifact") + "</button>";
 
-      if (lab.download.placeholder) {
-        action += accessNote("info",
-          "<strong>Demo artifact.</strong> This entry returns a short manifest instead of the real appliance. " +
-          "Set <code>labs.download_url</code> to your hosted file to go live — the button switches automatically.");
+        if (lab.download.placeholder) {
+          action += accessNote("info",
+            "<strong>Demo artifact.</strong> This entry returns a short manifest instead of the real appliance. " +
+            "Set <code>labs.download_url</code> to your hosted file to go live — the button switches automatically.");
+        }
+
+        action +=
+          '<figure class="access-sticker">' +
+            '<img src="assets/img/skully-holding-lab.webp" width="2000" height="2000" loading="lazy" decoding="async" alt="">' +
+            "<figcaption><strong>Take it home.</strong> Verify the checksum, then boot the appliance on your own hardware.</figcaption>" +
+          "</figure>";
       }
-
-      action +=
-        '<figure class="access-sticker">' +
-          '<img src="assets/img/skully-holding-lab.webp" width="2000" height="2000" loading="lazy" decoding="async" alt="">' +
-          "<figcaption><strong>Take it home.</strong> Verify the checksum, then boot the appliance on your own hardware.</figcaption>" +
-        "</figure>";
     } else if (lab.labType === "hosted" && lab.hosted) {
       rows =
         row("Delivery", S.escape(type.label)) +
@@ -231,12 +312,14 @@
         row("Released", S.escape(S.shortDate(lab.releaseDate))) +
         row("Solves", S.formatCount(lab.solves));
 
-      action =
-        '<a class="btn btn-primary btn-block" href="' + S.escape(lab.hosted.url) + '" ' +
-          'target="_blank" rel="noopener noreferrer">' +
-          S.icon("external") + "Launch environment</a>" +
-        accessNote("globe",
-          "Runs on a third-party public instance. Nothing is hosted by Skeler and no data you enter is stored by us.");
+      if (open) {
+        action =
+          '<a class="btn btn-primary btn-block" href="' + S.escape(lab.hosted.url) + '" ' +
+            'target="_blank" rel="noopener noreferrer">' +
+            S.icon("external") + "Launch environment</a>" +
+          accessNote("globe",
+            "Runs on a third-party public instance. Nothing is hosted by Skeler and no data you enter is stored by us.");
+      }
     } else if (lab.labType === "challenge") {
       rows =
         row("Delivery", S.escape(type.label)) +
@@ -246,22 +329,32 @@
         row("Released", S.escape(S.shortDate(lab.releaseDate))) +
         row("Solves", S.formatCount(lab.solves));
 
-      if (lab.solved) {
-        action = solvedPanel(lab);
-      } else {
-        action =
-          '<form class="flag-form" data-flag-form>' +
-            '<label for="flag">Submit flag</label>' +
-            '<input class="flag-input" id="flag" name="flag" type="text" placeholder="SKLER{...}" ' +
-              'autocomplete="off" spellcheck="false" required>' +
-            '<button class="btn btn-primary btn-block" type="submit">' + S.icon("flag") + "Submit flag</button>" +
-            '<p class="form-hint">Eight attempts per minute. One solve per account.</p>' +
-            '<div class="form-msg" data-flag-msg role="status"></div>' +
-          "</form>";
+      if (open) {
+        if (lab.solved) {
+          action = solvedPanel(lab);
+        } else {
+          action =
+            '<form class="flag-form" data-flag-form>' +
+              '<label for="flag">Submit flag</label>' +
+              '<input class="flag-input" id="flag" name="flag" type="text" placeholder="SKLER{...}" ' +
+                'autocomplete="off" spellcheck="false" required>' +
+              '<button class="btn btn-primary btn-block" type="submit">' + S.icon("flag") + "Submit flag</button>" +
+              '<p class="form-hint">Eight attempts per minute. One solve per account.</p>' +
+              '<div class="form-msg" data-flag-msg role="status"></div>' +
+            "</form>";
+        }
       }
     }
 
-    if (lab.labType !== "challenge") {
+    rows += row("Season", lab.season ? S.escape(lab.season.name) : '<span class="muted">Unassigned</span>');
+    rows += row("Access",
+      open
+        ? '<span class="gate-open">' + S.icon("check") + "Open</span>"
+        : '<span class="gate-flag">' + S.icon(access.icon) + S.escape(access.label) + "</span>");
+
+    if (!open) {
+      action = gatePanel(lab);
+    } else if (lab.labType !== "challenge") {
       action += lab.solved
         ? solvedPanel(lab)
         : '<button class="btn btn-block" type="button" data-complete>' + S.icon("check") + "Mark complete</button>" +
@@ -312,7 +405,29 @@
     el.textContent = message;
   }
 
+  function bindDownload(root, lab) {
+    root.querySelectorAll("[data-download]").forEach(function (button) {
+      button.addEventListener("click", async function () {
+        const original = button.innerHTML;
+        button.disabled = true;
+        button.textContent = "Preparing…";
+        try {
+          await S.downloadLab(lab.slug);
+          button.disabled = false;
+          button.innerHTML = original;
+          S.icons(button);
+        } catch (err) {
+          button.disabled = false;
+          button.innerHTML = original;
+          S.icons(button);
+          S.toast(err.message || "Could not prepare the download.", "warn");
+        }
+      });
+    });
+  }
+
   function bindAside(lab) {
+    bindDownload(asideEl, lab);
     const form = asideEl.querySelector("[data-flag-form]");
     if (form) {
       form.addEventListener("submit", async function (event) {
@@ -412,6 +527,7 @@
     S.icons(crumbsEl);
     S.icons(heroEl);
     S.icons(mainEl);
+    bindDownload(heroEl, lab);
     bindAside(lab);
     loadRelated(lab);
   }

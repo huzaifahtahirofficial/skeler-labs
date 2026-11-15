@@ -29,6 +29,9 @@ type adminLabPayload struct {
 	Rating      float64 `json:"rating"`
 	Badge       string  `json:"badge"`
 	ReleaseDate string  `json:"releaseDate"`
+	ReleaseAt   string  `json:"releaseAt"`
+	AccessTier  string  `json:"accessTier"`
+	SeasonID    string  `json:"seasonId"`
 	Featured    bool    `json:"featured"`
 	IsActive    bool    `json:"isActive"`
 	IsDemo      bool    `json:"isDemo"`
@@ -221,6 +224,9 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	p.Category = strings.TrimSpace(p.Category)
 	p.Badge = strings.TrimSpace(p.Badge)
 	p.ReleaseDate = strings.TrimSpace(p.ReleaseDate)
+	p.ReleaseAt = strings.TrimSpace(p.ReleaseAt)
+	p.AccessTier = strings.ToLower(strings.TrimSpace(p.AccessTier))
+	p.SeasonID = strings.TrimSpace(p.SeasonID)
 	p.DownloadURL = strings.TrimSpace(p.DownloadURL)
 	p.DownloadFormat = strings.TrimSpace(p.DownloadFormat)
 	p.DownloadSHA256 = strings.ToLower(strings.TrimSpace(p.DownloadSHA256))
@@ -257,6 +263,10 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		return store.AdminLabInput{}, "Rating must be between 0 and 5."
 	case len(p.Badge) > 40:
 		return store.AdminLabInput{}, "Badge must be 40 characters or fewer."
+	case p.AccessTier != "" && p.AccessTier != "free" && p.AccessTier != "premium":
+		return store.AdminLabInput{}, "Access must be free or premium."
+	case p.SeasonID != "" && !uuidPattern.MatchString(p.SeasonID):
+		return store.AdminLabInput{}, "Choose a valid season."
 	case p.DownloadSizeMB < 0 || p.DownloadSizeMB > 1048576:
 		return store.AdminLabInput{}, "Download size is out of range."
 	case len(p.DownloadSHA256) > 128:
@@ -265,12 +275,35 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		return store.AdminLabInput{}, "Flag must be 200 characters or fewer."
 	}
 
+	if p.AccessTier == "" {
+		p.AccessTier = "free"
+	}
+
 	if p.ReleaseDate == "" {
 		p.ReleaseDate = time.Now().UTC().Format("2006-01-02")
 	}
 	if _, err := time.Parse("2006-01-02", p.ReleaseDate); err != nil {
 		return store.AdminLabInput{}, "Release date must use the YYYY-MM-DD format."
 	}
+
+	// releaseAt is the authoritative timestamp: paid subscribers get access
+	// from this moment, free accounts after the season's early window. Accept
+	// RFC3339 from the browser and a naive YYYY-MM-DDTHH:MM as a fallback.
+	releaseAt := time.Time{}
+	if p.ReleaseAt != "" {
+		parsed, err := time.Parse(time.RFC3339, p.ReleaseAt)
+		if err != nil {
+			parsed, err = time.Parse("2006-01-02T15:04", p.ReleaseAt)
+		}
+		if err != nil {
+			return store.AdminLabInput{}, "Release time must be an RFC3339 timestamp."
+		}
+		releaseAt = parsed.UTC()
+	} else {
+		parsed, _ := time.Parse("2006-01-02", p.ReleaseDate)
+		releaseAt = parsed.UTC()
+	}
+	p.ReleaseDate = releaseAt.Format("2006-01-02")
 
 	if p.Category == "" {
 		p.Category = "General"
@@ -343,6 +376,9 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		Rating:         p.Rating,
 		Badge:          p.Badge,
 		ReleaseDate:    p.ReleaseDate,
+		ReleaseAt:      releaseAt,
+		AccessTier:     p.AccessTier,
+		SeasonID:       p.SeasonID,
 		Featured:       p.Featured,
 		IsActive:       p.IsActive,
 		IsDemo:         p.IsDemo,
@@ -388,6 +424,8 @@ func (a *API) adminFail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "flag_required", "A challenge must have a flag. Enter one to continue.")
 	case errors.Is(err, store.ErrInvalidTrack):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_track", "One of the selected tracks no longer exists.")
+	case errors.Is(err, store.ErrSeasonSlugTaken):
+		writeError(w, http.StatusConflict, "season_exists", "That season slug is already in use.")
 	default:
 		a.fail(w, err)
 	}

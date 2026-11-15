@@ -1521,6 +1521,49 @@ kbd {
 
 .lab-points.zero { color: var(--muted-2); }
 
+.lab-season {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Gated drops: the artwork dims so locked and early labs read differently
+   from the playable catalog at a glance. */
+.lab-card.is-gated .lab-art-img { filter: saturate(0.45) contrast(1.05) brightness(0.5); }
+.lab-card.is-gated .lab-art-glyph { color: rgba(229, 27, 35, 0.3); }
+
+.access-mark {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--red-line);
+  border-radius: 4px;
+  background: rgba(8, 8, 8, 0.82);
+  color: var(--red-bright);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  backdrop-filter: blur(6px);
+}
+
+.access-mark svg { width: 10px; height: 10px; }
+.access-scheduled { border-color: var(--line); color: var(--muted); }
+
 .lab-body h3 { font-size: 15.5px; line-height: 1.25; }
 .lab-body h3 a { transition: color 140ms var(--ease); }
 .lab-body h3 a:hover { color: var(--red-bright); }
@@ -1892,6 +1935,26 @@ kbd {
 .pts { color: var(--white); font-family: var(--font-mono); font-size: 10.5px; }
 .pts.zero { color: var(--muted-2); }
 
+.access-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid var(--red-line);
+  border-radius: 3px;
+  background: var(--red-soft);
+  color: var(--red-bright);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.access-pill svg { width: 10px; height: 10px; }
+.access-pill.access-scheduled { border-color: var(--line); background: var(--bg); color: var(--muted); }
+
 .table-action {
   display: inline-flex;
   align-items: center;
@@ -2079,6 +2142,105 @@ kbd {
 }
 
 .access-sticker figcaption strong { color: var(--text); font-size: 10.5px; }
+
+/* Paywall panel shown in place of the launch/download/flag controls when a lab
+   is locked to subscribers, inside its early-access window, or scheduled. */
+.gate-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--red-line);
+  border-radius: var(--radius);
+  background:
+    radial-gradient(200px 130px at 90% 0%, rgba(229, 27, 35, 0.15), transparent 72%),
+    var(--bg);
+}
+
+.gate-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gate-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--red-line);
+  border-radius: 5px;
+  background: var(--red-soft);
+  color: var(--red-bright);
+}
+
+.gate-icon svg { width: 15px; height: 15px; }
+
+.gate-head strong {
+  display: block;
+  color: var(--white);
+  font-size: 12.5px;
+  letter-spacing: -0.01em;
+}
+
+.gate-head div > span {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.gate-panel > p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.gate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gate-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.gate-list svg {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin-top: 1px;
+  color: var(--red-bright);
+}
+
+.gate-panel .form-hint { margin: 0; }
+.gate-panel .btn { margin-top: 2px; }
+
+.access-row .gate-open,
+.access-row .gate-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.access-row .gate-open { color: var(--muted); }
+.access-row .gate-flag { color: var(--red-bright); }
+.access-row .gate-open svg,
+.access-row .gate-flag svg { width: 11px; height: 11px; }
 
 .solved-panel {
   margin-top: 12px;
@@ -2876,6 +3038,83 @@ kbd {
 
 .account-actions { padding: 14px 18px 18px; border-top: 1px solid var(--line-soft); margin-top: 4px; }
 
+/* Membership card: plan state plus the WhatsApp purchase path. */
+.membership-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 18px;
+  background:
+    radial-gradient(260px 160px at 92% -10%, rgba(229, 27, 35, 0.14), transparent 72%),
+    var(--surface);
+}
+
+.membership-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.membership-head > div { min-width: 0; flex: 1; }
+
+.membership-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--red-line);
+  border-radius: 6px;
+  background: var(--red-soft);
+  color: var(--red-bright);
+}
+
+.membership-icon.is-free {
+  border-color: var(--line);
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.membership-icon svg { width: 17px; height: 17px; }
+
+.membership-head .eyebrow { font-size: 8.5px; }
+
+.membership-head h2 {
+  margin-top: 3px;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.membership-copy {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.membership-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.membership-meta strong {
+  margin-right: 5px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 400;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.membership-card .form-hint { margin: 0; }
+.membership-card .form-hint strong { color: var(--text); }
+
 .account-progress .progress-tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3044,6 +3283,70 @@ kbd {
 .admin-note { max-width: 760px; padding: 0 18px 16px; color: var(--muted-2); font-size: 10.5px; line-height: 1.55; }
 .admin-panel > .admin-note { padding-top: 4px; }
 
+.admin-head-tools { display: flex; align-items: center; gap: 10px; }
+
+/* Season planner: one row per drop with its window and lifecycle controls. */
+.season-list { display: flex; flex-direction: column; padding: 0 18px 18px; }
+
+.season-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.season-item + .season-item { margin-top: 8px; }
+
+.season-item.is-active {
+  border-color: var(--red-line);
+  background:
+    linear-gradient(90deg, var(--red-soft), transparent 55%),
+    var(--bg);
+}
+
+.season-main { flex: 1; min-width: 0; }
+
+.season-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.season-title strong { color: var(--white); font-size: 13px; }
+
+.season-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.season-item.is-active .season-dot {
+  background: var(--red-bright);
+  box-shadow: 0 0 0 3px rgba(229, 27, 35, 0.16);
+}
+
+.season-main p { margin-top: 5px; color: var(--muted); font-size: 11px; }
+
+.season-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .admin-flag-state { color: var(--muted-2); font-family: var(--font-mono); font-size: 10px; }
 .admin-flag-state.is-set { color: var(--white); }
 
@@ -3156,6 +3459,23 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .modal-card h3 { font-size: 17px; }
 .modal-card p { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+.modal-card.is-wide {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+
+.modal-card .eyebrow { margin-bottom: 6px; }
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.modal-card .form-msg { margin-top: 10px; }
 
 /* ------------------------------------------------------------------- login */
 .auth-body { background: var(--bg-deep); }

@@ -368,8 +368,10 @@ func (a *API) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Role   string `json:"role"`
-		Status string `json:"status"`
+		Role          string `json:"role"`
+		Status        string `json:"status"`
+		Plan          string `json:"plan"`
+		PlanExpiresAt string `json:"planExpiresAt"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	if err := dec.Decode(&body); err != nil {
@@ -378,6 +380,11 @@ func (a *API) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Role = strings.ToLower(strings.TrimSpace(body.Role))
 	body.Status = strings.ToLower(strings.TrimSpace(body.Status))
+	body.Plan = strings.ToLower(strings.TrimSpace(body.Plan))
+	body.PlanExpiresAt = strings.TrimSpace(body.PlanExpiresAt)
+	if body.Plan == "" {
+		body.Plan = "free"
+	}
 	if body.Role != "admin" && body.Role != "member" {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_role", "Role must be admin or member.")
 		return
@@ -385,6 +392,29 @@ func (a *API) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if body.Status != "active" && body.Status != "suspended" {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_status", "Status must be active or suspended.")
 		return
+	}
+	if body.Plan != "free" && body.Plan != "premium" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_plan", "Plan must be free or premium.")
+		return
+	}
+
+	var planExpires *time.Time
+	if body.Plan == "premium" && body.PlanExpiresAt != "" {
+		expires, err := time.Parse(time.RFC3339, body.PlanExpiresAt)
+		if err != nil {
+			expires, err = time.Parse("2006-01-02", body.PlanExpiresAt)
+			if err == nil {
+				// A plain date covers the whole day.
+				expires = expires.Add(24*time.Hour - time.Second)
+			}
+		}
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "invalid_expiry",
+				"Plan expiry must be YYYY-MM-DD or an RFC3339 timestamp.")
+			return
+		}
+		utc := expires.UTC()
+		planExpires = &utc
 	}
 
 	if me := userFrom(r); me != nil && me.ID == id {
@@ -395,7 +425,7 @@ func (a *API) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	user, err := a.store.AdminUpdateUser(ctx, id, body.Role, body.Status)
+	user, err := a.store.AdminUpdateUser(ctx, id, body.Role, body.Status, body.Plan, planExpires)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "Account not found.")
 		return

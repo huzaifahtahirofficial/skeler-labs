@@ -32,27 +32,68 @@ type ChallengeInfo struct {
 	Hints   int  `json:"hints"`
 }
 
+// SeasonRef identifies the drop a lab belongs to.
+type SeasonRef struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// Season groups a drop of labs and defines the early-access window.
+type Season struct {
+	ID              string     `json:"id,omitempty"`
+	Slug            string     `json:"slug"`
+	Name            string     `json:"name"`
+	Tagline         string     `json:"tagline"`
+	StartsAt        *time.Time `json:"startsAt,omitempty"`
+	EndsAt          *time.Time `json:"endsAt,omitempty"`
+	EarlyAccessDays int        `json:"earlyAccessDays"`
+	IsActive        bool       `json:"isActive"`
+	LabCount        int        `json:"labCount"`
+}
+
+// SeasonInput is the validated payload for admin season create/update.
+type SeasonInput struct {
+	Slug            string
+	Name            string
+	Tagline         string
+	StartsAt        *time.Time
+	EndsAt          *time.Time
+	EarlyAccessDays int
+	IsActive        bool
+}
+
+// LabAccess is the viewer-specific access verdict for one lab.
+type LabAccess struct {
+	State   string     `json:"state"`
+	Tier    string     `json:"tier"`
+	OpensAt *time.Time `json:"opensAt,omitempty"`
+}
+
 // Lab is the public representation of a catalog entry.
 type Lab struct {
-	ID          string  `json:"-"`
-	Slug        string  `json:"slug"`
-	Title       string  `json:"title"`
-	Tagline     string  `json:"tagline"`
-	Description string  `json:"description,omitempty"`
-	Thumbnail   string  `json:"thumbnail,omitempty"`
-	LabType     string  `json:"labType"`
-	Difficulty  string  `json:"difficulty"`
-	OS          string  `json:"os"`
-	Category    string  `json:"category"`
-	Points      int     `json:"points"`
-	Rating      float64 `json:"rating"`
-	Solves      int     `json:"solves"`
-	Likes       int     `json:"likes"`
-	Badge       string  `json:"badge,omitempty"`
-	ReleaseDate string  `json:"releaseDate"`
-	Featured    bool    `json:"featured"`
-	IsDemo      bool    `json:"isDemo"`
-	Solved      bool    `json:"solved"`
+	ID          string     `json:"-"`
+	Slug        string     `json:"slug"`
+	Title       string     `json:"title"`
+	Tagline     string     `json:"tagline"`
+	Description string     `json:"description,omitempty"`
+	Thumbnail   string     `json:"thumbnail,omitempty"`
+	LabType     string     `json:"labType"`
+	Difficulty  string     `json:"difficulty"`
+	OS          string     `json:"os"`
+	Category    string     `json:"category"`
+	Points      int        `json:"points"`
+	Rating      float64    `json:"rating"`
+	Solves      int        `json:"solves"`
+	Likes       int        `json:"likes"`
+	Badge       string     `json:"badge,omitempty"`
+	ReleaseDate string     `json:"releaseDate"`
+	ReleaseAt   time.Time  `json:"releaseAt"`
+	Featured    bool       `json:"featured"`
+	IsDemo      bool       `json:"isDemo"`
+	Solved      bool       `json:"solved"`
+	AccessTier  string     `json:"accessTier"`
+	Season      *SeasonRef `json:"season,omitempty"`
+	Access      *LabAccess `json:"access,omitempty"`
 
 	Download  *DownloadInfo  `json:"download,omitempty"`
 	Hosted    *HostedInfo    `json:"hosted,omitempty"`
@@ -68,6 +109,67 @@ type Lab struct {
 	hostedProvider string
 	hintCount      int
 	hasFlag        bool
+	earlyDays      int
+}
+
+// PubliclyOpen reports whether the lab is downloadable without credentials.
+func (l *Lab) PubliclyOpen(now time.Time) bool {
+	if l.AccessTier == "premium" {
+		return false
+	}
+	if l.ReleaseAt.IsZero() {
+		return true
+	}
+	earlyDays := l.earlyDays
+	if earlyDays <= 0 {
+		earlyDays = 7
+	}
+	return !now.Before(l.ReleaseAt.AddDate(0, 0, earlyDays))
+}
+
+// ApplyAccess resolves the access state for one viewer and redacts anything
+// that would let a locked or early viewer bypass the gate. The API always
+// calls this before serialising a lab; the client never decides access.
+func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
+	tier := l.AccessTier
+	if tier != "premium" {
+		tier = "free"
+	}
+	paid := admin || plan == "premium"
+	earlyDays := l.earlyDays
+	if earlyDays <= 0 {
+		earlyDays = 7
+	}
+
+	release := l.ReleaseAt
+	state := "open"
+	var opensAt *time.Time
+
+	switch {
+	case !admin && !release.IsZero() && now.Before(release):
+		state = "scheduled"
+		opensAt = &release
+	case tier == "premium" && !paid:
+		state = "locked"
+	case tier == "free" && !paid && !release.IsZero():
+		publicAt := release.AddDate(0, 0, earlyDays)
+		if now.Before(publicAt) {
+			state = "early"
+			opensAt = &publicAt
+		}
+	}
+
+	l.Access = &LabAccess{State: state, Tier: tier, OpensAt: opensAt}
+	if state == "open" {
+		return
+	}
+	l.Hints = nil
+	if l.Download != nil {
+		l.Download.URL = ""
+	}
+	if l.Hosted != nil {
+		l.Hosted.URL = ""
+	}
 }
 
 func (l *Lab) derive() {
@@ -180,23 +282,28 @@ type CompleteResult struct {
 // admin portal. Unlike Lab it includes inactive entries and never exposes the
 // flag hash, only whether one is set.
 type AdminLab struct {
-	ID          string  `json:"id"`
-	Slug        string  `json:"slug"`
-	Title       string  `json:"title"`
-	Tagline     string  `json:"tagline"`
-	Description string  `json:"description"`
-	Thumbnail   string  `json:"thumbnail"`
-	LabType     string  `json:"labType"`
-	Difficulty  string  `json:"difficulty"`
-	OS          string  `json:"os"`
-	Category    string  `json:"category"`
-	Points      int     `json:"points"`
-	Rating      float64 `json:"rating"`
-	Badge       string  `json:"badge"`
-	ReleaseDate string  `json:"releaseDate"`
-	Featured    bool    `json:"featured"`
-	IsDemo      bool    `json:"isDemo"`
-	IsActive    bool    `json:"isActive"`
+	ID          string    `json:"id"`
+	Slug        string    `json:"slug"`
+	Title       string    `json:"title"`
+	Tagline     string    `json:"tagline"`
+	Description string    `json:"description"`
+	Thumbnail   string    `json:"thumbnail"`
+	LabType     string    `json:"labType"`
+	Difficulty  string    `json:"difficulty"`
+	OS          string    `json:"os"`
+	Category    string    `json:"category"`
+	Points      int       `json:"points"`
+	Rating      float64   `json:"rating"`
+	Badge       string    `json:"badge"`
+	ReleaseDate string    `json:"releaseDate"`
+	ReleaseAt   time.Time `json:"releaseAt"`
+	AccessTier  string    `json:"accessTier"`
+	SeasonID    string    `json:"seasonId"`
+	SeasonSlug  string    `json:"seasonSlug"`
+	SeasonName  string    `json:"seasonName"`
+	Featured    bool      `json:"featured"`
+	IsDemo      bool      `json:"isDemo"`
+	IsActive    bool      `json:"isActive"`
 
 	DownloadURL    string `json:"downloadUrl"`
 	DownloadFormat string `json:"downloadFormat"`
@@ -251,6 +358,9 @@ type AdminLabInput struct {
 	Rating      float64
 	Badge       string
 	ReleaseDate string
+	ReleaseAt   time.Time
+	AccessTier  string
+	SeasonID    string
 	Featured    bool
 	IsActive    bool
 	IsDemo      bool

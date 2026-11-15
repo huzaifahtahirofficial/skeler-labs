@@ -51,6 +51,9 @@
   const filterEl = document.querySelector("[data-admin-filter]");
   const refreshBtn = document.querySelector("[data-admin-refresh]");
   const newBtn = document.querySelector("[data-admin-new]");
+  const seasonsEl = document.querySelector("[data-admin-seasons]");
+  const seasonsCountEl = document.querySelector("[data-admin-seasons-count]");
+  const seasonNewBtn = document.querySelector("[data-season-new]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -59,6 +62,8 @@
     token: "",
     labs: [],
     tracks: [],
+    seasons: [],
+    users: [],
     overview: null,
     filter: "all",
     q: "",
@@ -165,6 +170,7 @@
       showApp();
       await load();
       await loadUsers();
+      await loadSeasons();
     } catch (err) {
       state.token = "";
       setMsg(gateMsg, err.status === 401 ? "That token was rejected." : err.message, "bad");
@@ -212,6 +218,257 @@
       .join("");
   }
 
+  /* ---------------------------------------------------------------- seasons */
+
+  function seasonDate(value) {
+    return value ? S.shortDate(value) : "—";
+  }
+
+  function renderSeasons() {
+    if (!seasonsEl) return;
+    const seasons = state.seasons;
+    if (seasonsCountEl) {
+      seasonsCountEl.textContent = seasons.length + " " + S.plural(seasons.length, "season");
+    }
+    if (!seasons.length) {
+      seasonsEl.innerHTML = '<p class="muted">No seasons yet. Create one before the next drop.</p>';
+      return;
+    }
+    seasonsEl.innerHTML = seasons
+      .map(function (season) {
+        return (
+          '<article class="season-item' + (season.isActive ? " is-active" : "") + '">' +
+            '<div class="season-main">' +
+              '<div class="season-title">' +
+                '<span class="season-dot" aria-hidden="true"></span>' +
+                "<strong>" + S.escape(season.name) + "</strong>" +
+                (season.isActive ? '<span class="admin-status is-live">Active</span>' : "") +
+              "</div>" +
+              (season.tagline ? "<p>" + S.escape(season.tagline) + "</p>" : "") +
+              '<div class="season-meta">' +
+                "<span>" + S.escape(season.slug) + "</span>" +
+                "<span>" + season.labCount + " " + S.plural(season.labCount, "lab") + "</span>" +
+                "<span>" + season.earlyAccessDays + "-day early window</span>" +
+                "<span>Starts " + S.escape(seasonDate(season.startsAt)) + "</span>" +
+                "<span>Ends " + S.escape(seasonDate(season.endsAt)) + "</span>" +
+              "</div>" +
+            "</div>" +
+            '<div class="admin-row-actions">' +
+              (season.isActive
+                ? ""
+                : '<button class="btn btn-sm" type="button" data-season-activate data-id="' +
+                  S.escape(season.id) + '">Make active</button>') +
+              '<button class="btn btn-sm" type="button" data-season-edit data-id="' +
+                S.escape(season.id) + '">Edit</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-season-delete data-id="' +
+                S.escape(season.id) + '">Delete</button>' +
+            "</div>" +
+          "</article>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadSeasons() {
+    if (!seasonsEl) return;
+    try {
+      const data = await adminApi("/api/admin/seasons");
+      state.seasons = data.items || [];
+      renderSeasons();
+    } catch (err) {
+      if (authExpired(err)) return;
+      seasonsEl.innerHTML = '<p class="muted">Seasons unavailable. ' + S.escape(err.message || "") + "</p>";
+    }
+  }
+
+  function seasonById(id) {
+    return state.seasons.filter(function (season) {
+      return season.id === id;
+    })[0];
+  }
+
+  function seasonPayload(season, changes) {
+    const base = {
+      slug: season.slug || "",
+      name: season.name || "",
+      tagline: season.tagline || "",
+      startsAt: season.startsAt || "",
+      endsAt: season.endsAt || "",
+      earlyAccessDays: Number(season.earlyAccessDays) || 0,
+      isActive: !!season.isActive,
+    };
+    return Object.assign(base, changes || {});
+  }
+
+  async function activateSeason(season) {
+    try {
+      await adminApi("/api/admin/seasons/" + season.id, {
+        method: "PUT",
+        body: JSON.stringify(seasonPayload(season, { isActive: true })),
+      });
+      S.toast(season.name + " is now the active season.", "ok");
+      await loadSeasons();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  async function deleteSeason(season) {
+    const ok = await confirmDialog({
+      title: "Delete this season?",
+      body:
+        "<strong>" + S.escape(season.name) + "</strong> will be removed. Its " +
+        season.labCount + " " + S.plural(season.labCount, "lab") +
+        " stay published but become unassigned.",
+      confirm: "Delete season",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/seasons/" + season.id, { method: "DELETE" });
+      S.toast("Season deleted.", "ok");
+      await loadSeasons();
+      await load();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  function openSeasonDialog(season) {
+    const editing = !!season;
+    const draft = season || {
+      slug: "",
+      name: "",
+      tagline: "",
+      startsAt: "",
+      endsAt: "",
+      earlyAccessDays: 7,
+      isActive: !state.seasons.some(function (s) { return s.isActive; }),
+    };
+    const asDate = function (value) {
+      return value ? String(value).slice(0, 10) : "";
+    };
+
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card is-wide" role="dialog" aria-modal="true" aria-labelledby="season-dialog-title" novalidate>' +
+        '<span class="eyebrow">' + (editing ? "Edit season" : "New season") + "</span>" +
+        '<h3 id="season-dialog-title">' + (editing ? S.escape(draft.name) : "Stage a season") + "</h3>" +
+        '<div class="modal-form">' +
+          '<div class="field-row">' +
+            inputField("slug", "Slug", draft.slug, 'placeholder="season-02" spellcheck="false"') +
+            inputField("name", "Name", draft.name, 'placeholder="Season 02" maxlength="80"') +
+          "</div>" +
+          inputField("tagline", "Tagline", draft.tagline, 'placeholder="Short line shown on the season chip" maxlength="240"') +
+          '<div class="field-row three">' +
+            inputField("startsAt", "Starts", asDate(draft.startsAt), 'type="date"') +
+            inputField("endsAt", "Ends", asDate(draft.endsAt), 'type="date"') +
+            inputField("earlyAccessDays", "Early access (days)", draft.earlyAccessDays, 'type="number" min="0" max="60" step="1"') +
+          "</div>" +
+          checkField("isActive", "Active season", draft.isActive) +
+        "</div>" +
+        '<div class="form-msg" data-season-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-season-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-season-save>' +
+            (editing ? "Save season" : "Create season") + "</button>" +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = form.querySelector("[data-season-msg]");
+    const saveBtn = form.querySelector("[data-season-save]");
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-season-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = {
+        slug: fieldValue(form, "slug").trim().toLowerCase(),
+        name: fieldValue(form, "name").trim(),
+        tagline: fieldValue(form, "tagline").trim(),
+        startsAt: fieldValue(form, "startsAt"),
+        endsAt: fieldValue(form, "endsAt"),
+        earlyAccessDays: parseInt(fieldValue(form, "earlyAccessDays"), 10) || 0,
+        isActive: isChecked(form, "isActive"),
+      };
+      if (!/^[a-z0-9][a-z0-9-]{1,80}$/.test(payload.slug)) {
+        setMsg(msg, "Slug needs 2–81 lowercase letters, digits or hyphens.", "bad");
+        return;
+      }
+      if (!payload.name) {
+        setMsg(msg, "Give the season a name.", "bad");
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        if (editing) {
+          await adminApi("/api/admin/seasons/" + season.id, {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await adminApi("/api/admin/seasons", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+        }
+        close();
+        S.toast(editing ? "Season updated." : "Season created.", "ok");
+        await loadSeasons();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message, "bad");
+      }
+    });
+
+    const slugInput = form.querySelector('input[name="slug"]');
+    if (slugInput) slugInput.focus();
+  }
+
+  if (seasonsEl) {
+    seasonsEl.addEventListener("click", function (event) {
+      const activate = event.target.closest("[data-season-activate]");
+      if (activate) {
+        const season = seasonById(activate.getAttribute("data-id"));
+        if (season) activateSeason(season);
+        return;
+      }
+      const edit = event.target.closest("[data-season-edit]");
+      if (edit) {
+        const season = seasonById(edit.getAttribute("data-id"));
+        if (season) openSeasonDialog(season);
+        return;
+      }
+      const remove = event.target.closest("[data-season-delete]");
+      if (remove) {
+        const season = seasonById(remove.getAttribute("data-id"));
+        if (season) deleteSeason(season);
+      }
+    });
+  }
+  if (seasonNewBtn) {
+    seasonNewBtn.addEventListener("click", function () {
+      openSeasonDialog(null);
+    });
+  }
+
   /* -------------------------------------------------------------------- rows */
 
   function visibleLabs() {
@@ -251,9 +508,13 @@
             thumb + S.escape(lab.title) +
           "</a>" +
           '<span class="admin-sub">' + S.escape(lab.slug) + " · " + S.escape(lab.category || "General") +
+            (lab.seasonName ? " · " + S.escape(lab.seasonName) : "") +
             (lab.isDemo ? " · demo" : "") + "</span>" +
         "</td>" +
-        '<td><span class="admin-type">' + S.icon(meta.icon) + S.escape(meta.label) + "</span></td>" +
+        '<td><span class="admin-type">' + S.icon(meta.icon) + S.escape(meta.label) + "</span>" +
+          (lab.accessTier === "premium"
+            ? '<span class="access-pill" style="margin-left:6px">Premium</span>'
+            : "") + "</td>" +
         '<td class="hide-sm"><span class="' + diffCls + '">' + S.escape(S.diffLabel(diff)) + "</span></td>" +
         "<td>" + status + "</td>" +
         '<td class="mono hide-sm">' + S.formatCount(lab.points) + "</td>" +
@@ -322,6 +583,7 @@
   refreshBtn.addEventListener("click", function () {
     load();
     loadUsers();
+    loadSeasons();
     S.toast("Catalog reloaded.", "ok");
   });
   newBtn.addEventListener("click", function () {
@@ -345,6 +607,9 @@
       rating: Number(lab.rating) || 0,
       badge: lab.badge || "",
       releaseDate: lab.releaseDate || "",
+      releaseAt: lab.releaseAt || "",
+      seasonId: lab.seasonId || "",
+      accessTier: lab.accessTier || "free",
       featured: !!lab.featured,
       isActive: !!lab.isActive,
       isDemo: !!lab.isDemo,
@@ -448,6 +713,9 @@
       rating: 0,
       badge: "",
       releaseDate: todayISO(),
+      releaseAt: "",
+      seasonId: "",
+      accessTier: "free",
       featured: false,
       isActive: true,
       isDemo: false,
@@ -479,6 +747,9 @@
       rating: Number(lab.rating) || 0,
       badge: lab.badge || "",
       releaseDate: lab.releaseDate || todayISO(),
+      releaseAt: lab.releaseAt ? String(lab.releaseAt).slice(0, 16) : "",
+      seasonId: lab.seasonId || "",
+      accessTier: lab.accessTier || "free",
       featured: !!lab.featured,
       isActive: !!lab.isActive,
       isDemo: !!lab.isDemo,
@@ -515,6 +786,14 @@
       '<label class="field"><span class="field-label">' + label + "</span>" +
       '<select name="' + name + '">' + opts + "</select></label>"
     );
+  }
+
+  function seasonOptions(selected) {
+    const options = [["", "Unassigned"]];
+    state.seasons.forEach(function (season) {
+      options.push([season.id, season.name + (season.isActive ? " · active" : "")]);
+    });
+    return options;
   }
 
   function checkField(name, label, checked) {
@@ -642,6 +921,15 @@
             inputField("rating", "Rating", d.rating, 'type="number" min="0" max="5" step="0.1"') +
             inputField("releaseDate", "Release date", d.releaseDate, 'type="date"') +
           "</div>" +
+          '<div class="field-row three">' +
+            selectField("seasonId", "Season", d.seasonId, seasonOptions()) +
+            selectField("accessTier", "Access", d.accessTier, [
+              ["free", "Free · early window"],
+              ["premium", "Premium · subscribers"],
+            ]) +
+            inputField("releaseAt", "Release time", d.releaseAt, 'type="datetime-local"') +
+          "</div>" +
+          '<p class="form-hint">Subscribers open this lab at the release time. Free accounts wait out the season early-access window. Premium labs never open to free accounts.</p>' +
           '<div class="check-grid">' +
             checkField("featured", "Featured", d.featured) +
             checkField("isActive", "Published", d.isActive) +
@@ -762,6 +1050,9 @@
   function onDraftChange(event) {
     const el = event.target;
     if (!state.drawer) return;
+    if (el.name) {
+      state.drawer[el.name] = el.type === "checkbox" ? el.checked : el.value;
+    }
     if (el.name === "labType") {
       state.drawer.labType = el.value;
       renderDelivery();
@@ -813,6 +1104,9 @@
       rating: parseFloat(fieldValue(form, "rating")) || 0,
       badge: fieldValue(form, "badge").trim(),
       releaseDate: fieldValue(form, "releaseDate"),
+      releaseAt: fieldValue(form, "releaseAt"),
+      seasonId: fieldValue(form, "seasonId"),
+      accessTier: fieldValue(form, "accessTier") || "free",
       featured: isChecked(form, "featured"),
       isActive: isChecked(form, "isActive"),
       isDemo: isChecked(form, "isDemo"),
@@ -907,12 +1201,23 @@
     const status = user.status === "active"
       ? '<span class="admin-status is-live">Active</span>'
       : '<span class="admin-status is-draft">Suspended</span>';
+    const planActive = user.plan === "premium" &&
+      (!user.planExpiresAt || new Date(user.planExpiresAt).getTime() > Date.now());
+    const plan = planActive
+      ? '<span class="access-pill">Premium</span>' +
+        (user.planExpiresAt
+          ? '<span class="admin-sub">until ' + S.escape(S.shortDate(user.planExpiresAt)) + "</span>"
+          : '<span class="admin-sub">no expiry</span>')
+      : user.plan === "premium"
+        ? '<span class="admin-status is-draft">Expired</span>'
+        : '<span class="admin-sub">Free</span>';
     return (
       "<tr>" +
         '<td><span class="admin-name">' + S.escape(user.email) + "</span>" +
           '<span class="admin-sub">' + S.escape(user.handle) + " · joined " + S.escape(S.shortDate(user.createdAt)) + "</span></td>" +
         "<td>" + userRoleChip(user.role) + "</td>" +
         "<td>" + status + "</td>" +
+        "<td>" + plan + "</td>" +
         '<td class="mono">' + S.formatCount(user.xp) + "</td>" +
         '<td class="mono">' + S.formatCount(user.solves) + "</td>" +
         '<td class="mono hide-sm">' + S.formatCount(user.sessions) + "</td>" +
@@ -923,6 +1228,7 @@
             '<option value="member"' + (user.role === "member" ? " selected" : "") + ">Member</option>" +
             '<option value="admin"' + (user.role === "admin" ? " selected" : "") + ">Admin</option>" +
           "</select>" +
+          '<button class="btn btn-sm" type="button" data-user-plan data-id="' + S.escape(user.id) + '">Plan</button>' +
           '<button class="btn btn-sm' + (user.status === "active" ? " btn-danger" : "") + '" type="button" ' +
             'data-user-toggle data-id="' + S.escape(user.id) + '" data-status="' +
             (user.status === "active" ? "suspended" : "active") + '"' + (self ? " disabled" : "") + ">" +
@@ -938,11 +1244,12 @@
     try {
       const data = await adminApi("/api/admin/users");
       const users = data.items || [];
+      state.users = users;
       usersRowsEl.innerHTML = users.map(userRow).join("");
       if (usersCountEl) usersCountEl.textContent = users.length + " " + S.plural(users.length, "account");
     } catch (err) {
       if (authExpired(err)) return;
-      usersRowsEl.innerHTML = '<tr><td colspan="8" class="muted">Accounts unavailable.</td></tr>';
+      usersRowsEl.innerHTML = '<tr><td colspan="9" class="muted">Accounts unavailable.</td></tr>';
     }
   }
 
@@ -961,19 +1268,86 @@
     }
   }
 
+  function openPlanDialog(user) {
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    const plan = user.plan === "premium" ? "premium" : "free";
+    const expiry = user.planExpiresAt ? String(user.planExpiresAt).slice(0, 10) : "";
+    scrim.innerHTML =
+      '<form class="modal-card" role="dialog" aria-modal="true" aria-labelledby="plan-dialog-title" novalidate>' +
+        '<span class="eyebrow">Membership</span>' +
+        '<h3 id="plan-dialog-title">' + S.escape(user.handle) + "</h3>" +
+        '<p>' + S.escape(user.email) + "</p>" +
+        '<div class="modal-form">' +
+          '<label class="field"><span class="field-label">Plan</span>' +
+            '<select name="plan">' +
+              '<option value="free"' + (plan === "free" ? " selected" : "") + ">Free</option>" +
+              '<option value="premium"' + (plan === "premium" ? " selected" : "") + ">Premium</option>" +
+            "</select></label>" +
+          '<label class="field"><span class="field-label">Expires <span class="field-opt">optional</span></span>' +
+            '<input type="date" name="expiresAt" value="' + S.escape(expiry) + '">' +
+          "</label>" +
+          '<p class="form-hint">Leave the date blank for a membership with no expiry. A plain date covers the whole day (UTC).</p>' +
+        "</div>" +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-plan-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-plan-save>Save plan</button>' +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-plan-cancel]")) close();
+    });
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const nextPlan = fieldValue(form, "plan");
+      const expires = fieldValue(form, "expiresAt");
+      close();
+      updateUser(user.id, {
+        role: user.role,
+        status: user.status,
+        plan: nextPlan,
+        planExpiresAt: nextPlan === "premium" ? expires : "",
+      });
+    });
+  }
+
   if (usersRowsEl) {
     usersRowsEl.addEventListener("change", function (event) {
       const select = event.target.closest("[data-user-role]");
       if (!select) return;
       const row = select.closest("tr");
       const statusBtn = row && row.querySelector("[data-user-toggle]");
-      updateUser(select.getAttribute("data-id"), {
+      const id = select.getAttribute("data-id");
+      const target = (state.users || []).filter(function (u) { return u.id === id; })[0];
+      updateUser(id, {
         role: select.value,
         status: statusBtn ? statusBtn.getAttribute("data-status") : "active",
+        plan: target ? target.plan : "free",
+        planExpiresAt: target && target.planExpiresAt ? target.planExpiresAt : "",
       });
     });
 
     usersRowsEl.addEventListener("click", function (event) {
+      const planBtn = event.target.closest("[data-user-plan]");
+      if (planBtn) {
+        const target = (state.users || []).filter(function (u) {
+          return u.id === planBtn.getAttribute("data-id");
+        })[0];
+        if (target) openPlanDialog(target);
+        return;
+      }
       const btn = event.target.closest("[data-user-toggle]");
       if (!btn) return;
       const row = btn.closest("tr");
@@ -983,9 +1357,13 @@
           !window.confirm("Suspend this account? Its active sessions are revoked immediately.")) {
         return;
       }
-      updateUser(btn.getAttribute("data-id"), {
+      const id = btn.getAttribute("data-id");
+      const target = (state.users || []).filter(function (u) { return u.id === id; })[0];
+      updateUser(id, {
         role: roleSelect ? roleSelect.value : "member",
         status: nextStatus,
+        plan: target ? target.plan : "free",
+        planExpiresAt: target && target.planExpiresAt ? target.planExpiresAt : "",
       });
     });
   }
@@ -998,6 +1376,7 @@
       showApp();
       await load();
       await loadUsers();
+      await loadSeasons();
       return;
     }
 
@@ -1012,6 +1391,7 @@
       showApp();
       await load();
       await loadUsers();
+      await loadSeasons();
     } catch (err) {
       state.token = "";
       if (err.status === 401) clearToken();
