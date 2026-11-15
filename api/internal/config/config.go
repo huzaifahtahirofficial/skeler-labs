@@ -23,6 +23,25 @@ type Config struct {
 	// password is only used at creation time and is never reset on restart.
 	BootstrapAdminEmail    string
 	BootstrapAdminPassword string
+
+	// PublicWebURL builds the links inside transactional email. It is the
+	// public frontend, not the API host.
+	PublicWebURL string
+	// MailFrom is the envelope sender shown in inboxes. MailAdmin receives the
+	// new-receipt alerts.
+	MailFrom  string
+	MailAdmin string
+	// MailRelayURL points at the Vercel mail function. Render's free web
+	// services cannot open outbound SMTP connections, so production posts the
+	// message over HTTPS; the function talks SMTP to the mailbox.
+	MailRelayURL    string
+	MailRelaySecret string
+	// SMTP settings are the local/dev fallback, or the direct path when the API
+	// runs somewhere that allows outbound submission.
+	SMTPHost string
+	SMTPPort string
+	SMTPUser string
+	SMTPPass string
 }
 
 // Load reads configuration from the process environment, falling back to a
@@ -50,6 +69,16 @@ func Load() Config {
 		// real account into the repository. Empty values simply skip seeding.
 		BootstrapAdminEmail:    strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")),
 		BootstrapAdminPassword: strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_PASSWORD")),
+
+		PublicWebURL:    strings.TrimRight(env("PUBLIC_WEB_URL", "https://skelerlabs.vercel.app"), "/"),
+		MailFrom:        env("MAIL_FROM", "Skeler Labs <skelerlabs@skelersecurity.com>"),
+		MailAdmin:       env("MAIL_ADMIN", "skelerlabs@skelersecurity.com"),
+		MailRelayURL:    strings.TrimSpace(os.Getenv("MAIL_RELAY_URL")),
+		MailRelaySecret: strings.TrimSpace(os.Getenv("MAIL_RELAY_SECRET")),
+		SMTPHost:        strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		SMTPPort:        env("SMTP_PORT", "465"),
+		SMTPUser:        strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SMTPPass:        os.Getenv("SMTP_PASS"),
 	}
 }
 

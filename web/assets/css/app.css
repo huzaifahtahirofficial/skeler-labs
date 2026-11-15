@@ -3886,9 +3886,9 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .dash-hero-side { align-items: flex-start; padding: 22px 0 0; border-left: 0; border-top: 1px solid var(--line-soft); }
   .dash-hero-side .rank-meta { margin-top: 0; }
   .rank-emblem { display: none; }
-  .auth-shell { grid-template-columns: 1fr; }
+  .auth-shell { grid-template-columns: minmax(0, 1fr); }
   .auth-brand { display: none; }
-  .auth-panel { min-height: 100dvh; background: var(--bg-deep); }
+  .auth-panel { min-height: 100dvh; min-width: 0; background: var(--bg-deep); }
   .auth-card { box-shadow: none; }
   .account-grid { grid-template-columns: 1fr; }
   .track-card { }
@@ -4798,6 +4798,45 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   outline-offset: 2px;
 }
 
+/* Unverified accounts get a quiet outline chip until the mailbox is confirmed. */
+.verify-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px dashed var(--red-line);
+  border-radius: 4px;
+  color: var(--red-bright);
+  white-space: nowrap;
+  transition:
+    border-color 140ms var(--ease),
+    background 140ms var(--ease);
+}
+.verify-chip > span {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.75);
+}
+.verify-chip svg { width: 12px; height: 12px; }
+.verify-chip:hover {
+  border-style: solid;
+  border-color: var(--red);
+  background: var(--red-soft);
+}
+.verify-chip:focus-visible {
+  outline: 2px solid var(--red-bright);
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .verify-chip { padding: 0 8px; }
+  .verify-chip > span { display: none; }
+}
+
 .sidebar-upgrade {
   display: flex;
   align-items: center;
@@ -5446,3 +5485,38 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .proof-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .voucher-actions { margin-left: 0; }
 }
+
+/* Email verification status panel. */
+.verify-state { margin-bottom: 18px; }
+.verify-state .skel { border-radius: var(--radius); }
+.verify-status {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.verify-status-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--muted);
+}
+.verify-status.is-ok .verify-status-icon {
+  border-color: var(--red-line);
+  background: var(--red-soft);
+  color: var(--red-bright);
+}
+.verify-status.is-bad .verify-status-icon {
+  border-color: var(--red-line);
+  color: var(--red-bright);
+}
+.verify-status svg { width: 15px; height: 15px; }
+.verify-status strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.verify-status p { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }

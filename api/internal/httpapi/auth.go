@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -187,7 +188,96 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	a.store.TouchLogin(ctx, user.ID)
 	user.LastLoginAt = timePtr(time.Now().UTC())
+
+	// The account works immediately; verification only proves the address and
+	// unlocks payment mail. A mail failure must never lose the registration.
+	if token, err := a.store.CreateEmailVerificationToken(ctx, user.ID); err != nil {
+		slog.Error("issue verification token", "user", user.ID, "err", err)
+	} else {
+		a.sendVerificationEmail(user, token)
+	}
+
 	a.issueSession(w, r, user, http.StatusCreated)
+}
+
+// handleVerifyEmail consumes the one-time link sent at registration. It works
+// signed in or signed out, so a link opened on another device still verifies.
+func (a *API) handleVerifyEmail(w http.ResponseWriter, r *http.Request) {
+	if ok, retry := a.limiter.allow("verify-email:"+clientIP(r), 20, 10*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many verification attempts. Wait a few minutes.")
+		return
+	}
+
+	var body struct {
+		Token string `json:"token"`
+	}
+	if !decodeAuthBody(w, r, &body) {
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	user, err := a.store.VerifyEmail(ctx, body.Token)
+	if errors.Is(err, store.ErrVerificationInvalid) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_token",
+			"This verification link is invalid, expired, or already used. Request a new one from Account → Email verification.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":    user,
+		"message": "Email verified. Your account is confirmed.",
+	})
+}
+
+// handleResendVerification issues a fresh link, invalidating older ones.
+func (a *API) handleResendVerification(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to verify your email.")
+		return
+	}
+	if user.EmailVerifiedAt != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":              true,
+			"alreadyVerified": true,
+			"user":            user,
+			"message":         "This email is already verified.",
+		})
+		return
+	}
+	if !a.mailer.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "email_unavailable",
+			"Email delivery is not configured yet. Contact support to verify manually.")
+		return
+	}
+	if ok, retry := a.limiter.allow("verify-resend:"+user.ID, 3, 15*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "A link was sent recently. Check your inbox, then try again in a few minutes.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	token, err := a.store.CreateEmailVerificationToken(ctx, user.ID)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.sendVerificationEmail(*user, token)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"email":          user.Email,
+		"expiresInHours": int(store.EmailVerificationTTL.Hours()),
+		"message":        "Verification email sent. Check your inbox and spam folder.",
+	})
 }
 
 func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {

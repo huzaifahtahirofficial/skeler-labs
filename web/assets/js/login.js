@@ -119,10 +119,15 @@
       } else {
         await S.login(email, password);
       }
-      setMessage(mode === "register" ? "Account created. Opening the range…" : "Authenticated. Opening the range…", "ok");
+      setMessage(
+        mode === "register"
+          ? "Account created. Check your inbox to verify the address. Opening the range…"
+          : "Authenticated. Opening the range…",
+        "ok"
+      );
       window.setTimeout(function () {
         window.location.replace(S.safeNext());
-      }, 320);
+      }, mode === "register" ? 900 : 320);
     } catch (err) {
       const message = err.status === 429
         ? "Too many attempts. Wait a few minutes before trying again."

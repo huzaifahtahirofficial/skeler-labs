@@ -117,6 +117,12 @@
     const adminLink = !guest && user.role === "admin"
       ? '<a class="menu-item" href="admin.html">' + S.icon("lock") + "Admin portal</a>"
       : "";
+    const verifyChip = !guest && !user.emailVerifiedAt
+      ? '<a class="verify-chip" data-verify-chip href="account.html#email-verification" ' +
+          'title="Confirm your email address">' +
+          S.icon("alert") + "<span>Verify email</span>" +
+        "</a>"
+      : "";
     const account = guest
       ? '<div class="guest-actions">' +
           '<a class="btn btn-sm" href="login.html?next=' + guestNext + '">Sign in</a>' +
@@ -155,6 +161,7 @@
         '<span class="status-chip" data-health-chip>' +
           '<span class="dot"></span><span data-health-text>Uplink</span>' +
         "</span>" +
+        verifyChip +
         '<a class="upgrade-chip" data-upgrade-cta href="upgrade.html">' +
           S.icon("key") + "<span>Upgrade</span>" +
           '<strong data-upgrade-price>500 PKR</strong>' +
@@ -238,6 +245,14 @@
     });
   }
 
+  // The cached session paints the chip immediately; this keeps it honest after
+  // the fresh /api/auth/me response lands.
+  function applyVerifyChrome(user) {
+    document.querySelectorAll("[data-verify-chip]").forEach(function (el) {
+      el.hidden = !user || Boolean(user.emailVerifiedAt);
+    });
+  }
+
   function applyHealth(health, latencyMs) {    S.state.health = health;
     const ok = health && health.database === "up";
     const chip = document.querySelector("[data-health-chip]");
@@ -286,6 +301,7 @@
           if (me && me.user) {
             S.updateUser(me.user);
             applyPlanChrome(me.user);
+            applyVerifyChrome(me.user);
           }
         } catch (err) {
           /* the cached session stays authoritative while the API is unreachable */
@@ -454,6 +470,7 @@
     wireNav();
     wireAccountMenu();
     applyPlanChrome(user);
+    applyVerifyChrome(guest ? null : user);
     S.icons(document);
 
     document.addEventListener("skeler:progress", function () {

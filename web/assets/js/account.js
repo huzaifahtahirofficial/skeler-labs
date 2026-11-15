@@ -10,6 +10,7 @@
 
   const profileEl = document.querySelector("[data-profile-card]");
   const membershipEl = document.querySelector("[data-membership-card]");
+  const emailCard = document.querySelector("[data-email-card]");
   const progressEl = document.querySelector("[data-progress]");
   const progressCount = document.querySelector("[data-progress-count]");
 
@@ -109,6 +110,59 @@
     if (!el) return;
     el.textContent = text || "";
     el.className = "form-msg" + (text ? " show" : "") + (kind ? " " + kind : "");
+  }
+
+  function renderEmailCard() {
+    if (!emailCard || !user) return;
+    emailCard.setAttribute("aria-busy", "false");
+    const verified = Boolean(user.emailVerifiedAt);
+    const confirmed = verified ? S.shortDate(user.emailVerifiedAt) : "";
+    emailCard.innerHTML =
+      '<div class="card-head"><h2>Email verification</h2><span>' +
+        (verified ? "Confirmed" : "Action needed") + "</span></div>" +
+      '<div class="access-rows">' +
+        '<div class="access-row"><span>Address</span><strong>' + S.escape(user.email) + "</strong></div>" +
+        '<div class="access-row"><span>Status</span><strong>' +
+          '<span class="tier-tag' + (verified ? " ranked" : "") + '">' +
+            (verified ? "VERIFIED" : "UNVERIFIED") + "</span></strong></div>" +
+        (verified
+          ? '<div class="access-row"><span>Confirmed</span><strong>' + S.escape(confirmed) + "</strong></div>"
+          : "") +
+      "</div>" +
+      '<p class="form-hint">' +
+        (verified
+          ? "Payment receipts and account notices are sent to this address."
+          : "Confirm this address to receive payment receipts and account notices. Links expire after 24 hours and work once.") +
+      "</p>" +
+      (verified
+        ? ""
+        : '<div class="account-actions"><button class="btn btn-primary btn-sm" type="button" data-verify-send>' +
+            "Send verification email</button></div>" +
+          '<div class="form-msg" data-verify-msg role="status"></div>');
+    S.icons(emailCard);
+  }
+
+  if (emailCard) {
+    emailCard.addEventListener("click", async function (event) {
+      const button = event.target.closest("[data-verify-send]");
+      if (!button) return;
+      const msg = emailCard.querySelector("[data-verify-msg]");
+      button.disabled = true;
+      setMsg(msg, "Sending the verification link…", "");
+      try {
+        const data = await S.api("/api/auth/verification/resend", { method: "POST" });
+        if (data && data.user) {
+          user = data.user;
+          S.updateUser(user);
+        }
+        setMsg(msg, (data && data.message) || "Verification email sent. Check your inbox.", "ok");
+        S.toast("Verification email sent. Check your inbox and spam folder.", "ok");
+      } catch (err) {
+        setMsg(msg, err.message || "Could not send the verification email.", "bad");
+      } finally {
+        button.disabled = false;
+      }
+    });
   }
 
   /* -------------------------------------------------------------- avatars */
@@ -380,6 +434,7 @@
 
   hydrateIdentity();
   renderMembership();
+  renderEmailCard();
 
   (async function load() {
     profileEl.innerHTML = '<div class="skel" style="height:280px"></div>';
@@ -401,6 +456,7 @@
       hydrateIdentity();
     }
     renderMembership();
+    renderEmailCard();
     if (results[3].status === "fulfilled") {
       avatars = (results[3].value && results[3].value.items) || [];
     }

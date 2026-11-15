@@ -22,19 +22,20 @@ var (
 // User is the account representation returned by the API. Password hashes and
 // session tokens never leave the store.
 type User struct {
-	ID            string     `json:"id"`
-	Email         string     `json:"email"`
-	Handle        string     `json:"handle"`
-	Role          string     `json:"role"`
-	Status        string     `json:"status"`
-	ClientID      string     `json:"clientId"`
-	Plan          string     `json:"plan"`
-	PlanExpiresAt *time.Time `json:"planExpiresAt,omitempty"`
-	AvatarID      string     `json:"avatarId,omitempty"`
-	AvatarName    string     `json:"avatarName,omitempty"`
-	AvatarURL     string     `json:"avatarUrl,omitempty"`
-	LastLoginAt   *time.Time `json:"lastLoginAt,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
+	ID              string     `json:"id"`
+	Email           string     `json:"email"`
+	Handle          string     `json:"handle"`
+	Role            string     `json:"role"`
+	Status          string     `json:"status"`
+	ClientID        string     `json:"clientId"`
+	Plan            string     `json:"plan"`
+	PlanExpiresAt   *time.Time `json:"planExpiresAt,omitempty"`
+	AvatarID        string     `json:"avatarId,omitempty"`
+	AvatarName      string     `json:"avatarName,omitempty"`
+	AvatarURL       string     `json:"avatarUrl,omitempty"`
+	LastLoginAt     *time.Time `json:"lastLoginAt,omitempty"`
+	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty"`
+	CreatedAt       time.Time  `json:"createdAt"`
 }
 
 // Premium reports whether the account has an active paid plan at the given
@@ -56,7 +57,7 @@ type AdminUser struct {
 
 const userColumns = `
     u.id::text, u.email, u.handle, u.role, u.status, u.client_id,
-    u.plan, u.plan_expires_at, u.last_login_at, u.created_at,
+    u.plan, u.plan_expires_at, u.last_login_at, u.email_verified_at, u.created_at,
     coalesce(u.avatar_id::text, ''),
     coalesce((select av.name from avatar_options av where av.id = u.avatar_id), ''),
     coalesce((select av.image_url from avatar_options av where av.id = u.avatar_id), '')`
@@ -64,7 +65,7 @@ const userColumns = `
 func scanUser(row scanner) (User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
-		&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt,
+		&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
 		&u.AvatarID, &u.AvatarName, &u.AvatarURL)
 	return u, err
 }
@@ -147,9 +148,11 @@ func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, rol
 
 	insert := func(cid string) (string, error) {
 		var id string
+		// The bootstrap administrator is created with a known, owned mailbox;
+		// members verify theirs through the emailed link.
 		err := s.pool.QueryRow(ctx, `
-			insert into users (email, email_key, handle, password_hash, role, client_id)
-			values ($1, $2, $3, $4, $5, $6)
+			insert into users (email, email_key, handle, password_hash, role, client_id, email_verified_at)
+			values ($1, $2, $3, $4, $5, $6, case when $5 = 'admin' then now() end)
 			returning id::text`,
 			email, NormalizeEmail(email), handle, passwordHash, role, cid,
 		).Scan(&id)
@@ -253,7 +256,7 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, er
 		select `+userColumns+`, u.password_hash
 		from users u where u.email_key = $1`, NormalizeEmail(email),
 	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt,
+		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
 		&u.AvatarID, &u.AvatarName, &u.AvatarURL, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, "", ErrNotFound
@@ -404,7 +407,7 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 	for rows.Next() {
 		var u AdminUser
 		if err := rows.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
-			&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt,
+			&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
 			&u.AvatarID, &u.AvatarName, &u.AvatarURL,
 			&u.XP, &u.Solves, &u.Sessions,
 		); err != nil {

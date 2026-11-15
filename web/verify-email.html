@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify email · Skeler Labs</title>
+  <meta name="description" content="Confirm the email address on your Skeler Labs operator account.">
+  <meta name="theme-color" content="#080808">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://skeler-labs-api.onrender.com" crossorigin>
+  <link rel="dns-prefetch" href="https://skeler-labs-api.onrender.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=12">
+</head>
+<body class="auth-body">
+  <main class="auth-shell">
+    <section class="auth-brand" aria-labelledby="verify-brand-title">
+      <a class="brand auth-logo" href="index.html" aria-label="Skeler Labs home">
+        <span class="brand-mark"><img src="assets/img/plush-mark.png" width="128" height="128" alt="" decoding="async"></span>
+        <span class="brand-text"><strong>SKELER</strong><span>LABS</span></span>
+      </a>
+
+      <div class="auth-brand-copy">
+        <span class="eyebrow">Account integrity</span>
+        <h1 id="verify-brand-title">Confirm the address.<br><em>Keep the record.</em></h1>
+        <p>
+          A verified address receives payment receipts, approval notices and account alerts.
+          Links expire after 24 hours and can only be used once.
+        </p>
+        <ul class="auth-points">
+          <li><span data-icon="receipt"></span><span><strong>Payment mail</strong> — receipts, approvals and rejections.</span></li>
+          <li><span data-icon="shield"></span><span><strong>Account notices</strong> — only for this operator.</span></li>
+          <li><span data-icon="clock"></span><span><strong>Short-lived links</strong> — 24 hours, single use.</span></li>
+        </ul>
+      </div>
+
+      <figure class="auth-crew">
+        <img src="assets/img/crew.webp" width="1024" height="572" decoding="async"
+             alt="Skully and Skella running through the range carrying laptops">
+        <figcaption><span>Skully + Skella</span> Range crew</figcaption>
+      </figure>
+
+      <p class="auth-brand-foot">© <span data-year></span> Skeler Security · Train on your own terms.</p>
+    </section>
+
+    <section class="auth-panel" aria-labelledby="verify-title">
+      <div class="auth-card">
+        <div class="auth-head">
+          <span class="auth-icon" data-icon="fingerprint"></span>
+          <h2 id="verify-title" data-verify-title>Email verification</h2>
+          <p data-verify-sub>Checking your link…</p>
+        </div>
+
+        <div class="verify-state" data-verify-state aria-live="polite">
+          <div class="skel" style="height:110px"></div>
+        </div>
+
+        <a class="btn btn-primary btn-block" href="index.html" data-verify-primary hidden>Open dashboard</a>
+
+        <p class="auth-legal">
+          Links expire after 24 hours and work once. If this one is spent, open
+          Account → Email verification and send a fresh link.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js?v=12"></script>
+  <script src="assets/js/verify-email.js?v=12"></script>
+</body>
+</html>

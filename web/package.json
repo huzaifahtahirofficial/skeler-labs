@@ -1,0 +1,12 @@
+{
+  "name": "skeler-labs-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Skeler Labs static frontend plus the transactional mail relay function.",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "nodemailer": "^10.5.0"
+  }
+}

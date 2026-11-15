@@ -178,11 +178,14 @@ func (a *API) handleCreatePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.sendPaymentReceived(*user, plan, proof)
+	a.sendPaymentAlert(plan, proof)
+
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"payment": proof,
 		"message": "Receipt received. Access is granted once an administrator verifies the payment.",
 		"retention": map[string]any{
-			"screenshotPurgeAfter": proof.PurgeAfter,
+			"screenshotPurgeAfter":  proof.PurgeAfter,
 			"retentionBusinessDays": store.ReceiptRetentionBusinessDays,
 			"refundWindowHours":     store.RefundWindowHours,
 			"refundDeadline":        proof.RefundDeadline,
@@ -432,6 +435,7 @@ func (a *API) handleAdminApprovePayment(w http.ResponseWriter, r *http.Request) 
 		a.adminFail(w, err)
 		return
 	}
+	a.sendPaymentApproved(user, proof.PlanSlug, proof)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"payment": proof,
 		"user":    user,
@@ -481,6 +485,7 @@ func (a *API) handleAdminRejectPayment(w http.ResponseWriter, r *http.Request) {
 		a.adminFail(w, err)
 		return
 	}
+	a.sendPaymentRejected(proof, body.Note)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"payment": proof,
 		"message": "Payment rejected.",

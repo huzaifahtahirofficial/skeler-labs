@@ -84,6 +84,10 @@ PORT=8080
 `ADMIN_TOKEN` is an optional automation token for `/api/admin/*`. Real administration uses an
 account with the `admin` role.
 
+Mail is optional locally. Without `SMTP_*` the API logs and skips transactional email; to receive
+verification and payment mail while developing, set `PUBLIC_WEB_URL`, `MAIL_FROM`, and the
+`SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` pair from [step 4](#4-email-verification-and-payments).
+
 On startup the API creates the `BOOTSTRAP_ADMIN_*` account if it does not exist and promotes it to
 `admin` if it already exists. **The password is only used at creation time; restarting never resets
 it.** If those variables are unset the defaults in `internal/config` apply — set explicit values
@@ -208,6 +212,8 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 | `GET` | `/api/auth/me` | **bearer** | Current account and role |
 | `PATCH` | `/api/auth/profile` | **bearer** | Change the public handle |
 | `POST` | `/api/auth/password` | **bearer** | Rotate password, revoke other sessions |
+| `POST` | `/api/auth/verify-email` | — | Consume a one-time verification token |
+| `POST` | `/api/auth/verification/resend` | **bearer** | Send a fresh verification link (3 per 15 min) |
 | `POST` | `/api/labs/{slug}/submit` | **bearer** | Submit a challenge flag |
 | `POST` | `/api/labs/{slug}/complete` | **bearer** | Mark a download/hosted lab complete |
 | `GET` | `/api/tracks` | optional | Tracks with per-lab solve state |
@@ -475,7 +481,10 @@ Steps:
    created on boot, and optionally **`ADMIN_TOKEN`** for token-based automation.
 5. Update **`ALLOWED_ORIGINS`** with your real Vercel domain (the blueprint ships with
    `https://skelerlabs.vercel.app,https://*.vercel.app` plus localhost).
-6. Deploy, then confirm `https://<service>.onrender.com/api/health` returns `"database":"up"`.
+6. Set **`MAIL_RELAY_SECRET`** to the same value used by the Vercel project. `MAIL_RELAY_URL` and the
+   sender addresses are already in `render.yaml`; the secret is marked `sync: false` and must be
+   pasted after the first deploy (Render blocks outbound SMTP, so without it mail is skipped).
+7. Deploy, then confirm `https://<service>.onrender.com/api/health` returns `"database":"up"`.
 
 Free Render services sleep after inactivity; the first request after sleep can take ~30–60 seconds.
 The frontend shows an offline state while the API wakes.
@@ -517,6 +526,55 @@ was removed. Refunds are only possible within 48 hours of the payment.
 You can also run a page against a different API without redeploying by appending `?api=` to its URL
 (for example `https://labs.example.com/?api=https://staging-api.example.com`). This is a per-page
 override, useful for quick checks; `web/config.js` remains the source of truth.
+
+### 4. Email (verification and payments)
+
+Transactional mail is sent from `skelerlabs@skelersecurity.com` through the mailbox's own SMTP
+server (`smtp.stackmail.com:465`, implicit TLS). Free Render instances **cannot open outbound SMTP
+ports 25/465/587**, so in production the Go API does not talk SMTP directly. It POSTs the message to
+a Vercel Function, `web/api/mail.js`, which holds the SMTP credentials and relays the message:
+
+```
+Go API (Render) --HTTPS POST /api/mail--> Vercel Function --SMTP 465--> smtp.stackmail.com
+```
+
+The function requires `Authorization: Bearer $MAIL_RELAY_SECRET`, so the relay cannot be used as an
+open mail proxy. If `MAIL_RELAY_URL` is unset (local development), the API falls back to direct SMTP
+over `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`.
+
+| Variable | Where | Value |
+| --- | --- | --- |
+| `PUBLIC_WEB_URL` | Render, local | `https://skelerlabs.vercel.app` (base for email links) |
+| `MAIL_FROM` | Render, local | `Skeler Labs <skelerlabs@skelersecurity.com>` |
+| `MAIL_ADMIN` | Render, local | `skelerlabs@skelersecurity.com` (receives new-receipt alerts) |
+| `MAIL_RELAY_URL` | Render | `https://skelerlabs.vercel.app/api/mail` |
+| `MAIL_RELAY_SECRET` | Render + Vercel | 64-hex shared secret, identical on both sides |
+| `SMTP_HOST` | Vercel, local | `smtp.stackmail.com` |
+| `SMTP_PORT` | Vercel, local | `465` |
+| `SMTP_USER` | Vercel, local | `skelerlabs@skelersecurity.com` |
+| `SMTP_PASS` | Vercel, local | mailbox password |
+
+Set the Vercel values in **Project → Settings → Environment Variables** (mark them sensitive), or
+with the CLI from `web/`:
+
+```bash
+npm install
+npx vercel env add SMTP_PASS production --sensitive
+```
+
+Secrets live only in `api/.env` (gitignored) and in the Vercel/Render dashboards. Nothing in this
+repository contains the mailbox password.
+
+Accounts created before migration `011_email_verification.sql` are backfilled as verified; bootstrap
+admins are verified on creation. New accounts are usable immediately but unverified: the topbar shows
+**Verify email** and `account.html` offers a resend until the link is confirmed. Tokens are hashed,
+single use, and expire after 24 hours; resend is limited to 3 per 15 minutes.
+
+Payment mail is fire-and-forget so a mail outage never loses an order: the submitter gets a receipt
+confirmation (with the 48-hour refund window and the 3-business-day receipt purge date), `MAIL_ADMIN`
+gets an alert linking to `/admin#billing`, and approval/rejection sends the matching outcome message.
+If email is not configured at all, the API logs and skips it; only the explicit resend endpoint
+returns `503 email_unavailable`.
 
 ---
 

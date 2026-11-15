@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/skelersecurity/skeler-labs/internal/config"
+	"github.com/skelersecurity/skeler-labs/internal/mailer"
 	"github.com/skelersecurity/skeler-labs/internal/store"
 )
 
@@ -25,6 +26,7 @@ type API struct {
 	cfg       config.Config
 	limiter   *limiter
 	ticketKey []byte
+	mailer    *mailer.Sender
 }
 
 // New builds the full middleware chain around the router.
@@ -34,6 +36,15 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 		cfg:       cfg,
 		limiter:   newLimiter(),
 		ticketKey: newTicketKey(),
+		mailer: mailer.New(mailer.Options{
+			From:        cfg.MailFrom,
+			RelayURL:    cfg.MailRelayURL,
+			RelaySecret: cfg.MailRelaySecret,
+			SMTPHost:    cfg.SMTPHost,
+			SMTPPort:    cfg.SMTPPort,
+			SMTPUser:    cfg.SMTPUser,
+			SMTPPass:    cfg.SMTPPass,
+		}),
 	}
 
 	mux := http.NewServeMux()
@@ -64,6 +75,8 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("PATCH /api/auth/profile", a.requireAuth(a.handleUpdateProfile))
 	mux.HandleFunc("PATCH /api/auth/profile/avatar", a.requireAuth(a.handleUpdateAvatar))
 	mux.HandleFunc("POST /api/auth/password", a.requireAuth(a.handleChangePassword))
+	mux.HandleFunc("POST /api/auth/verify-email", a.handleVerifyEmail)
+	mux.HandleFunc("POST /api/auth/verification/resend", a.requireAuth(a.handleResendVerification))
 
 	mux.HandleFunc("GET /api/admin/session", a.requireAdmin(a.handleAdminSession))
 	mux.HandleFunc("GET /api/admin/labs", a.requireAdmin(a.handleAdminLabs))
@@ -146,6 +159,8 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"PATCH /api/auth/profile (bearer)",
 			"PATCH /api/auth/profile/avatar (bearer)",
 			"POST /api/auth/password (bearer)",
+			"POST /api/auth/verify-email",
+			"POST /api/auth/verification/resend (bearer)",
 			"GET /api/profile (bearer)",
 			"GET /api/leaderboard",
 			"POST /api/labs/{slug}/submit (bearer)",

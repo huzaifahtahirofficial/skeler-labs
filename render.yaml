@@ -31,6 +31,19 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         value: https://skelerlabs.vercel.app,https://*.vercel.app,http://localhost:3000,http://127.0.0.1:3000
+      # Free Render instances cannot open outbound SMTP, so the API posts mail
+      # to the Vercel function at web/api/mail.js. Both values must match the
+      # Vercel project's MAIL_RELAY_SECRET.
+      - key: PUBLIC_WEB_URL
+        value: https://skelerlabs.vercel.app
+      - key: MAIL_RELAY_URL
+        value: https://skelerlabs.vercel.app/api/mail
+      - key: MAIL_RELAY_SECRET
+        sync: false
+      - key: MAIL_FROM
+        value: Skeler Labs <skelerlabs@skelersecurity.com>
+      - key: MAIL_ADMIN
+        value: skelerlabs@skelersecurity.com
       - key: APP_ENV
         value: production
       - key: APP_VERSION
