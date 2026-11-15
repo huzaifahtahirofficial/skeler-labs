@@ -444,9 +444,15 @@ redeploy the frontend. The API is catalog-agnostic — no code changes are requi
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Frontend | https://skelerlabs.vercel.app | Vercel project `skelerlabs`, Git-connected, Root Directory `web` |
+| Frontend | https://app.skelersecurity.space | Vercel project `skelerlabs`, Root Directory `web`; `lab.skelersecurity.space` and `skelerlabs.vercel.app` serve the same deployment |
 | API | https://skeler-labs-api.onrender.com | Render service `skeler-labs-api` (`srv-dbs88ulg1s2s73efs72g`), Singapore, free |
 | Database | Neon `red-grass-29279469` / `skeler_labs` | pooled `?sslmode=require` string in `DATABASE_URL` |
+
+`ALLOWED_ORIGINS` on Render must list every custom frontend origin (`https://app.skelersecurity.space`
+and `https://lab.skelersecurity.space`); CORS is exact-match apart from the `https://*.vercel.app`
+wildcard, so adding a domain in Vercel without updating this variable produces "Cannot reach the
+Skeler API". `PUBLIC_WEB_URL` points at `https://app.skelersecurity.space` so email links use the
+branded domain.
 
 Pushes to `master` deploy both halves automatically (Render auto-deploy + Vercel Git integration);
 `.github/workflows/deploy-api.yml` additionally triggers Render through its API whenever `api/**` or
