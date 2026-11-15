@@ -566,6 +566,13 @@ func clientID(r *http.Request) string {
 	if user := userFrom(r); user != nil {
 		return user.ClientID
 	}
+	return browserClientID(r)
+}
+
+// browserClientID reads the anonymous progress key from the request. It is
+// also used before authentication (register/login) so local progress can be
+// adopted by a new account or merged into an existing one.
+func browserClientID(r *http.Request) string {
 	id := strings.TrimSpace(r.Header.Get("X-Client-Id"))
 	if id == "" {
 		id = strings.TrimSpace(r.URL.Query().Get("clientId"))

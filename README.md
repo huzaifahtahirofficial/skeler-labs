@@ -162,18 +162,24 @@ Passwords are bcrypt-hashed. Signing in returns a 32-byte session token once; th
 under `skeler.session` and sends it as `Authorization: Bearer <token>`. The database stores only the
 SHA-256 hash of the token in `sessions`, with a 30-day expiry.
 
-- **Client binding:** every account owns a stable `client_id` (`sk_<32 hex>`). The existing solve,
-  XP, streak and leaderboard queries key off that ID, so progress follows the account across devices.
+- **Client binding:** every account owns a stable `client_id` (`sk_<32 hex>`). A new account adopts the
+  browser's anonymous id when it is unclaimed, and signing in merges solves and staged flags earned
+  before login into the account. Solve, XP, streak and leaderboard queries key off that ID, so progress
+  follows the account across devices.
 - **Roles:** `member` and `admin`. Administrators manage the catalog and the account directory.
   Suspending an account revokes all of its sessions immediately.
 - **XP** comes from challenge flags only.
 - **Challenges:** `POST /api/labs/{slug}/submit` verifies the flag hash and awards the lab's points once.
 - **Downloads / hosted:** `POST /api/labs/{slug}/complete` records a 0-XP solve once. It clears track
   steps and clearance but does not award XP.
-- **Levels:** `level = floor(sqrt(xp / 40)) + 1`; ranks are Initiate (1), Operator (4), Specialist (7),
-  Phantom (10), Skeler Elite (15).
+- **Levels:** reaching level L takes `25·(L−1)² + (L−1)³` XP in total — 26 XP for level 2, 2,754 for
+  level 10, 177,674 for level 50. The curve steepens with every level, so the high ranks stay rare.
+- **Ranks:** each rank upgrades at three milestone levels (grades I, II, III): Newbie 1/3/5, Prowler
+  8/11/14, Breaker 18/22/26, Operator 31/36/41, Reaper 47/53/59, Ghost 66/73/80, Revenant 88/96/104,
+  Elite 113/125/140. Elite is shown with its global board position (`Elite #37`).
 - **Streak:** consecutive ISO weeks with at least one solve.
-- **Leaderboard:** seeded operators plus the signed-in account, sorted by XP.
+- **Leaderboard:** real active accounts only, ranked by the XP recorded in `solves` (top 8 plus your
+  row). The seeded demo operators were retired by migration `009`.
 - **Rate limits:** registration 10 requests / 10 minutes per IP; login 10 / 5 minutes per IP+email.
 - **Password changes** revoke every other session; the current session survives.
 
@@ -206,7 +212,7 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 | `POST` | `/api/labs/{slug}/complete` | **bearer** | Mark a download/hosted lab complete |
 | `GET` | `/api/tracks` | optional | Tracks with per-lab solve state |
 | `GET` | `/api/profile` | **bearer** | XP, level, rank, streak, solved labs |
-| `GET` | `/api/leaderboard` | optional | Top 8 seeded operators plus your `you` row |
+| `GET` | `/api/leaderboard` | optional | Top 8 real accounts plus your `you` row |
 | `GET` | `/api/admin/users` | **admin** | Account directory with XP, solves and session counts |
 | `PATCH` | `/api/admin/users/{id}` | **admin** | Change a role or suspend/activate an account |
 
@@ -531,7 +537,7 @@ hop to Neon (and, on a suspended compute, another wake-up):
 | --- | --- | --- |
 | `GET /api/labs` | count query + page query (+ solve lookup) | page query with `count(*) over()` (+ solve lookup) |
 | `GET /api/labs/{slug}` | lab + hints + tracks + solved | one statement with `json_agg` and `exists` |
-| `GET /api/leaderboard` | XP query + rank query + list | one CTE for XP and rank |
+| `GET /api/leaderboard` | XP query + rank query + list | one CTE ranking real accounts |
 
 Measured from Render's logs, handlers finish in **1–9 ms**. What a browser sees is dominated by the
 network path (Singapore region), so the win is in round trips, not query micro-tuning:

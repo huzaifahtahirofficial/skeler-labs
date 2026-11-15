@@ -65,7 +65,7 @@
         '<div class="rank-line">' +
           '<span class="rank-medal" aria-hidden="true">' + S.icon("skull") + "</span>" +
           '<div class="rank-copy">' +
-            '<strong class="rank-name">' + S.escape(p.rank || "Initiate") + "</strong>" +
+            '<strong class="rank-name">' + S.escape(S.rankLabel(p)) + "</strong>" +
             '<span class="rank-level">Level <b>' + p.level + "</b></span>" +
           "</div>" +
         "</div>" +

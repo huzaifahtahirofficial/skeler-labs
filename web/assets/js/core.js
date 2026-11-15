@@ -153,6 +153,19 @@
     return clientId();
   }
 
+  // Once an account is known, the browser uses its client id. The server
+  // ignores the header while signed in, but this keeps a later login from
+  // re-checking already merged progress on every request.
+  function adoptClientId(id) {
+    if (!id || !CLIENT_RE.test(id)) return;
+    try {
+      window.localStorage.setItem(CLIENT_KEY, id);
+    } catch (err) {
+      /* ignore */
+    }
+    cachedClientId = id;
+  }
+
   /* --------------------------------------------------------------- session */
 
   let cachedSession = null;
@@ -206,6 +219,7 @@
     } catch (err) {
       /* ignore */
     }
+    resetClientId();
   }
 
   function currentUser() {
@@ -240,6 +254,7 @@
   }
 
   function applyAuthPayload(data) {
+    if (data && data.user) adoptClientId(data.user.clientId);
     return setSession({
       token: data.token,
       expiresAt: data.expiresAt,
@@ -384,6 +399,15 @@
 
   function formatXP(value) {
     return formatCount(value) + " XP";
+  }
+
+  // Human label for a rank payload. Elite carries its global board position,
+  // so it renders as "Elite #37" instead of a grade.
+  function rankLabel(profile) {
+    if (!profile) return "";
+    const base = profile.rankLabel || profile.rank || "Newbie";
+    const position = Number(profile.rankPosition) || 0;
+    return profile.rank === "Elite" && position ? base + " #" + position : base;
   }
 
   function formatSize(mb) {
@@ -790,6 +814,7 @@
     plural: plural,
     formatCount: formatCount,
     formatXP: formatXP,
+    rankLabel: rankLabel,
     formatSize: formatSize,
     shortDate: shortDate,
     timeAgo: timeAgo,

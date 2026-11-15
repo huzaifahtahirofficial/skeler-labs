@@ -176,7 +176,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	user, err := a.store.CreateUser(ctx, body.Email, body.Handle, string(hash), "member")
+	user, err := a.store.CreateUser(ctx, body.Email, body.Handle, string(hash), "member", browserClientID(r))
 	if errors.Is(err, store.ErrEmailTaken) {
 		writeError(w, http.StatusConflict, "email_taken", "That email is already registered. Sign in instead.")
 		return
@@ -228,6 +228,14 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if user.Status != "active" {
 		writeError(w, http.StatusForbidden, "account_suspended", "This account is suspended. Contact an administrator.")
 		return
+	}
+
+	// Progress earned on this browser before signing in follows the account.
+	if local := browserClientID(r); local != "" {
+		if err := a.store.MergeClientProgress(ctx, local, user.ClientID); err != nil {
+			a.fail(w, err)
+			return
+		}
 	}
 
 	a.store.TouchLogin(ctx, user.ID)

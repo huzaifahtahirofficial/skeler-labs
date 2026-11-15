@@ -350,16 +350,67 @@ func (s *Store) Profile(ctx context.Context, clientID string) (Profile, error) {
 		return Profile{}, err
 	}
 
-	p.Level, p.Rank, p.XPIntoLevel, p.XPForNext = levelForXP(p.XP)
+	p.Level, p.Rank, p.RankGrade, p.XPIntoLevel, p.XPForNext = levelForXP(p.XP)
+	p.RankLabel = rankLabel(p.Rank, p.RankGrade)
 	p.LevelStart = p.XP - p.XPIntoLevel
 	p.LevelEnd = p.LevelStart + p.XPForNext
 	p.StreakWeeks = streakWeeks(times)
+
+	// Elite operators are shown with their position on the real-account board.
+	// Only signed-in accounts are ranked, so anonymous profiles never carry one.
+	if p.Rank == "Elite" {
+		position, err := s.globalPosition(ctx, clientID)
+		if err != nil {
+			return Profile{}, err
+		}
+		p.RankPosition = position
+	}
 	return p, nil
 }
 
+// globalPosition returns the one-based position of a signed-in account on the
+// board, counting active accounts with more XP. Ties share a position. It
+// returns 0 when clientID does not belong to an account.
+func (s *Store) globalPosition(ctx context.Context, clientID string) (int, error) {
+	var position int
+	err := s.pool.QueryRow(ctx, `
+		with totals as (
+			select u.client_id, coalesce(sum(s.points), 0)::int as xp
+			from users u
+			left join solves s on s.client_id = u.client_id
+			where u.status = 'active'
+			group by u.client_id
+		)
+		select (select count(*)::int + 1 from totals o, totals m
+		        where m.client_id = $1 and o.xp > m.xp)
+		from totals mine
+		where mine.client_id = $1`, clientID).Scan(&position)
+	if err != nil {
+		return 0, fmt.Errorf("global position: %w", err)
+	}
+	return position, nil
+}
+
+// Leaderboard ranks real accounts by the XP their solves earned. The seeded
+// demo operators are gone; anonymous browsers only keep local progress until
+// they register or sign in, when that progress is merged into the account.
 func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, error) {
-	rows, err := s.pool.Query(ctx,
-		`select handle, country, xp from operators order by xp desc, handle asc limit 8`)
+	rows, err := s.pool.Query(ctx, `
+		with totals as (
+			select u.client_id, u.handle, coalesce(sum(s.points), 0)::int as xp
+			from users u
+			left join solves s on s.client_id = u.client_id
+			where u.status = 'active'
+			group by u.client_id, u.handle
+		), ranked as (
+			select t.client_id, t.handle, t.xp,
+			       (select count(*)::int + 1 from totals o where o.xp > t.xp) as position
+			from totals t
+		)
+		select position, handle, xp, coalesce(client_id = nullif($1, ''), false)
+		from ranked
+		where position <= 8 or client_id = nullif($1, '')
+		order by xp desc, handle asc`, clientID)
 	if err != nil {
 		return Leaderboard{}, fmt.Errorf("leaderboard: %w", err)
 	}
@@ -368,30 +419,24 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 	lb := Leaderboard{Leaders: make([]LeaderRow, 0, 8)}
 	for rows.Next() {
 		var row LeaderRow
-		if err := rows.Scan(&row.Handle, &row.Country, &row.XP); err != nil {
+		if err := rows.Scan(&row.Rank, &row.Handle, &row.XP, &row.You); err != nil {
 			return Leaderboard{}, fmt.Errorf("scan leader: %w", err)
 		}
-		row.Rank = len(lb.Leaders) + 1
-		lb.Leaders = append(lb.Leaders, row)
+		row.Level, row.RankName, row.RankGrade, _, _ = levelForXP(row.XP)
+		row.RankLabel = rankLabel(row.RankName, row.RankGrade)
+		if row.Rank <= 8 {
+			lb.Leaders = append(lb.Leaders, row)
+		}
+		if row.You {
+			lb.You = &LeaderYou{
+				Handle: row.Handle, XP: row.XP, Rank: row.Rank, Level: row.Level,
+				RankName: row.RankName, RankGrade: row.RankGrade, RankLabel: row.RankLabel,
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return Leaderboard{}, err
 	}
-
-	if clientID == "" {
-		return lb, nil
-	}
-
-	var xp, above int
-	if err := s.pool.QueryRow(ctx, `
-		with mine as (select coalesce(sum(points), 0)::int as xp from solves where client_id = $1)
-		select mine.xp, (select count(*)::int from operators o where o.xp > mine.xp) from mine`,
-		clientID,
-	).Scan(&xp, &above); err != nil {
-		return Leaderboard{}, fmt.Errorf("leader rank: %w", err)
-	}
-
-	lb.You = &LeaderYou{Handle: handleFor(clientID), XP: xp, Rank: above + 1}
 	return lb, nil
 }
 
@@ -559,30 +604,95 @@ func (s *Store) solvedSlugs(ctx context.Context, clientID string) (map[string]bo
 	return solved, rows.Err()
 }
 
-func levelForXP(xp int) (level int, rank string, into, span int) {
-	const step = 40
+// rankBands defines the operator ladder. Each rank has three milestone levels
+// at which its insignia upgrades (grade I → II → III). The bands are derived
+// from the published milestones, so the server is the single source of truth
+// for both the API and the UI.
+var rankBands = []struct {
+	Name       string
+	Milestones [3]int
+}{
+	{"Newbie", [3]int{1, 3, 5}},
+	{"Prowler", [3]int{8, 11, 14}},
+	{"Breaker", [3]int{18, 22, 26}},
+	{"Operator", [3]int{31, 36, 41}},
+	{"Reaper", [3]int{47, 53, 59}},
+	{"Ghost", [3]int{66, 73, 80}},
+	{"Revenant", [3]int{88, 96, 104}},
+	{"Elite", [3]int{113, 125, 140}},
+}
+
+// xpForLevel is the cumulative XP required to reach a level. The curve is
+// deliberately punishing: xp(L) = 25·(L-1)² + (L-1)³. The first few levels come
+// from a handful of flags, then every level costs progressively more than the
+// one before it, keeping the high ranks rare.
+func xpForLevel(level int) int {
+	if level <= 1 {
+		return 0
+	}
+	n := float64(level - 1)
+	return int(25*n*n + n*n*n)
+}
+
+// levelForXP inverts the curve and resolves the level, rank, grade and the
+// progress made inside the current level.
+func levelForXP(xp int) (level int, rank, grade string, into, span int) {
 	if xp < 0 {
 		xp = 0
 	}
-	level = int(math.Sqrt(float64(xp)/step)) + 1
-	start := step * (level - 1) * (level - 1)
-	end := step * level * level
-	into = xp - start
-	span = end - start
 
-	switch {
-	case level >= 15:
-		rank = "Skeler Elite"
-	case level >= 10:
-		rank = "Phantom"
-	case level >= 7:
-		rank = "Specialist"
-	case level >= 4:
-		rank = "Operator"
-	default:
-		rank = "Initiate"
+	// The cube root lands within a few levels of the answer; the loops below
+	// correct it exactly, which is cheaper than a binary search.
+	level = 1 + int(math.Cbrt(float64(xp)))
+	if level < 1 {
+		level = 1
 	}
+	for level > 1 && xpForLevel(level) > xp {
+		level--
+	}
+	for xpForLevel(level+1) <= xp {
+		level++
+	}
+
+	start := xpForLevel(level)
+	rank, grade = rankForLevel(level)
+	into = xp - start
+	span = xpForLevel(level+1) - start
 	return
+}
+
+// rankForLevel maps a level onto its band and the grade inside that band.
+func rankForLevel(level int) (string, string) {
+	if level < 1 {
+		level = 1
+	}
+	for i := len(rankBands) - 1; i >= 0; i-- {
+		band := rankBands[i]
+		if level < band.Milestones[0] {
+			continue
+		}
+		switch {
+		case level >= band.Milestones[2]:
+			return band.Name, "III"
+		case level >= band.Milestones[1]:
+			return band.Name, "II"
+		default:
+			return band.Name, "I"
+		}
+	}
+	return rankBands[0].Name, "I"
+}
+
+// rankLabel is the label shown in the UI. Elite is rendered with its board
+// position instead of a grade (for example "Elite #37").
+func rankLabel(rank, grade string) string {
+	if rank == "" {
+		return ""
+	}
+	if rank == "Elite" {
+		return rank
+	}
+	return rank + " " + grade
 }
 
 func streakWeeks(times []time.Time) int {

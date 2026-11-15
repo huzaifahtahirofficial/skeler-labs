@@ -32,7 +32,7 @@
           '<span data-agent-avatar>' + S.avatar(user) + "</span>" +
           '<span class="agent-mini-info">' +
             '<strong data-agent-handle>' + S.escape(user.handle) + "</strong>" +
-            '<span data-agent-meta>Level — · Initiate</span>' +
+            '<span data-agent-meta>Level — · Newbie</span>' +
           "</span>" +
           '<span class="tier-tag" data-agent-level>LVL —</span>' +
         "</a>";
@@ -206,7 +206,7 @@
     setAvatar("[data-agent-avatar-pill]", profile, "sm");
     setText("[data-agent-handle]", profile.handle);
     setText("[data-agent-handle-pill]", profile.handle);
-    setText("[data-agent-meta]", "Level " + profile.level + " · " + profile.rank + " · " + S.formatXP(profile.xp));
+    setText("[data-agent-meta]", "Level " + profile.level + " · " + S.rankLabel(profile) + " · " + S.formatXP(profile.xp));
     setText("[data-agent-level]", "LVL " + profile.level);
   }
 

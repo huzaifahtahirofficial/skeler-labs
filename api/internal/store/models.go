@@ -291,38 +291,49 @@ type AvatarInput struct {
 }
 
 type Profile struct {
-	ClientID    string  `json:"clientId"`
-	Handle      string  `json:"handle"`
-	AvatarID    string  `json:"avatarId,omitempty"`
-	AvatarName  string  `json:"avatarName,omitempty"`
-	AvatarURL   string  `json:"avatarUrl,omitempty"`
-	XP          int     `json:"xp"`
-	Level       int     `json:"level"`
-	Rank        string  `json:"rank"`
-	XPIntoLevel int     `json:"xpIntoLevel"`
-	XPForNext   int     `json:"xpForNext"`
-	LevelStart  int     `json:"levelStart"`
-	LevelEnd    int     `json:"levelEnd"`
-	Solves      int     `json:"solves"`
-	StreakWeeks int     `json:"streakWeeks"`
-	Downloads   int     `json:"downloads"`
-	Hosted      int     `json:"hosted"`
-	Challenge   int     `json:"challenges"`
-	SolvedLabs  []Solve `json:"solvedLabs"`
+	ClientID     string  `json:"clientId"`
+	Handle       string  `json:"handle"`
+	AvatarID     string  `json:"avatarId,omitempty"`
+	AvatarName   string  `json:"avatarName,omitempty"`
+	AvatarURL    string  `json:"avatarUrl,omitempty"`
+	XP           int     `json:"xp"`
+	Level        int     `json:"level"`
+	Rank         string  `json:"rank"`
+	RankGrade    string  `json:"rankGrade"`
+	RankLabel    string  `json:"rankLabel"`
+	RankPosition int     `json:"rankPosition,omitempty"`
+	XPIntoLevel  int     `json:"xpIntoLevel"`
+	XPForNext    int     `json:"xpForNext"`
+	LevelStart   int     `json:"levelStart"`
+	LevelEnd     int     `json:"levelEnd"`
+	Solves       int     `json:"solves"`
+	StreakWeeks  int     `json:"streakWeeks"`
+	Downloads    int     `json:"downloads"`
+	Hosted       int     `json:"hosted"`
+	Challenge    int     `json:"challenges"`
+	SolvedLabs   []Solve `json:"solvedLabs"`
 }
 
 type LeaderRow struct {
-	Rank    int    `json:"rank"`
-	Handle  string `json:"handle"`
-	Country string `json:"country"`
-	XP      int    `json:"xp"`
-	You     bool   `json:"you"`
+	Rank      int    `json:"rank"`
+	Handle    string `json:"handle"`
+	Country   string `json:"country"`
+	XP        int    `json:"xp"`
+	Level     int    `json:"level"`
+	RankName  string `json:"rankName"`
+	RankGrade string `json:"rankGrade"`
+	RankLabel string `json:"rankLabel"`
+	You       bool   `json:"you"`
 }
 
 type LeaderYou struct {
-	Handle string `json:"handle"`
-	XP     int    `json:"xp"`
-	Rank   int    `json:"rank"`
+	Handle    string `json:"handle"`
+	XP        int    `json:"xp"`
+	Rank      int    `json:"rank"`
+	Level     int    `json:"level"`
+	RankName  string `json:"rankName"`
+	RankGrade string `json:"rankGrade"`
+	RankLabel string `json:"rankLabel"`
 }
 
 type Leaderboard struct {

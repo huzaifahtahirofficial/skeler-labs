@@ -1654,6 +1654,13 @@ kbd {
 .lb-handle strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .country { color: var(--muted-2); font-family: var(--font-mono); font-size: 9px; }
 .lb-xp { color: var(--white); font-family: var(--font-mono); font-size: 11px; }
+.lb-tier {
+  margin-right: 8px;
+  color: var(--muted-2);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
 
 .lb-you-label {
   padding: 1px 5px;

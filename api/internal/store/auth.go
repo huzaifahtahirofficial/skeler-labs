@@ -118,7 +118,7 @@ func (s *Store) EnsureAdmin(ctx context.Context, email, password string) error {
 		if hashErr != nil {
 			return fmt.Errorf("hash bootstrap admin password: %w", hashErr)
 		}
-		_, err = s.CreateUser(ctx, email, HandleFromEmail(email), string(hash), "admin")
+		_, err = s.CreateUser(ctx, email, HandleFromEmail(email), string(hash), "admin", "")
 		if err != nil && !errors.Is(err, ErrEmailTaken) {
 			return fmt.Errorf("create bootstrap admin: %w", err)
 		}
@@ -136,28 +136,113 @@ func (s *Store) EnsureAdmin(ctx context.Context, email, password string) error {
 }
 
 // CreateUser inserts an account. The caller supplies an already-hashed
-// password; client ids and handles are generated here.
-func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, role string) (User, error) {
+// password. When clientID is a valid, unclaimed browser id the account adopts
+// it, so progress earned before registering follows the user; otherwise a new
+// id is generated.
+func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, role, clientID string) (User, error) {
 	email = strings.TrimSpace(email)
 	if role != "admin" {
 		role = "member"
 	}
 
-	var id string
-	err := s.pool.QueryRow(ctx, `
-		insert into users (email, email_key, handle, password_hash, role, client_id)
-		values ($1, $2, $3, $4, $5, $6)
-		returning id::text`,
-		email, NormalizeEmail(email), handle, passwordHash, role, NewClientID(),
-	).Scan(&id)
+	insert := func(cid string) (string, error) {
+		var id string
+		err := s.pool.QueryRow(ctx, `
+			insert into users (email, email_key, handle, password_hash, role, client_id)
+			values ($1, $2, $3, $4, $5, $6)
+			returning id::text`,
+			email, NormalizeEmail(email), handle, passwordHash, role, cid,
+		).Scan(&id)
+		return id, err
+	}
+
+	adopted := s.unclaimedClientID(ctx, clientID)
+	if adopted == "" {
+		adopted = NewClientID()
+	}
+	id, err := insert(adopted)
+	var pgErr *pgconn.PgError
+	if err != nil && errors.As(err, &pgErr) && pgErr.Code == "23505" &&
+		pgErr.ConstraintName == "users_client_id_key" {
+		// A racing request claimed the browser id between the check and the
+		// insert; retry once with a fresh one. An email collision is final.
+		id, err = insert(NewClientID())
+	}
 	if err != nil {
-		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			return User{}, ErrEmailTaken
 		}
 		return User{}, fmt.Errorf("create user: %w", err)
 	}
 	return s.UserByID(ctx, id)
+}
+
+// unclaimedClientID returns clientID when it is a plausible browser id that no
+// account owns yet, and an empty string otherwise.
+func (s *Store) unclaimedClientID(ctx context.Context, clientID string) string {
+	clientID = strings.TrimSpace(clientID)
+	if len(clientID) < 8 || len(clientID) > 64 {
+		return ""
+	}
+	var owned bool
+	if err := s.pool.QueryRow(ctx,
+		`select exists(select 1 from users where client_id = $1)`, clientID,
+	).Scan(&owned); err != nil || owned {
+		return ""
+	}
+	return clientID
+}
+
+// MergeClientProgress moves solves and staged flags earned anonymously on this
+// browser into the account. A client id already owned by another account is
+// never merged, so one browser cannot absorb another account's progress.
+func (s *Store) MergeClientProgress(ctx context.Context, from, to string) error {
+	from = strings.TrimSpace(from)
+	to = strings.TrimSpace(to)
+	if from == "" || to == "" || from == to {
+		return nil
+	}
+	var owned, hasProgress bool
+	if err := s.pool.QueryRow(ctx, `
+		select exists(select 1 from users where client_id = $1),
+		       exists(select 1 from solves where client_id = $1)
+		       or exists(select 1 from lab_stages where client_id = $1)`,
+		from,
+	).Scan(&owned, &hasProgress); err != nil {
+		return fmt.Errorf("merge client check: %w", err)
+	}
+	if owned || !hasProgress {
+		return nil
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("merge begin: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `
+		insert into solves (client_id, lab_id, points, solved_at)
+		select $2, lab_id, points, solved_at from solves where client_id = $1
+		on conflict (client_id, lab_id) do nothing`, from, to); err != nil {
+		return fmt.Errorf("merge solves: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		insert into lab_stages (client_id, lab_id, stage, solved_at)
+		select $2, lab_id, stage, solved_at from lab_stages where client_id = $1
+		on conflict (client_id, lab_id, stage) do nothing`, from, to); err != nil {
+		return fmt.Errorf("merge stages: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `delete from solves where client_id = $1`, from); err != nil {
+		return fmt.Errorf("merge clear solves: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `delete from lab_stages where client_id = $1`, from); err != nil {
+		return fmt.Errorf("merge clear stages: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("merge commit: %w", err)
+	}
+	return nil
 }
 
 // UserByEmail returns the account and its password hash for login checks.

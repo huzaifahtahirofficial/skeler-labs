@@ -232,7 +232,7 @@
             (user.role === "admin" ? "ADMINISTRATOR" : "OPERATOR") + "</span>" +
           "<h2>" + S.escape(p.handle) + "</h2>" +
           '<p class="profile-email">' + S.escape(user.email) + "</p>" +
-          '<span class="rank-tag">' + S.icon("shield") + S.escape(p.rank) + "</span>" +
+          '<span class="rank-tag">' + S.icon("shield") + S.escape(S.rankLabel(p)) + "</span>" +
         "</div>" +
       "</div>" +
       '<div class="rank-level">Level <strong>' + p.level + "</strong></div>" +

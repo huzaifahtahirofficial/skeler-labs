@@ -21,7 +21,9 @@
           (row.country ? '<span class="country">' + S.escape(row.country) + "</span>" : "") +
           (row.you ? '<span class="lb-you-label">YOU</span>' : "") +
         "</span>" +
-        '<span class="lb-xp">' + S.formatCount(row.xp) + " XP</span>" +
+        '<span class="lb-xp">' +
+          (row.rankLabel ? '<span class="lb-tier">' + S.escape(row.rankLabel) + "</span>" : "") +
+          S.formatCount(row.xp) + " XP</span>" +
       "</div>"
     );
   }
@@ -33,7 +35,10 @@
     }
     let rows = lb.leaders.map(rowHTML).join("");
     if (lb.you && !lb.leaders.some(function (row) { return row.you; })) {
-      rows += rowHTML({ rank: lb.you.rank, handle: lb.you.handle, xp: lb.you.xp, you: true });
+      rows += rowHTML({
+        rank: lb.you.rank, handle: lb.you.handle, xp: lb.you.xp,
+        rankLabel: lb.you.rankLabel, you: true,
+      });
     }
     boardEl.innerHTML = rows;
     S.icons(boardEl);
@@ -44,7 +49,7 @@
     dossierEl.innerHTML =
       S.icon("skull", "sigil") +
       '<div class="rank-level">Level <strong>' + p.level + "</strong></div>" +
-      '<div class="cycle-rank" style="margin-top:0">' + S.escape((p.rank || "Initiate").toUpperCase()) + "</div>" +
+      '<div class="cycle-rank" style="margin-top:0">' + S.escape(S.rankLabel(p).toUpperCase()) + "</div>" +
       '<div class="progress-block">' +
         '<div class="progress-label"><span>Next level</span>' +
           '<span class="tag">' + S.formatCount(p.xpIntoLevel) + " / " + S.formatCount(p.xpForNext) + " XP</span></div>" +
