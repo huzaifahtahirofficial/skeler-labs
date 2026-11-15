@@ -29,7 +29,7 @@
           '<span class="agent-mini-go">' + S.icon("chevronRight") + "</span>" +
         "</a>"
       : '<a class="agent-mini" href="account.html" data-agent-mini>' +
-          '<span data-agent-avatar>' + S.avatar(user.handle) + "</span>" +
+          '<span data-agent-avatar>' + S.avatar(user) + "</span>" +
           '<span class="agent-mini-info">' +
             '<strong data-agent-handle>' + S.escape(user.handle) + "</strong>" +
             '<span data-agent-meta>Level — · Initiate</span>' +
@@ -115,7 +115,7 @@
         "</div>"
       : '<div class="account-menu" data-account-menu>' +
           '<button class="agent-pill" type="button" data-account-toggle aria-haspopup="menu" aria-expanded="false">' +
-            '<span data-agent-avatar-pill>' + S.avatar(user.handle, "sm") + "</span>" +
+            '<span data-agent-avatar-pill>' + S.avatar(user, "sm") + "</span>" +
             '<span class="handle" data-agent-handle-pill>' + S.escape(user.handle) + "</span>" +
             S.icon("chevronDown") +
           "</button>" +
@@ -164,9 +164,9 @@
     );
   }
 
-  function setAvatar(selector, handle, size) {
+  function setAvatar(selector, subject, size) {
     document.querySelectorAll(selector).forEach(function (el) {
-      el.innerHTML = S.avatar(handle, size);
+      el.innerHTML = S.avatar(subject, size);
     });
   }
 
@@ -188,8 +188,8 @@
   function applyProfile(profile) {
     if (!profile) return;
     S.state.profile = profile;
-    setAvatar("[data-agent-avatar]", profile.handle, "");
-    setAvatar("[data-agent-avatar-pill]", profile.handle, "sm");
+    setAvatar("[data-agent-avatar]", profile, "");
+    setAvatar("[data-agent-avatar-pill]", profile, "sm");
     setText("[data-agent-handle]", profile.handle);
     setText("[data-agent-handle-pill]", profile.handle);
     setText("[data-agent-meta]", "Level " + profile.level + " · " + profile.rank + " · " + S.formatXP(profile.xp));

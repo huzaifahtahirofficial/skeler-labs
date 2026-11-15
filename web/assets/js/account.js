@@ -24,6 +24,13 @@
   const passwordMsg = document.querySelector("[data-password-msg]");
   const passwordSubmit = document.querySelector("[data-password-submit]");
 
+  const avatarCard = document.querySelector("[data-avatar-card]");
+  const avatarPicker = document.querySelector("[data-avatar-picker]");
+  const avatarClear = document.querySelector("[data-avatar-clear]");
+  const avatarMsg = document.querySelector("[data-avatar-msg]");
+
+  let avatars = [];
+
   let user = S.currentUser();
   const session = S.session();
 
@@ -100,6 +107,95 @@
     el.className = "form-msg" + (text ? " show" : "") + (kind ? " " + kind : "");
   }
 
+  /* -------------------------------------------------------------- avatars */
+
+  function selectedAvatarId() {
+    return (user && user.avatarId) || "";
+  }
+
+  function setAvatarBusy(busy) {
+    if (!avatarPicker) return;
+    avatarPicker.querySelectorAll("button").forEach(function (button) {
+      button.disabled = busy;
+    });
+    if (avatarClear) avatarClear.disabled = busy || !selectedAvatarId();
+  }
+
+  function renderAvatarPicker() {
+    if (!avatarPicker || !avatarCard) return;
+    avatarCard.setAttribute("aria-busy", "false");
+    if (!avatars.length) {
+      avatarPicker.innerHTML = '<p class="muted avatar-empty">The avatar library is empty. An administrator can add portraits from the admin portal.</p>';
+      return;
+    }
+    const current = selectedAvatarId();
+    avatarPicker.innerHTML = avatars
+      .map(function (option) {
+        const active = option.id === current;
+        return (
+          '<button type="button" class="avatar-choice' + (active ? " is-selected" : "") + '"' +
+            ' data-avatar-id="' + S.escape(option.id) + '" aria-pressed="' + (active ? "true" : "false") + '"' +
+            ' title="' + S.escape(option.name) + '">' +
+            '<span class="avatar has-img"><img src="' + S.escape(option.imageUrl) +
+              '" alt="" loading="lazy" decoding="async"></span>' +
+            '<span class="avatar-choice-name">' + S.escape(option.name) + "</span>" +
+            (active ? '<span class="avatar-choice-check">' + S.icon("check") + "</span>" : "") +
+          "</button>"
+        );
+      })
+      .join("");
+    setAvatarBusy(false);
+  }
+
+  function applyAvatarToChrome() {
+    if (!user) return;
+    document.querySelectorAll("[data-agent-avatar]").forEach(function (el) {
+      el.innerHTML = S.avatar(user);
+    });
+    document.querySelectorAll("[data-agent-avatar-pill]").forEach(function (el) {
+      el.innerHTML = S.avatar(user, "sm");
+    });
+    const profile = S.state.profile;
+    if (profile) {
+      profile.avatarId = user.avatarId || "";
+      profile.avatarName = user.avatarName || "";
+      profile.avatarUrl = user.avatarUrl || "";
+      renderProfile(profile);
+    }
+  }
+
+  async function chooseAvatar(id) {
+    if (!user || id === selectedAvatarId()) return;
+    setAvatarBusy(true);
+    setMsg(avatarMsg, "", "");
+    try {
+      const data = await S.api("/api/auth/profile/avatar", {
+        method: "PATCH",
+        body: JSON.stringify({ avatarId: id }),
+      });
+      user = data.user;
+      S.updateUser(user);
+      applyAvatarToChrome();
+      renderAvatarPicker();
+      setMsg(avatarMsg, id ? "Profile picture updated." : "Switched back to initials.", "ok");
+    } catch (err) {
+      setMsg(avatarMsg, err.message || "Could not update the profile picture.", "bad");
+      setAvatarBusy(false);
+    }
+  }
+
+  if (avatarPicker) {
+    avatarPicker.addEventListener("click", function (event) {
+      const choice = event.target.closest("[data-avatar-id]");
+      if (choice) chooseAvatar(choice.getAttribute("data-avatar-id"));
+    });
+  }
+  if (avatarClear) {
+    avatarClear.addEventListener("click", function () {
+      chooseAvatar("");
+    });
+  }
+
   function roleLabel(role) {
     return role === "admin" ? "Administrator" : "Operator";
   }
@@ -126,7 +222,7 @@
     profileEl.setAttribute("aria-busy", "false");
     profileEl.innerHTML =
       '<div class="profile-identity">' +
-        '<span class="profile-avatar">' + S.avatar(p.handle, "lg") + "</span>" +
+        '<span class="profile-avatar">' + S.avatar(p, "lg") + "</span>" +
         '<div class="profile-copy">' +
           '<span class="tier-tag ' + (user.role === "admin" ? "ranked" : "") + '">' +
             (user.role === "admin" ? "ADMINISTRATOR" : "OPERATOR") + "</span>" +
@@ -219,14 +315,14 @@
         method: "PATCH",
         body: JSON.stringify({ handle: value }),
       });
-      const current = S.session();
-      S.setSession({ token: current.token, expiresAt: current.expiresAt, user: data.user });
+      user = data.user;
+      S.updateUser(user);
       document.querySelectorAll("[data-agent-handle]").forEach(function (el) { el.textContent = data.user.handle; });
       document.querySelectorAll("[data-agent-handle-pill], [data-agent-handle-menu]").forEach(function (el) {
         el.textContent = data.user.handle;
       });
       document.querySelectorAll("[data-agent-avatar], [data-agent-avatar-pill]").forEach(function (el) {
-        el.innerHTML = S.avatar(data.user.handle, el.hasAttribute("data-agent-avatar-pill") ? "sm" : "");
+        el.innerHTML = S.avatar(data.user, el.hasAttribute("data-agent-avatar-pill") ? "sm" : "");
       });
       setMsg(handleMsg, "Handle updated.", "ok");
       S.toast("Handle updated.", "ok");
@@ -288,17 +384,19 @@
       S.api("/api/profile"),
       S.api("/api/stats"),
       S.api("/api/auth/me"),
+      S.api("/api/avatars"),
     ]);
     if (results[1].status === "fulfilled") S.state.stats = results[1].value;
     if (results[2].status === "fulfilled" && results[2].value.user) {
       user = results[2].value.user;
-      const current = S.session();
-      if (current) {
-        S.setSession({ token: current.token, expiresAt: current.expiresAt, user: user });
-      }
+      S.updateUser(user);
       hydrateIdentity();
       renderMembership();
     }
+    if (results[3].status === "fulfilled") {
+      avatars = (results[3].value && results[3].value.items) || [];
+    }
+    renderAvatarPicker();
     if (results[0].status === "fulfilled") {
       renderProfile(results[0].value);
       renderProgress(results[0].value);

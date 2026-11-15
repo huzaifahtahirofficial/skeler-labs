@@ -231,9 +231,32 @@ type Solve struct {
 	SolvedAt  time.Time `json:"solvedAt"`
 }
 
+// AvatarOption is one portrait in the admin-curated avatar library.
+type AvatarOption struct {
+	ID        string `json:"id"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	ImageURL  string `json:"imageUrl"`
+	SortOrder int    `json:"sortOrder"`
+	IsActive  bool   `json:"isActive"`
+	Usage     int    `json:"usage"`
+}
+
+// AvatarInput is the validated payload for admin avatar create/update.
+type AvatarInput struct {
+	Slug      string
+	Name      string
+	ImageURL  string
+	SortOrder int
+	IsActive  bool
+}
+
 type Profile struct {
 	ClientID    string  `json:"clientId"`
 	Handle      string  `json:"handle"`
+	AvatarID    string  `json:"avatarId,omitempty"`
+	AvatarName  string  `json:"avatarName,omitempty"`
+	AvatarURL   string  `json:"avatarUrl,omitempty"`
 	XP          int     `json:"xp"`
 	Level       int     `json:"level"`
 	Rank        string  `json:"rank"`

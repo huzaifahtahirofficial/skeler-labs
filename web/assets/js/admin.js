@@ -54,6 +54,9 @@
   const seasonsEl = document.querySelector("[data-admin-seasons]");
   const seasonsCountEl = document.querySelector("[data-admin-seasons-count]");
   const seasonNewBtn = document.querySelector("[data-season-new]");
+  const avatarsEl = document.querySelector("[data-admin-avatars]");
+  const avatarsCountEl = document.querySelector("[data-admin-avatars-count]");
+  const avatarNewBtn = document.querySelector("[data-avatar-new]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -63,6 +66,7 @@
     labs: [],
     tracks: [],
     seasons: [],
+    avatars: [],
     users: [],
     overview: null,
     filter: "all",
@@ -466,6 +470,225 @@
   if (seasonNewBtn) {
     seasonNewBtn.addEventListener("click", function () {
       openSeasonDialog(null);
+    });
+  }
+
+  /* ---------------------------------------------------------------- avatars */
+
+  function renderAvatars() {
+    if (!avatarsEl) return;
+    const options = state.avatars;
+    if (avatarsCountEl) {
+      avatarsCountEl.textContent = options.length + " " + S.plural(options.length, "avatar");
+    }
+    if (!options.length) {
+      avatarsEl.innerHTML = '<p class="muted">No portraits yet. Add the first one for operators to pick.</p>';
+      return;
+    }
+    avatarsEl.innerHTML = options
+      .map(function (option) {
+        return (
+          '<article class="avatar-admin-item' + (option.isActive ? "" : " is-retired") + '">' +
+            '<span class="avatar has-img"><img src="' + S.escape(option.imageUrl) +
+              '" alt="" loading="lazy" decoding="async"></span>' +
+            '<div class="avatar-admin-copy">' +
+              "<strong>" + S.escape(option.name) + "</strong>" +
+              '<span class="mono">' + S.escape(option.slug) + " · order " + option.sortOrder + "</span>" +
+              "<span>" + option.usage + " " + S.plural(option.usage, "account") + "</span>" +
+            "</div>" +
+            '<div class="avatar-admin-actions">' +
+              '<span class="admin-status' + (option.isActive ? " is-live" : "") + '">' +
+                (option.isActive ? "Live" : "Retired") + "</span>" +
+              '<button class="btn btn-sm" type="button" data-avatar-edit data-id="' +
+                S.escape(option.id) + '">Edit</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-avatar-delete data-id="' +
+                S.escape(option.id) + '">Delete</button>' +
+            "</div>" +
+          "</article>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadAvatars() {
+    if (!avatarsEl) return;
+    try {
+      const data = await adminApi("/api/admin/avatars");
+      state.avatars = data.items || [];
+      renderAvatars();
+    } catch (err) {
+      if (authExpired(err)) return;
+      avatarsEl.innerHTML = '<p class="muted">Avatars unavailable. ' + S.escape(err.message || "") + "</p>";
+    }
+  }
+
+  function avatarById(id) {
+    return state.avatars.filter(function (option) {
+      return option.id === id;
+    })[0];
+  }
+
+  async function deleteAvatar(option) {
+    const ok = await confirmDialog({
+      title: "Delete this avatar?",
+      body:
+        "<strong>" + S.escape(option.name) + "</strong> will leave the library. " +
+        (option.usage
+          ? option.usage + " " + S.plural(option.usage, "account") + " using it fall back to initials."
+          : "No accounts use it yet.") +
+        " Retire it instead to keep existing selections visible.",
+      confirm: "Delete avatar",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/avatars/" + option.id, { method: "DELETE" });
+      S.toast("Avatar deleted.", "ok");
+      await loadAvatars();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  function openAvatarDialog(option) {
+    const editing = !!option;
+    const draft = option || {
+      slug: "",
+      name: "",
+      imageUrl: "",
+      sortOrder: 100,
+      isActive: true,
+    };
+
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card is-wide" role="dialog" aria-modal="true" aria-labelledby="avatar-dialog-title" novalidate>' +
+        '<span class="eyebrow">' + (editing ? "Edit avatar" : "New avatar") + "</span>" +
+        '<h3 id="avatar-dialog-title">' + (editing ? S.escape(draft.name) : "Add a portrait") + "</h3>" +
+        '<div class="modal-form">' +
+          '<div class="field-row">' +
+            inputField("slug", "Slug", draft.slug, 'placeholder="skull-bandana" spellcheck="false"') +
+            inputField("name", "Name", draft.name, 'placeholder="Bandana Skull" maxlength="60"') +
+          "</div>" +
+          inputField("imageUrl", "Image URL", draft.imageUrl,
+            'placeholder="/assets/img/avatars/skull-bandana.webp or https://…" spellcheck="false"') +
+          '<div class="field-row">' +
+            inputField("sortOrder", "Sort order", draft.sortOrder, 'type="number" min="0" max="1000" step="1"') +
+            checkField("isActive", "Show in the library", draft.isActive) +
+          "</div>" +
+          '<div class="avatar-preview">' +
+            '<span class="avatar has-img"><img data-avatar-preview-img' +
+              (draft.imageUrl ? ' src="' + S.escape(draft.imageUrl) + '"' : "") + ' alt=""></span>' +
+            "<span>Preview updates as you edit the URL.</span>" +
+          "</div>" +
+        "</div>" +
+        '<div class="form-msg" data-avatar-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-avatar-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-avatar-save>' +
+            (editing ? "Save avatar" : "Create avatar") + "</button>" +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = form.querySelector("[data-avatar-msg]");
+    const saveBtn = form.querySelector("[data-avatar-save]");
+    const previewImg = form.querySelector("[data-avatar-preview-img]");
+    const urlInput = form.querySelector('input[name="imageUrl"]');
+
+    if (urlInput) {
+      urlInput.addEventListener("input", function () {
+        const value = urlInput.value.trim();
+        if (value) {
+          previewImg.setAttribute("src", value);
+        } else {
+          previewImg.removeAttribute("src");
+        }
+      });
+    }
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-avatar-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = {
+        slug: fieldValue(form, "slug").trim().toLowerCase(),
+        name: fieldValue(form, "name").trim(),
+        imageUrl: fieldValue(form, "imageUrl").trim(),
+        sortOrder: parseInt(fieldValue(form, "sortOrder"), 10) || 0,
+        isActive: isChecked(form, "isActive"),
+      };
+      if (!/^[a-z0-9][a-z0-9-]{1,80}$/.test(payload.slug)) {
+        setMsg(msg, "Slug needs 2–81 lowercase letters, digits or hyphens.", "bad");
+        return;
+      }
+      if (!payload.name) {
+        setMsg(msg, "Give the avatar a display name.", "bad");
+        return;
+      }
+      if (!/^(https?:\/\/|\/)/.test(payload.imageUrl)) {
+        setMsg(msg, "Use an http(s) URL or a site-relative path starting with /.", "bad");
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        if (editing) {
+          await adminApi("/api/admin/avatars/" + option.id, {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await adminApi("/api/admin/avatars", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+        }
+        close();
+        S.toast(editing ? "Avatar updated." : "Avatar created.", "ok");
+        await loadAvatars();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message, "bad");
+      }
+    });
+
+    const slugInput = form.querySelector('input[name="slug"]');
+    if (slugInput) slugInput.focus();
+  }
+
+  if (avatarsEl) {
+    avatarsEl.addEventListener("click", function (event) {
+      const edit = event.target.closest("[data-avatar-edit]");
+      if (edit) {
+        const option = avatarById(edit.getAttribute("data-id"));
+        if (option) openAvatarDialog(option);
+        return;
+      }
+      const remove = event.target.closest("[data-avatar-delete]");
+      if (remove) {
+        const option = avatarById(remove.getAttribute("data-id"));
+        if (option) deleteAvatar(option);
+      }
+    });
+  }
+  if (avatarNewBtn) {
+    avatarNewBtn.addEventListener("click", function () {
+      openAvatarDialog(null);
     });
   }
 
@@ -1213,8 +1436,9 @@
         : '<span class="admin-sub">Free</span>';
     return (
       "<tr>" +
-        '<td><span class="admin-name">' + S.escape(user.email) + "</span>" +
-          '<span class="admin-sub">' + S.escape(user.handle) + " · joined " + S.escape(S.shortDate(user.createdAt)) + "</span></td>" +
+        '<td><div class="admin-user-cell">' + S.avatar(user, "sm") +
+          '<div><span class="admin-name">' + S.escape(user.email) + "</span>" +
+          '<span class="admin-sub">' + S.escape(user.handle) + " · joined " + S.escape(S.shortDate(user.createdAt)) + "</span></div></div></td>" +
         "<td>" + userRoleChip(user.role) + "</td>" +
         "<td>" + status + "</td>" +
         "<td>" + plan + "</td>" +
@@ -1377,6 +1601,7 @@
       await load();
       await loadUsers();
       await loadSeasons();
+      await loadAvatars();
       return;
     }
 
@@ -1392,6 +1617,7 @@
       await load();
       await loadUsers();
       await loadSeasons();
+      await loadAvatars();
     } catch (err) {
       state.token = "";
       if (err.status === 401) clearToken();

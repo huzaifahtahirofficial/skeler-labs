@@ -187,6 +187,16 @@
     return cachedSession;
   }
 
+  function updateUser(user) {
+    const session = readSession();
+    if (!session || !user) return session;
+    return setSession({
+      token: session.token,
+      expiresAt: session.expiresAt,
+      user: user,
+    });
+  }
+
   function clearSession() {
     cachedSession = null;
     try {
@@ -418,25 +428,22 @@
     return (clean.slice(0, 2) || "AG").toUpperCase();
   }
 
-  function hueFor(value) {
-    let hash = 0;
-    const str = String(value || "skeler");
-    for (let i = 0; i < str.length; i++) {
-      hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  function avatar(subject, size) {
+    // Accounts may pick a portrait from the admin-curated library. Without one
+    // the fallback is a flat stamped initials badge — no generated gradients.
+    const isObject = subject && typeof subject === "object";
+    const handle = isObject ? subject.handle || subject.name || "" : subject;
+    const url = isObject ? subject.avatarUrl || "" : "";
+    const cls = "avatar" + (size ? " " + size : "");
+    if (url) {
+      return (
+        '<span class="' + cls + ' has-img">' +
+          '<img src="' + escapeHtml(url) + '" alt="' + escapeHtml(handle) + '" loading="lazy" decoding="async">' +
+        "</span>"
+      );
     }
-    return hash % 360;
-  }
-
-  function avatar(handle, size) {
-    // The palette is strictly red, black and white, so avatars vary only in
-    // depth: a deterministic red tint over the black surface.
-    const hue = hueFor(handle);
-    const light = 38 + (hue % 16);
-    const style =
-      "--av-a:#14080a;--av-b:hsl(356 72% " + light + "%)";
     return (
-      '<span class="avatar ' + (size || "") + '" style="' + style + '" aria-hidden="true">' +
-      escapeHtml(initials(handle)) + "</span>"
+      '<span class="' + cls + '" aria-hidden="true">' + escapeHtml(initials(handle)) + "</span>"
     );
   }
 
@@ -709,6 +716,7 @@
     logout: logout,
     requireAuth: requireAuth,
     setSession: setSession,
+    updateUser: updateUser,
     clearSession: clearSession,
     safeNext: safeNext,
     loginPath: loginPath,

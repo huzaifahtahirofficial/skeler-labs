@@ -30,6 +30,9 @@ type User struct {
 	ClientID      string     `json:"clientId"`
 	Plan          string     `json:"plan"`
 	PlanExpiresAt *time.Time `json:"planExpiresAt,omitempty"`
+	AvatarID      string     `json:"avatarId,omitempty"`
+	AvatarName    string     `json:"avatarName,omitempty"`
+	AvatarURL     string     `json:"avatarUrl,omitempty"`
 	LastLoginAt   *time.Time `json:"lastLoginAt,omitempty"`
 	CreatedAt     time.Time  `json:"createdAt"`
 }
@@ -53,13 +56,30 @@ type AdminUser struct {
 
 const userColumns = `
     u.id::text, u.email, u.handle, u.role, u.status, u.client_id,
-    u.plan, u.plan_expires_at, u.last_login_at, u.created_at`
+    u.plan, u.plan_expires_at, u.last_login_at, u.created_at,
+    coalesce(u.avatar_id::text, ''),
+    coalesce((select av.name from avatar_options av where av.id = u.avatar_id), ''),
+    coalesce((select av.image_url from avatar_options av where av.id = u.avatar_id), '')`
 
 func scanUser(row scanner) (User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
-		&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt)
+		&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt,
+		&u.AvatarID, &u.AvatarName, &u.AvatarURL)
 	return u, err
+}
+
+// UserByID resolves an account with its avatar fields populated.
+func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
+	u, err := scanUser(s.pool.QueryRow(ctx,
+		`select `+userColumns+` from users u where u.id::text = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("user by id: %w", err)
+	}
+	return u, nil
 }
 
 func NormalizeEmail(email string) string {
@@ -123,14 +143,13 @@ func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, rol
 		role = "member"
 	}
 
-	var u User
+	var id string
 	err := s.pool.QueryRow(ctx, `
 		insert into users (email, email_key, handle, password_hash, role, client_id)
 		values ($1, $2, $3, $4, $5, $6)
-		returning id::text, email, handle, role, status, client_id, plan, plan_expires_at, last_login_at, created_at`,
+		returning id::text`,
 		email, NormalizeEmail(email), handle, passwordHash, role, NewClientID(),
-	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt)
+	).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -138,7 +157,7 @@ func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, rol
 		}
 		return User{}, fmt.Errorf("create user: %w", err)
 	}
-	return u, nil
+	return s.UserByID(ctx, id)
 }
 
 // UserByEmail returns the account and its password hash for login checks.
@@ -149,7 +168,8 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, er
 		select `+userColumns+`, u.password_hash
 		from users u where u.email_key = $1`, NormalizeEmail(email),
 	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt, &hash)
+		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt,
+		&u.AvatarID, &u.AvatarName, &u.AvatarURL, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, "", ErrNotFound
 	}
@@ -233,21 +253,47 @@ func (s *Store) UpdatePassword(ctx context.Context, userID, passwordHash string)
 
 // UpdateHandle changes the public display handle.
 func (s *Store) UpdateHandle(ctx context.Context, userID, handle string) (User, error) {
-	var u User
-	err := s.pool.QueryRow(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		update users set handle = $2, updated_at = now()
-		where id::text = $1
-		returning id::text, email, handle, role, status, client_id, plan, plan_expires_at, last_login_at, created_at`,
+		where id::text = $1`,
 		userID, handle,
-	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, ErrNotFound
-	}
+	)
 	if err != nil {
 		return User{}, fmt.Errorf("update handle: %w", err)
 	}
-	return u, nil
+	if tag.RowsAffected() == 0 {
+		return User{}, ErrNotFound
+	}
+	return s.UserByID(ctx, userID)
+}
+
+// SetUserAvatar points an account at an active library option. An empty id
+// clears the selection and falls back to the initials avatar.
+func (s *Store) SetUserAvatar(ctx context.Context, userID, avatarID string) (User, error) {
+	if avatarID != "" {
+		var active bool
+		err := s.pool.QueryRow(ctx,
+			`select is_active from avatar_options where id::text = $1`, avatarID,
+		).Scan(&active)
+		if errors.Is(err, pgx.ErrNoRows) || !active {
+			return User{}, ErrNotFound
+		}
+		if err != nil {
+			return User{}, fmt.Errorf("avatar lookup: %w", err)
+		}
+	}
+	tag, err := s.pool.Exec(ctx, `
+		update users set avatar_id = nullif($2, '')::uuid, updated_at = now()
+		where id::text = $1`,
+		userID, avatarID,
+	)
+	if err != nil {
+		return User{}, fmt.Errorf("update avatar: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return User{}, ErrNotFound
+	}
+	return s.UserByID(ctx, userID)
 }
 
 func (s *Store) TouchLogin(ctx context.Context, userID string) {
@@ -274,6 +320,7 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 		var u AdminUser
 		if err := rows.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
 			&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt,
+			&u.AvatarID, &u.AvatarName, &u.AvatarURL,
 			&u.XP, &u.Solves, &u.Sessions,
 		); err != nil {
 			return nil, fmt.Errorf("scan admin user: %w", err)
@@ -285,25 +332,22 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 
 // AdminUpdateUser changes an account's role, status and membership plan.
 func (s *Store) AdminUpdateUser(ctx context.Context, id, role, status, plan string, planExpiresAt *time.Time) (User, error) {
-	var u User
-	err := s.pool.QueryRow(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		update users
 		   set role = $2, status = $3, plan = $4, plan_expires_at = $5, updated_at = now()
-		 where id::text = $1
-		returning id::text, email, handle, role, status, client_id, plan, plan_expires_at, last_login_at, created_at`,
+		 where id::text = $1`,
 		id, role, status, plan, planExpiresAt,
-	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
-		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, ErrNotFound
-	}
+	)
 	if err != nil {
 		return User{}, fmt.Errorf("update user: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return User{}, ErrNotFound
 	}
 	if status != "active" {
 		_, _ = s.pool.Exec(ctx, `delete from sessions where user_id::text = $1`, id)
 	}
-	return u, nil
+	return s.UserByID(ctx, id)
 }
 
 // HandleFromEmail derives a readable default handle from an email address.

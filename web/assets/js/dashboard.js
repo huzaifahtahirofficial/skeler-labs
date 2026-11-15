@@ -39,7 +39,7 @@
 
     return (
       '<div class="dash-identity">' +
-        S.avatar(p.handle, "lg") +
+        S.avatar(p, "lg") +
         '<div class="dash-id-copy">' +
           '<span class="eyebrow">' + S.escape(season) + ' <span class="slash">/</span> Operator</span>' +
           "<h1>" + S.escape(p.handle) + "</h1>" +

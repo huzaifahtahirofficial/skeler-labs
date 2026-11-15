@@ -49,6 +49,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/labs/{slug}/complete", a.requireAuth(a.handleComplete))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
+	mux.HandleFunc("GET /api/avatars", a.handleAvatars)
 	mux.HandleFunc("GET /api/profile", a.requireAuth(a.handleProfile))
 	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
 
@@ -57,6 +58,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/auth/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/auth/me", a.handleMe)
 	mux.HandleFunc("PATCH /api/auth/profile", a.requireAuth(a.handleUpdateProfile))
+	mux.HandleFunc("PATCH /api/auth/profile/avatar", a.requireAuth(a.handleUpdateAvatar))
 	mux.HandleFunc("POST /api/auth/password", a.requireAuth(a.handleChangePassword))
 
 	mux.HandleFunc("GET /api/admin/session", a.requireAdmin(a.handleAdminSession))
@@ -71,6 +73,11 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/admin/seasons", a.requireAdmin(a.handleAdminCreateSeason))
 	mux.HandleFunc("PUT /api/admin/seasons/{id}", a.requireAdmin(a.handleAdminUpdateSeason))
 	mux.HandleFunc("DELETE /api/admin/seasons/{id}", a.requireAdmin(a.handleAdminDeleteSeason))
+
+	mux.HandleFunc("GET /api/admin/avatars", a.requireAdmin(a.handleAdminAvatars))
+	mux.HandleFunc("POST /api/admin/avatars", a.requireAdmin(a.handleAdminCreateAvatar))
+	mux.HandleFunc("PUT /api/admin/avatars/{id}", a.requireAdmin(a.handleAdminUpdateAvatar))
+	mux.HandleFunc("DELETE /api/admin/avatars/{id}", a.requireAdmin(a.handleAdminDeleteAvatar))
 
 	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, a.withAuth(mux))))
 }
@@ -106,11 +113,13 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/labs/{slug}/download-ticket (bearer)",
 			"GET /api/tracks",
 			"GET /api/seasons",
+			"GET /api/avatars",
 			"POST /api/auth/register",
 			"POST /api/auth/login",
 			"POST /api/auth/logout",
 			"GET /api/auth/me",
 			"PATCH /api/auth/profile (bearer)",
+			"PATCH /api/auth/profile/avatar (bearer)",
 			"POST /api/auth/password (bearer)",
 			"GET /api/profile (bearer)",
 			"GET /api/leaderboard",
@@ -127,6 +136,10 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/seasons (bearer)",
 			"PUT /api/admin/seasons/{id} (bearer)",
 			"DELETE /api/admin/seasons/{id} (bearer)",
+			"GET /api/admin/avatars (bearer)",
+			"POST /api/admin/avatars (bearer)",
+			"PUT /api/admin/avatars/{id} (bearer)",
+			"DELETE /api/admin/avatars/{id} (bearer)",
 		},
 	})
 }
@@ -486,6 +499,9 @@ func (a *API) handleProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	if user := userFrom(r); user != nil {
 		profile.Handle = user.Handle
+		profile.AvatarID = user.AvatarID
+		profile.AvatarName = user.AvatarName
+		profile.AvatarURL = user.AvatarURL
 	}
 	writeJSON(w, http.StatusOK, profile)
 }
