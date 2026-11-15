@@ -72,17 +72,49 @@ func (a *API) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		if a.cfg.AdminToken != "" {
-			token := bearerToken(r)
-			if subtle.ConstantTimeCompare([]byte(token), []byte(a.cfg.AdminToken)) == 1 {
-				next(w, r)
-				return
-			}
+		if a.tokenMatches(bearerToken(r), a.cfg.AdminToken) {
+			next(w, r)
+			return
 		}
 
 		w.Header().Set("WWW-Authenticate", `Bearer realm="skeler-admin"`)
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in with an administrator account to continue.")
 	}
+}
+
+// requireMaintenance gates the two scheduled endpoints (receipt purge and mail
+// drain). It accepts the same credentials as requireAdmin plus the narrower
+// MAINTENANCE_TOKEN, which is valid nowhere else: if that token leaks, the
+// blast radius is deleting expired receipts and flushing a retry queue.
+func (a *API) requireMaintenance(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if user := userFrom(r); user != nil {
+			if user.Role == "admin" {
+				next(w, r)
+				return
+			}
+			writeError(w, http.StatusForbidden, "admin_required", "This account does not have administrator access.")
+			return
+		}
+
+		token := bearerToken(r)
+		if a.tokenMatches(token, a.cfg.AdminToken) || a.tokenMatches(token, a.cfg.MaintenanceToken) {
+			next(w, r)
+			return
+		}
+
+		w.Header().Set("WWW-Authenticate", `Bearer realm="skeler-admin"`)
+		writeError(w, http.StatusUnauthorized, "unauthorized", "A maintenance or administrator token is required.")
+	}
+}
+
+// tokenMatches compares a presented bearer token with a configured secret in
+// constant time and treats an empty configured value as "not enabled".
+func (a *API) tokenMatches(presented, configured string) bool {
+	if configured == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(presented), []byte(configured)) == 1
 }
 
 func bearerToken(r *http.Request) string {

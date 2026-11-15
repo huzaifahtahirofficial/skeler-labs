@@ -174,6 +174,41 @@
     );
   }
 
+  // Payment is gated on a confirmed address: the receipt and any refund
+  // instructions are mailed there, so a typo would leak them to a stranger.
+  function verifyPanel() {
+    return (
+      '<div class="card-head"><h2>Upload payment proof</h2><span>Verification required</span></div>' +
+      '<div class="upgrade-auth">' +
+        '<span class="upgrade-auth-icon">' + S.icon("shield") + "</span>" +
+        "<p>Confirm <strong>" + S.escape(user.email) + "</strong> before paying. Receipts, approval " +
+          "notices and refund instructions are sent to that address.</p>" +
+        '<button class="btn btn-primary" type="button" data-proof-verify>' + S.icon("receipt") +
+          "Send verification link</button>" +
+        '<a class="btn btn-sm btn-ghost" href="account.html#email-verification">Review account email</a>' +
+      "</div>" +
+      '<div class="form-msg" data-proof-verify-msg role="status"></div>'
+    );
+  }
+
+  function wireVerifyPanel() {
+    const button = uploadEl.querySelector("[data-proof-verify]");
+    const msg = uploadEl.querySelector("[data-proof-verify-msg]");
+    if (!button) return;
+    button.addEventListener("click", async function () {
+      button.disabled = true;
+      setMsg(msg, "Sending the verification link…", "");
+      try {
+        const data = await S.api("/api/auth/verification/resend", { method: "POST" });
+        setMsg(msg, data.message || "Verification email sent. Check your inbox and spam folder.", "ok");
+        button.textContent = "Link sent";
+      } catch (err) {
+        button.disabled = false;
+        setMsg(msg, err.message || "Could not send the verification email.", "bad");
+      }
+    });
+  }
+
   function renderVoucher() {
     if (!voucherEl) return;
     voucherEl.setAttribute("aria-busy", "false");
@@ -206,6 +241,13 @@
     if (!user) {
       uploadEl.innerHTML = authPanel("Verify a payment",
         "Payments are verified against an account. Sign in before attaching the receipt.");
+      return;
+    }
+    // The receipt grants access and carries refund instructions, so the address
+    // it is mailed to must already belong to this operator.
+    if (!user.emailVerifiedAt) {
+      uploadEl.innerHTML = verifyPanel();
+      wireVerifyPanel();
       return;
     }
     const months = [1, 2, 3, 6, 12].map(function (n) {
@@ -452,6 +494,19 @@
         updateQuote();
         loadHistory();
       } catch (err) {
+        if (err && err.code === "email_unverified") {
+          // The cached session can be older than the server state; refresh and
+          // show the verification gate instead of a dead upload form.
+          try {
+            const me = await S.api("/api/auth/me");
+            if (me && me.user) {
+              user = me.user;
+              S.updateUser(user);
+            }
+          } catch (_) { /* keep the cached user */ }
+          renderUpload();
+          return;
+        }
         setMsg(msg, err.message || "The receipt could not be uploaded. Try again.", "bad");
       } finally {
         button.disabled = false;

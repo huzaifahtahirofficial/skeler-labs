@@ -256,6 +256,14 @@ func (a *API) handleResendVerification(w http.ResponseWriter, r *http.Request) {
 			"Email delivery is not configured yet. Contact support to verify manually.")
 		return
 	}
+	// A verified account can only be asked once per click, but a scripted caller
+	// could otherwise aim the resend at an inbox that is not theirs. The per-IP
+	// ceiling bounds that regardless of how many accounts are used.
+	if ok, retry := a.limiter.allow("verify-resend-ip:"+clientIP(r), 10, time.Hour); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many verification emails from this network. Try again later.")
+		return
+	}
 	if ok, retry := a.limiter.allow("verify-resend:"+user.ID, 3, 15*time.Minute); !ok {
 		w.Header().Set("Retry-After", retrySeconds(retry))
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "A link was sent recently. Check your inbox, then try again in a few minutes.")

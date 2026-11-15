@@ -2005,7 +2005,8 @@
         '<div class="modal-form">' +
           '<label class="field"><span class="field-label">Note for the operator</span>' +
             '<textarea name="note" maxlength="500" rows="3" placeholder="The receipt could not be verified."></textarea></label>' +
-          '<p class="form-hint">The note appears in the operator\'s payment history. They can upload a new receipt.</p>' +
+          '<p class="form-hint">Sent verbatim to the operator in the rejection email and shown in their payment history. ' +
+            "Write it as a customer-facing explanation of what to fix, not an internal note.</p>" +
         "</div>" +
         '<div class="form-msg" data-reject-msg role="alert"></div>' +
         '<div class="modal-actions">' +

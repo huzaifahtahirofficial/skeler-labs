@@ -17,6 +17,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  issues: write
 
 concurrency:
   group: keep-warm
@@ -27,21 +29,54 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 358
     steps:
+      # GitHub disables scheduled workflows after 60 days without repository
+      # activity, and a disabled schedule is silent. If the daily retention run
+      # has not succeeded in two days, raise the same issue the retention job
+      # opens on failure so the problem is visible before this job stops too.
+      - name: Warn when the daily retention job stops running
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh run list --workflow receipt-retention.yml --status success \
+            --limit 1 --json createdAt --jq '.[0].createdAt // empty' 2>/dev/null || true)
+          if [ -z "$last" ]; then
+            echo "No successful receipt-retention run recorded yet."
+            exit 0
+          fi
+          age=$(( $(date -u +%s) - $(date -u -d "$last" +%s) ))
+          echo "last successful retention run: $last (${age}s ago)"
+          if [ "$age" -le 172800 ]; then
+            exit 0
+          fi
+          gh label create retention-failure \
+            --color B60205 --description "Receipt retention or mail retry failed" \
+            2>/dev/null || true
+          body="The daily retention workflow has not succeeded in $((age / 3600)) hours. GitHub disables scheduled workflows after 60 days without repository activity, so check Actions → Receipt retention and re-enable the schedule. The keep-warm job still purges every six hours meanwhile."
+          number=$(gh issue list --label retention-failure --state open --limit 1 \
+            --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "Receipt retention has stopped running" \
+              --label retention-failure --body "$body"
+          fi
+
       # Run the sweep first: the ping loop below holds the job open for almost
       # six hours, and it exits early if the API stops answering. Purging at
       # the start keeps retention exact even when the rest of the run fails.
       - name: Purge expired payment receipts
         env:
-          SKELER_ADMIN_TOKEN: ${{ secrets.SKELER_ADMIN_TOKEN }}
+          MAINTENANCE_TOKEN: ${{ secrets.SKELER_MAINTENANCE_TOKEN }}
         run: |
-          if [ -z "$SKELER_ADMIN_TOKEN" ]; then
-            echo "SKELER_ADMIN_TOKEN is not set; skipping purge."
+          if [ -z "$MAINTENANCE_TOKEN" ]; then
+            echo "SKELER_MAINTENANCE_TOKEN is not set; skipping purge."
             exit 0
           fi
           PURGE_URL="https://skeler-labs-api.onrender.com/api/admin/payments/purge"
           PURGE_CODE=$(curl -sS -o /dev/null -w '%{http_code}' \
             -X POST "$PURGE_URL" \
-            -H "Authorization: Bearer $SKELER_ADMIN_TOKEN" \
+            -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
             --max-time 30 || echo 000)
           echo "$(date -u +%FT%TZ) purge -> $PURGE_CODE"
           if [ "$PURGE_CODE" != "200" ]; then

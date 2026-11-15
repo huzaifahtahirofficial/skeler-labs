@@ -1,0 +1,104 @@
+name: Receipt retention and mail retry
+
+# Two promises depend on a job that runs without anyone opening the portal:
+#
+#   - Payment screenshots are deleted after 3 business days (migration 010 and
+#     the boot sweep do the work; this schedule guarantees a run even when the
+#     API stays asleep).
+#   - Payment email that failed delivery is retried from the outbox.
+#
+# Both endpoints need the SKELER_MAINTENANCE_TOKEN secret, a purge/drain-only
+# credential; the full admin token is deliberately not stored in Actions. The
+# job fails loudly on a non-200 so a broken schedule is visible in the Actions
+# tab instead of silently promising a deletion that never happens.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: receipt-retention
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MAINTENANCE_TOKEN: ${{ secrets.SKELER_MAINTENANCE_TOKEN }}
+      API_URL: https://skeler-labs-api.onrender.com
+    steps:
+      - name: Purge expired payment receipts
+        run: |
+          if [ -z "$MAINTENANCE_TOKEN" ]; then
+            echo "::error::Set the SKELER_MAINTENANCE_TOKEN repository secret; retention cannot be enforced."
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o purge.json -w '%{http_code}' \
+              -X POST "$API_URL/api/admin/payments/purge" \
+              -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+              --max-time 120 || echo 000)
+            echo "$(date -u +%FT%TZ) purge attempt $attempt -> $code"
+            if [ "$code" = "200" ]; then
+              break
+            fi
+            sleep 20
+          done
+          cat purge.json 2>/dev/null || true
+          if [ "$code" != "200" ]; then
+            echo "::error::receipt purge returned $code; screenshots older than 3 business days may still exist."
+            exit 1
+          fi
+
+      - name: Flush payment email retries
+        run: |
+          code=$(curl -sS -o drain.json -w '%{http_code}' \
+            -X POST "$API_URL/api/admin/mail/drain" \
+            -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+            --max-time 120 || echo 000)
+          echo "$(date -u +%FT%TZ) mail drain -> $code"
+          cat drain.json 2>/dev/null || true
+          if [ "$code" != "200" ]; then
+            echo "::warning::mail drain returned $code"
+          fi
+
+      # A red run in the Actions tab is easy to miss. Open (or append to) one
+      # issue so the failure lands in notifications, and close it automatically
+      # once a run succeeds again.
+      - name: Report the failure as a GitHub issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create retention-failure \
+            --color B60205 --description "Receipt retention or mail retry failed" \
+            2>/dev/null || true
+          body=$(printf 'The receipt retention job failed on %s.\n\nRun: %s\n\nA failed purge means screenshots older than three business days may still be stored.\n' "$(date -u +%FT%TZ)" "$RUN_URL")
+          number=$(gh issue list --label retention-failure --state open --limit 1 \
+            --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "Receipt retention failed" \
+              --label retention-failure --body "$body"
+          fi
+
+      - name: Close the failure issue after a healthy run
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh issue list --label retention-failure --state open --limit 1 \
+            --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -n "$number" ]; then
+            gh issue close "$number" \
+              --comment "The retention job completed successfully on $(date -u +%FT%TZ)."
+          fi

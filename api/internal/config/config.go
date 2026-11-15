@@ -18,6 +18,10 @@ type Config struct {
 	// AdminToken guards every /api/admin route for automation. Accounts with
 	// the admin role can also use the portal through their session.
 	AdminToken string
+	// MaintenanceToken is a narrower credential for the scheduled jobs that
+	// purge receipts and flush the mail outbox. It is accepted only on those
+	// two endpoints, so leaking it cannot reach the rest of the admin portal.
+	MaintenanceToken string
 	// BootstrapAdminEmail/BootstrapAdminPassword create the initial
 	// administrator on startup when the account does not exist yet. The
 	// password is only used at creation time and is never reset on restart.
@@ -62,9 +66,10 @@ func Load() Config {
 			"ALLOWED_ORIGINS",
 			"http://localhost:3000,http://127.0.0.1:3000,http://localhost:5500,http://127.0.0.1:5500",
 		)),
-		AutoMigrate: env("AUTO_MIGRATE", "true") == "true",
-		Version:     version,
-		AdminToken:  strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
+		AutoMigrate:      env("AUTO_MIGRATE", "true") == "true",
+		Version:          version,
+		AdminToken:       strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
+		MaintenanceToken: strings.TrimSpace(os.Getenv("MAINTENANCE_TOKEN")),
 		// Bootstrap credentials must come from the environment; never bake a
 		// real account into the repository. Empty values simply skip seeding.
 		BootstrapAdminEmail:    strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")),

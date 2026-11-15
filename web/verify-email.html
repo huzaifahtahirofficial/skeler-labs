@@ -7,6 +7,9 @@
   <meta name="description" content="Confirm the email address on your Skeler Labs operator account.">
   <meta name="theme-color" content="#080808">
   <meta name="robots" content="noindex, nofollow">
+  <!-- Single-use tokens are carried in the fragment and consumed by an explicit
+       POST. No referrer leaves this page. -->
+  <meta name="referrer" content="no-referrer">
   <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -53,13 +56,12 @@
         <div class="auth-head">
           <span class="auth-icon" data-icon="fingerprint"></span>
           <h2 id="verify-title" data-verify-title>Email verification</h2>
-          <p data-verify-sub>Checking your link…</p>
+          <p data-verify-sub>Open the link from your email, then confirm.</p>
         </div>
 
-        <div class="verify-state" data-verify-state aria-live="polite">
-          <div class="skel" style="height:110px"></div>
-        </div>
+        <div class="verify-state" data-verify-state aria-live="polite"></div>
 
+        <button class="btn btn-primary btn-block" type="button" data-verify-confirm hidden>Confirm email</button>
         <a class="btn btn-primary btn-block" href="index.html" data-verify-primary hidden>Open dashboard</a>
 
         <p class="auth-legal">
@@ -72,6 +74,6 @@
 
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=12"></script>
-  <script src="assets/js/verify-email.js?v=12"></script>
+  <script src="assets/js/verify-email.js?v=13"></script>
 </body>
 </html>

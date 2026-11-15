@@ -236,6 +236,8 @@ session nor a configured token the routes return `401 unauthorized`; a suspended
 | `POST` | `/api/admin/labs` | Create a lab. Send the flag in plaintext; the API hashes it |
 | `PUT` | `/api/admin/labs/{id}` | Update a lab by UUID. A blank `flag` keeps the stored hash |
 | `DELETE` | `/api/admin/labs/{id}` | Delete a lab and its hints, track links and solves (cascade) |
+| `POST` | `/api/admin/payments/purge` | Delete screenshots past the 3-business-day window (also a boot sweep) |
+| `POST` | `/api/admin/mail/drain` | Drain the email outbox; returns `pending`, `failed`, `recentFailures` |
 
 ```bash
 curl -H "Authorization: Bearer $ADMIN_TOKEN" http://localhost:8080/api/admin/labs
@@ -478,7 +480,9 @@ Steps:
 2. In Render: **New → Blueprint**, select the repo, apply `render.yaml`.
 3. Set the secret **`DATABASE_URL`** to the Neon pooled string when prompted.
 4. Set **`BOOTSTRAP_ADMIN_EMAIL`** and **`BOOTSTRAP_ADMIN_PASSWORD`** so the first administrator is
-   created on boot, and optionally **`ADMIN_TOKEN`** for token-based automation.
+   created on boot, and optionally **`ADMIN_TOKEN`** for token-based automation. Add
+   **`MAINTENANCE_TOKEN`** (a separate `openssl rand -hex 32` value) for the scheduled retention jobs;
+   GitHub Actions should hold that one, not the full admin token.
 5. Update **`ALLOWED_ORIGINS`** with your real Vercel domain (the blueprint ships with
    `https://skelerlabs.vercel.app,https://*.vercel.app` plus localhost).
 6. Set **`MAIL_RELAY_SECRET`** to the same value used by the Vercel project. `MAIL_RELAY_URL` and the
@@ -498,9 +502,29 @@ five minutes and sweeps payment receipts past their 3-business-day window once p
 loop is deliberate: each scheduled run bills its full wall-clock time against the private repo's
 2,000 monthly Actions minutes, so four ~5h50m runs a day (~1,400 min/month) costs far less than a
 `*/5` cron, which would be ~8,600 runs. The ping never touches Postgres, so Neon is still free to
-suspend and stay inside its compute quota. Receipts are kept for three business days (Monday–Friday,
-Asia/Karachi); the payment row survives for accounting, and `purged_at` records when the screenshot
-was removed. Refunds are only possible within 48 hours of the payment.
+suspend and stay inside its compute quota.
+
+Receipt deletion is a hard promise made in the receipt email, so it does not depend on the keep-warm
+loop. `.github/workflows/receipt-retention.yml` runs daily at **03:17 UTC** (and on demand): it calls
+`POST /api/admin/payments/purge`, retries three times, and fails the job if the purge does not return
+200. The same run flushes the mail outbox (`POST /api/admin/mail/drain`).
+
+Both calls authenticate with `MAINTENANCE_TOKEN`, a credential the API accepts on those two endpoints
+only, so a leaked GitHub secret cannot reach the rest of the admin portal. Set `MAINTENANCE_TOKEN` in
+Render and a `SKELER_MAINTENANCE_TOKEN` repository secret in GitHub; the workflows use that secret
+only — the full `ADMIN_TOKEN` is not stored in Actions at all — and they fail immediately when it is
+missing instead of pretending to enforce retention.
+
+Failures do not rely on someone watching the Actions tab: a failed run opens (or comments on) a
+single `retention-failure` issue, and the next healthy run closes it. The keep-warm job also checks
+the last successful retention run on every start and opens the same issue if it is older than 48
+hours, which catches GitHub silently disabling the schedule. None of this can alert you if *both*
+scheduled workflows are disabled, so keep a free external cron (cron-job.org, UptimeRobot) posting to
+the purge endpoint as the outer safety net.
+
+Receipts are kept for three business days (Monday–Friday, Asia/Karachi); the payment row survives for
+accounting, and `purged_at` records when the screenshot was removed. Refunds are only possible within
+48 hours of the payment.
 
 > GitHub pauses scheduled workflows after 60 days without repository activity; push a commit or run
 > the workflow manually if the keep-warm job stops.
@@ -538,21 +562,36 @@ a Vercel Function, `web/api/mail.js`, which holds the SMTP credentials and relay
 Go API (Render) --HTTPS POST /api/mail--> Vercel Function --SMTP 465--> smtp.stackmail.com
 ```
 
-The function requires `Authorization: Bearer $MAIL_RELAY_SECRET`, so the relay cannot be used as an
-open mail proxy. If `MAIL_RELAY_URL` is unset (local development), the API falls back to direct SMTP
-over `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`.
+The relay accepts only a **template name plus parameters**, never rendered HTML, a free-form subject,
+or a free-form recipient for admin alerts. Six templates exist: `verification`, `payment_received`,
+`payment_alert`, `payment_approved`, `payment_rejected` and `delivery_failure`; unknown names get
+`422 unknown_template`. The sender always comes from `MAIL_FROM`. Every request is signed:
+
+```
+X-Skeler-Timestamp: <unix seconds>
+X-Skeler-Signature: <hex HMAC-SHA256(secret, canonical string)>
+```
+
+The canonical string starts with the timestamp, the template name and the recipient, then each data
+key in sorted order as `key:byteLength:value` lines. Because the recipient is signed, a captured
+request cannot be replayed to another address, and a timestamp outside ±300 seconds is rejected
+(`401 stale_timestamp`). The relay rate-limits per client IP (60/min), per template (30/min) and
+globally (150/min), caps bodies at 64 KB and data at 20 keys / 2000 characters each. If
+`MAIL_RELAY_URL` is unset (local development), the API falls back to direct SMTP over
+`SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` and renders the same templates locally.
 
 | Variable | Where | Value |
 | --- | --- | --- |
 | `PUBLIC_WEB_URL` | Render, local | `https://skelerlabs.vercel.app` (base for email links) |
-| `MAIL_FROM` | Render, local | `Skeler Labs <skelerlabs@skelersecurity.com>` |
-| `MAIL_ADMIN` | Render, local | `skelerlabs@skelersecurity.com` (receives new-receipt alerts) |
+| `MAIL_FROM` | Render, Vercel, local | `Skeler Labs <skelerlabs@skelersecurity.com>` — the relay refuses to start without it |
+| `MAIL_ADMIN` | Render, Vercel, local | `skelerlabs@skelersecurity.com` (receives new-receipt and delivery-failure alerts; the relay forces this recipient for admin templates) |
 | `MAIL_RELAY_URL` | Render | `https://skelerlabs.vercel.app/api/mail` |
-| `MAIL_RELAY_SECRET` | Render + Vercel | 64-hex shared secret, identical on both sides |
+| `MAIL_RELAY_SECRET` | Render + Vercel | shared HMAC secret, at least 32 characters, identical on both sides |
 | `SMTP_HOST` | Vercel, local | `smtp.stackmail.com` |
 | `SMTP_PORT` | Vercel, local | `465` |
 | `SMTP_USER` | Vercel, local | `skelerlabs@skelersecurity.com` |
 | `SMTP_PASS` | Vercel, local | mailbox password |
+| `MAINTENANCE_TOKEN` | Render, local | optional purge/drain-only token; prefer it over `ADMIN_TOKEN` in GitHub Actions |
 
 Set the Vercel values in **Project → Settings → Environment Variables** (mark them sensitive), or
 with the CLI from `web/`:
@@ -568,13 +607,61 @@ repository contains the mailbox password.
 Accounts created before migration `011_email_verification.sql` are backfilled as verified; bootstrap
 admins are verified on creation. New accounts are usable immediately but unverified: the topbar shows
 **Verify email** and `account.html` offers a resend until the link is confirmed. Tokens are hashed,
-single use, and expire after 24 hours; resend is limited to 3 per 15 minutes.
+single use, and expire after 24 hours; resend is limited to 3 per 15 minutes per account and 10 per
+hour per IP.
 
-Payment mail is fire-and-forget so a mail outage never loses an order: the submitter gets a receipt
-confirmation (with the 48-hour refund window and the 3-business-day receipt purge date), `MAIL_ADMIN`
-gets an alert linking to `/admin#billing`, and approval/rejection sends the matching outcome message.
-If email is not configured at all, the API logs and skips it; only the explicit resend endpoint
-returns `503 email_unavailable`.
+Verification links carry the token in the URL **fragment** (`/verify-email#token=…`). Fragments never
+reach the server, so proxy and CDN logs cannot capture the token; `vercel.json` also sends
+`Referrer-Policy: no-referrer` on `/verify-email`. The page does not spend the token on load — link
+scanners and prefetchers would burn it — instead it shows a **Confirm email** button that POSTs
+`/api/auth/verify-email`, then strips the fragment with `history.replaceState`.
+
+Submitted payments require a verified address (`403 email_unverified`); browsing and solving labs do
+not. The upgrade page reacts to that code by showing the verification panel with a resend button
+instead of the upload form.
+
+Payment mail goes through an outbox table (`email_outbox`, migration `012`) so a relay outage does not
+lose an order. Writes are non-blocking: the API inserts the job, returns, and drains the queue in the
+background. There is deliberately **no always-on ticker** — a constant timer would keep Neon awake
+around the clock. A drain pass starts:
+
+- on API boot (so every Render wake flushes what accumulated while asleep);
+- immediately after any mail is enqueued;
+- when an admin opens the billing tab;
+- from a best-effort in-process timer scheduled for the retry's backoff;
+- from the scheduled `POST /api/admin/mail/drain`, which the daily retention workflow calls.
+
+The database is the source of truth, not the timer: Render can sleep mid-backoff and kill it, but the
+job keeps its `next_attempt_at` and the next pass (a new submission, an admin visit, boot, or the
+03:17 UTC job) picks it up. Failed sends retry at 1 min, 5 min, 15 min, 1 h, 6 h and 24 h; after the
+sixth attempt the job is marked `failed` and `MAIL_ADMIN` receives a `delivery_failure` alert.
+`POST /api/admin/mail/drain` reports queue health (`pending`, `failed`, `recentFailures`), and
+`POST /api/admin/payments/purge` performs the receipt sweep. Both accept `MAINTENANCE_TOKEN` as well
+as an admin session or `ADMIN_TOKEN`.
+
+The submitter gets a receipt confirmation (with the 48-hour refund window and the 3-business-day
+receipt purge date), `MAIL_ADMIN` gets an alert linking to `/admin#billing`, and approval/rejection
+sends the matching outcome message. The rejection reason is sent verbatim to the operator, so the
+admin portal asks for customer-facing wording, not internal notes. If email is not configured at all,
+the API logs and skips it; only the explicit resend endpoint returns `503 email_unavailable`.
+
+#### Deliverability
+
+Checked 2026-11-15 against public DNS:
+
+- **SPF:** `v=spf1 include:spf.stackmail.com a mx -all` — present, covers the Stackmail smarthost.
+- **DMARC:** `v=DMARC1; p=reject; pct=100;` on `_dmarc.skelersecurity.com` — present and strict.
+- **DKIM:** no key found. `default`, `stackmail`, `hostingermail1..3`, `hostingermail-a/b/c`,
+  `s1`, `s2` and `k1` selectors all return `ENODATA`, and `_domainkey` has no TXT record.
+  With `p=reject`, messages currently authenticate on SPF alignment alone, and SPF does not survive
+  forwarding — a provider that forwards the receipt can get it rejected. **Launch blocker:** open the
+  mailbox in Hostinger hPanel → **Emails → DKIM**, enable signing for `skelersecurity.com`, publish
+  the selector TXT record it shows, then re-run the selector lookup above.
+- **Hostinger sending limits** (per the [Hostinger Mail limits page](https://www.hostinger.com/support/4625828-parameters-and-limits-of-hostinger-email/)):
+  Business mailboxes allow **1,000–3,000 outbound messages per day** depending on plan, **100
+  recipients per message**, and **35 MB** per message. Verification and payment mail will never come
+  close; if the newsletter list grows, move bulk mail to a dedicated provider (Resend or similar)
+  rather than raising the mailbox limit.
 
 ---
 
@@ -619,6 +706,10 @@ network path (Singapore region), so the win is in round trips, not query micro-t
 - Never store live flags in plaintext. Only `flag_sha256` is read by the submit path.
 - Hosted labs launch third-party sites in a new tab. Review those providers' terms before linking
   them from a commercial catalog.
+- The mail relay is template-only and HMAC-signed; never widen it back to accepting HTML or a
+  caller-supplied recipient, or it becomes an open phishing proxy for the branded domain.
+- Verification tokens live in the URL fragment and are spent only by an explicit button POST, so
+  link scanners cannot consume them. Keep `Referrer-Policy: no-referrer` on that page.
 - Keep `api/.env` out of version control (it is already ignored). Render and Vercel should hold
   secrets in their dashboards.
 - Put Cloudflare or another WAF in front of the API if the catalog becomes public and abuse-prone;

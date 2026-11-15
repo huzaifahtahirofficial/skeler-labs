@@ -80,6 +80,13 @@ func (a *API) handleCreatePayment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to submit a payment.")
 		return
 	}
+	// A receipt can grant months of access and carries refund instructions. The
+	// address must be confirmed first, or a typo sends both to a stranger.
+	if user.EmailVerifiedAt == nil {
+		writeError(w, http.StatusForbidden, "email_unverified",
+			"Verify your email address before submitting a payment. Open Account → Email verification to send a confirmation link.")
+		return
+	}
 	if ok, retry := a.limiter.allow("payment:"+user.ID, 5, time.Hour); !ok {
 		w.Header().Set("Retry-After", retrySeconds(retry))
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many payment uploads. Wait before trying again.")
@@ -350,6 +357,10 @@ func (a *API) handleAdminPayments(w http.ResponseWriter, r *http.Request) {
 	// Keep the queue honest: expired screenshots are swept before the list is
 	// built, so the thumbnail state matches the retention policy.
 	_, _ = a.store.PurgePaymentReceiptsIfDue(ctx)
+
+	// Opening the billing queue also flushes any payment mail that is waiting
+	// for a retry, so a relay outage does not need a separate operator action.
+	a.triggerMailDrain()
 
 	items, err := a.store.AdminPayments(ctx)
 	if err != nil {

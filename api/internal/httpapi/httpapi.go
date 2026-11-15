@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/skelersecurity/skeler-labs/internal/config"
@@ -27,6 +28,12 @@ type API struct {
 	limiter   *limiter
 	ticketKey []byte
 	mailer    *mailer.Sender
+
+	// mailDrain is single-flight so concurrent payment submissions do not all
+	// run their own delivery pass; mailDrainAgain requests one more pass when a
+	// message was queued while the worker was busy.
+	mailDrain      atomic.Bool
+	mailDrainAgain atomic.Bool
 }
 
 // New builds the full middleware chain around the router.
@@ -103,7 +110,8 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/vouchers/{id}", a.requireAdmin(a.handleAdminDeleteVoucher))
 
 	mux.HandleFunc("GET /api/admin/payments", a.requireAdmin(a.handleAdminPayments))
-	mux.HandleFunc("POST /api/admin/payments/purge", a.requireAdmin(a.handleAdminPurgePayments))
+	mux.HandleFunc("POST /api/admin/payments/purge", a.requireMaintenance(a.handleAdminPurgePayments))
+	mux.HandleFunc("POST /api/admin/mail/drain", a.requireMaintenance(a.handleAdminMailDrain))
 	mux.HandleFunc("GET /api/admin/payments/{id}/image", a.requireAdmin(a.handleAdminPaymentImage))
 	mux.HandleFunc("POST /api/admin/payments/{id}/approve", a.requireAdmin(a.handleAdminApprovePayment))
 	mux.HandleFunc("POST /api/admin/payments/{id}/reject", a.requireAdmin(a.handleAdminRejectPayment))
@@ -112,6 +120,10 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/admin/avatars", a.requireAdmin(a.handleAdminCreateAvatar))
 	mux.HandleFunc("PUT /api/admin/avatars/{id}", a.requireAdmin(a.handleAdminUpdateAvatar))
 	mux.HandleFunc("DELETE /api/admin/avatars/{id}", a.requireAdmin(a.handleAdminDeleteAvatar))
+
+	// Flush payment mail left over from a previous process before new requests
+	// arrive; the worker is a no-op when the outbox is empty.
+	go a.drainMailQueue(context.Background())
 
 	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, a.withAuth(mux))))
 }
@@ -187,6 +199,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"DELETE /api/admin/vouchers/{id} (bearer)",
 			"GET /api/admin/payments (bearer)",
 			"POST /api/admin/payments/purge (bearer)",
+			"POST /api/admin/mail/drain (bearer)",
 			"GET /api/admin/payments/{id}/image (bearer)",
 			"POST /api/admin/payments/{id}/approve (bearer)",
 			"POST /api/admin/payments/{id}/reject (bearer)",
