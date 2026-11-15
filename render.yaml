@@ -55,6 +55,9 @@ services:
         sync: false
       - key: R2_BUCKET
         sync: false
+      # Optional: eu or fedramp for buckets in those jurisdictions.
+      - key: R2_JURISDICTION
+        sync: false
       - key: APP_ENV
         value: production
       - key: APP_VERSION

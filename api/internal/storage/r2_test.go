@@ -133,6 +133,37 @@ func TestDisabledAndIncompleteConfig(t *testing.T) {
 	}
 }
 
+func TestJurisdictionEndpoint(t *testing.T) {
+	r, err := NewR2(Config{
+		AccountID:       "0123456789abcdef0123456789abcdef",
+		AccessKeyID:     "key",
+		SecretAccessKey: "secret",
+		Bucket:          "skeler-labs",
+		Jurisdiction:    "EU",
+	})
+	if err != nil {
+		t.Fatalf("eu config: %v", err)
+	}
+	raw, _, err := r.PresignPut("payloads/x/file.zip", "application/zip", time.Minute)
+	if err != nil {
+		t.Fatalf("presign: %v", err)
+	}
+	want := "https://0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com/skeler-labs/payloads/x/file.zip?"
+	if !strings.HasPrefix(raw, want) {
+		t.Fatalf("unexpected eu url\n%s", raw)
+	}
+
+	if _, err := NewR2(Config{
+		AccountID:       "0123456789abcdef0123456789abcdef",
+		AccessKeyID:     "key",
+		SecretAccessKey: "secret",
+		Bucket:          "skeler-labs",
+		Jurisdiction:    "mars",
+	}); err == nil {
+		t.Fatal("unknown jurisdiction should fail")
+	}
+}
+
 func TestURIEncode(t *testing.T) {
 	cases := map[string]string{
 		"simple":     "simple",

@@ -27,13 +27,16 @@ const (
 	maxExpiresSec = 7 * 24 * 60 * 60
 )
 
-// Config is the R2 credential set. All four values are required together;
-// leaving every field empty simply disables payload storage.
+// Config is the R2 credential set. The four core values are required together;
+// leaving every field empty simply disables payload storage. Jurisdiction is
+// optional and only matters for buckets created in the EU or FedRAMP
+// jurisdictions, which Cloudflare exposes on a different hostname.
 type Config struct {
 	AccountID       string
 	AccessKeyID     string
 	SecretAccessKey string
 	Bucket          string
+	Jurisdiction    string
 }
 
 // R2 signs requests against one bucket. It never talks to the network, which
@@ -54,6 +57,7 @@ func NewR2(cfg Config) (*R2, error) {
 	access := strings.TrimSpace(cfg.AccessKeyID)
 	secret := strings.TrimSpace(cfg.SecretAccessKey)
 	bucket := strings.TrimSpace(cfg.Bucket)
+	jurisdiction := strings.ToLower(strings.TrimSpace(cfg.Jurisdiction))
 
 	if account == "" && access == "" && secret == "" && bucket == "" {
 		return nil, nil
@@ -67,9 +71,19 @@ func NewR2(cfg Config) (*R2, error) {
 	if len(bucket) < 3 || len(bucket) > 63 {
 		return nil, errors.New("R2_BUCKET must be 3–63 characters")
 	}
+	if jurisdiction != "" && jurisdiction != "eu" && jurisdiction != "fedramp" {
+		return nil, errors.New("R2_JURISDICTION must be empty, eu or fedramp")
+	}
+
+	host := account + ".r2.cloudflarestorage.com"
+	if jurisdiction != "" {
+		// EU and FedRAMP buckets answer on a jurisdiction-specific host, and
+		// the host is part of the signature, so presigning must use it too.
+		host = account + "." + jurisdiction + ".r2.cloudflarestorage.com"
+	}
 
 	return &R2{
-		host:      account + ".r2.cloudflarestorage.com",
+		host:      host,
 		bucket:    bucket,
 		accessKey: access,
 		secretKey: secret,

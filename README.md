@@ -364,9 +364,10 @@ short-lived presigned `PUT`, so neither Render nor Postgres ever handles the fil
 
 Create the bucket and credentials once:
 
-1. **Cloudflare dashboard → R2 → Create bucket.** Name it `skeler-payloads` (or your own). Choose a
+1. **Cloudflare dashboard → R2 → Create bucket.** Name it `skeler-labs` (or your own). Choose a
    location hint near your users. Leave public access, custom domains and r2.dev disabled — the
-   bucket stays private.
+   bucket stays private. Buckets created in the **EU** or **FedRAMP** jurisdiction get a different
+   endpoint (`<account>.eu.r2.cloudflarestorage.com`); note which one you used for step 4.
 2. **R2 → Manage R2 API Tokens → Create API token.** Permission: **Object Read & Write**. Scope it
    to that one bucket. Copy the **Access Key ID**, **Secret Access Key** and the **Account ID** shown
    on the R2 overview page. The secret is shown once.
@@ -391,18 +392,21 @@ Create the bucket and credentials once:
    ```
 
    Add `http://localhost:3000` and `http://127.0.0.1:5500` only while testing locally.
-4. **Render → Environment.** Add all four values, then redeploy (Render only reads env on boot):
+4. **Render → Environment.** Add the four core values plus the optional jurisdiction, then redeploy
+   (Render only reads env on boot):
 
    | Variable | Value |
    | --- | --- |
    | `R2_ACCOUNT_ID` | your Cloudflare account ID |
    | `R2_ACCESS_KEY_ID` | token access key ID |
    | `R2_SECRET_ACCESS_KEY` | token secret (mark sensitive) |
-   | `R2_BUCKET` | `skeler-payloads` |
+   | `R2_BUCKET` | `skeler-labs` |
+   | `R2_JURISDICTION` | `eu` for EU buckets, empty otherwise |
 
-   Storage is enabled only when all four are set. A partial set logs `storage disabled` and the
-   upload panel reports `storage_disabled`; external `download_url` labs keep working either way.
-5. **Verify.** `GET /api/admin/storage` must return `{"configured":true,"bucket":"skeler-payloads",…}`.
+   Storage is enabled only when the four core values are set. A partial set logs
+   `storage disabled` and the upload panel reports `storage_disabled`; external `download_url` labs
+   keep working either way.
+5. **Verify.** `GET /api/admin/storage` must return `{"configured":true,"bucket":"skeler-labs",…}`.
    Open **Admin → Labs → New lab**, choose **Download**, pick a file and watch the progress bar.
    Then open the lab page and start the download — it should redirect to an R2 URL that expires.
 

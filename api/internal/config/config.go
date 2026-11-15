@@ -47,13 +47,16 @@ type Config struct {
 	SMTPUser string
 	SMTPPass string
 
-	// R2 is the private object store for lab payloads. All four values are
-	// required together; leaving them empty disables uploads and presigned
-	// downloads while keeping externally hosted download_url entries working.
+	// R2 is the private object store for lab payloads. The four credential
+	// values are required together; leaving them empty disables uploads and
+	// presigned downloads while keeping externally hosted download_url entries
+	// working. Jurisdiction is optional: set it to "eu" or "fedramp" when the
+	// bucket was created in that Cloudflare jurisdiction.
 	R2AccountID       string
 	R2AccessKeyID     string
 	R2SecretAccessKey string
 	R2Bucket          string
+	R2Jurisdiction    string
 }
 
 // Load reads configuration from the process environment, falling back to a
@@ -97,6 +100,7 @@ func Load() Config {
 		R2AccessKeyID:     strings.TrimSpace(os.Getenv("R2_ACCESS_KEY_ID")),
 		R2SecretAccessKey: strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY")),
 		R2Bucket:          strings.TrimSpace(os.Getenv("R2_BUCKET")),
+		R2Jurisdiction:    strings.TrimSpace(os.Getenv("R2_JURISDICTION")),
 	}
 }
 

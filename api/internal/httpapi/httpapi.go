@@ -47,6 +47,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 		AccessKeyID:     cfg.R2AccessKeyID,
 		SecretAccessKey: cfg.R2SecretAccessKey,
 		Bucket:          cfg.R2Bucket,
+		Jurisdiction:    cfg.R2Jurisdiction,
 	})
 	if err != nil {
 		slog.Error("payload storage disabled", "err", err)
