@@ -160,8 +160,7 @@
 
     const art = hasImage
       ? '<figure class="guide-art">' +
-          '<img src="' + S.escape(card.imageUrl) + '" alt="' + S.escape(card.imageAlt || "") +
-            '" loading="lazy" decoding="async">' +
+          '<img src="' + S.escape(card.imageUrl) + '" alt="' + S.escape(card.imageAlt || "") + '">' +
         "</figure>"
       : "";
 
