@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=7">
+  <link rel="stylesheet" href="assets/css/app.css?v=8">
 </head>
 <body>
   <main class="page" id="page">
@@ -24,8 +24,9 @@
         <div class="eyebrow">Admin <span class="slash">/</span> Control room</div>
         <h1>Operate the range.</h1>
         <p class="page-sub">
-          One workspace per concern — catalog, seasons, plans, subscriptions, accounts and
-          identity. Flags are hashed server-side and are never returned by the API once stored.
+          One workspace per concern — catalog, seasons, plans, subscriptions, billing, accounts
+          and identity. Flags are hashed server-side and are never returned by the API once
+          stored.
         </p>
       </div>
       <div class="head-actions">
@@ -88,6 +89,11 @@
           <span class="admin-tab-copy"><strong>Subscriptions</strong><span>Grant, extend, revoke</span></span>
           <span class="admin-tab-count" data-tab-count="subscriptions">—</span>
         </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="billing">
+          <span class="admin-tab-icon" data-tab-icon="billing"></span>
+          <span class="admin-tab-copy"><strong>Billing</strong><span>Vouchers and payment proofs</span></span>
+          <span class="admin-tab-count" data-tab-count="billing">—</span>
+        </button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="users">
           <span class="admin-tab-icon" data-tab-icon="users"></span>
           <span class="admin-tab-copy"><strong>Accounts</strong><span>Roles, plans, sessions</span></span>
@@ -149,9 +155,10 @@
           </div>
         </div>
         <p class="admin-note" style="margin-top:14px">
-          Assign a lab to a season inside the editor. Drafts stay out of the public catalog, track
-          listings and leaderboard totals until published. Deleting a lab also removes its solves,
-          hints and track membership.
+          Assign a lab to a season inside the editor. Challenges need one flag; hosted and download
+          labs need a user flag and a root flag, and only count as solved once both stages are in.
+          Drafts stay out of the public catalog, track listings and leaderboard totals until
+          published. Deleting a lab also removes its solves, hints and track membership.
         </p>
       </section>
 
@@ -191,8 +198,9 @@
             <span class="admin-count" data-admin-plans-count></span>
           </div>
           <p class="admin-note">
-            The Pro plan drives every upgrade CTA and the WhatsApp enquiry copy. Change the price,
-            billing period or benefits here — the storefront and lab gates read this catalogue.
+            The Pro plan drives every upgrade CTA, the upgrade page and the WhatsApp enquiry copy.
+            Change the price, billing period, benefits, payment till and QR here — the storefront,
+            receipt upload and lab gates read this catalogue.
           </p>
           <div class="plan-admin-grid" data-admin-plans>
             <p class="muted">Loading plans…</p>
@@ -263,6 +271,67 @@
         </div>
       </section>
 
+      <section class="admin-view" data-admin-view="billing" role="tabpanel" aria-label="Billing and vouchers" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Payments <span class="slash">/</span> Manual</span>
+              <h2>Receipt review</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-payments-count>—</span>
+              <button class="btn btn-sm" type="button" data-billing-refresh>Reload queue</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Receipts are uploaded from the upgrade page after a QR or till payment. Open the
+            screenshot, match the amount and reference, then approve to stack the purchased months
+            on the account. Rejecting stores a note that the operator sees in their history.
+          </p>
+          <div class="admin-table-wrap">
+            <table class="admin-table proof-table">
+              <thead>
+                <tr>
+                  <th scope="col">Receipt</th>
+                  <th scope="col">Account</th>
+                  <th scope="col">Plan</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col" class="hide-sm">Method</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="hide-sm">Submitted</th>
+                  <th scope="col"><span class="muted">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody data-admin-payments>
+                <tr><td colspan="8" class="muted">Loading payment proofs…</td></tr>
+              </tbody>
+            </table>
+            <div class="admin-empty" data-admin-payments-empty hidden></div>
+          </div>
+        </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Access codes</span>
+              <h2>Vouchers</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-vouchers-count></span>
+              <button class="btn btn-primary btn-sm" type="button" data-voucher-new>New voucher</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            A voucher grants its months instantly when redeemed from the upgrade page. Codes are
+            single-use by default and stop working at the redemption limit or expiry. Pause a code to
+            stop redemptions without deleting its history.
+          </p>
+          <div class="voucher-list" data-admin-vouchers>
+            <p class="muted">Loading vouchers…</p>
+          </div>
+        </div>
+      </section>
+
       <section class="admin-view" data-admin-view="users" role="tabpanel" aria-label="Accounts" hidden>
         <div class="card admin-panel">
           <div class="admin-panel-head">
@@ -327,8 +396,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=7"></script>
-  <script src="assets/js/shell.js?v=7"></script>
-  <script src="assets/js/admin.js?v=7"></script>
+  <script src="assets/js/core.js?v=8"></script>
+  <script src="assets/js/shell.js?v=8"></script>
+  <script src="assets/js/admin.js?v=8"></script>
 </body>
 </html>

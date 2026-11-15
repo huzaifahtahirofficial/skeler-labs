@@ -78,6 +78,8 @@
       '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
     copy:
       '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>',
+    receipt:
+      '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
     cpu:
       '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
   };
@@ -299,7 +301,7 @@
     if (token && !headers.has("Authorization")) {
       headers.set("Authorization", "Bearer " + token);
     }
-    if (opts.body && !headers.has("Content-Type")) {
+    if (opts.body && !headers.has("Content-Type") && !(window.FormData && opts.body instanceof window.FormData)) {
       headers.set("Content-Type", "application/json");
     }
 
@@ -536,7 +538,17 @@
       "Hints and artifacts included",
       "Activated on this account — cancel any time",
     ],
+    paymentTill: "860008826",
+    paymentQr: "assets/img/payment-qr.webp",
+    paymentNote: "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.",
   };
+
+  function premiumActive(user) {
+    if (!user) return false;
+    if (user.role === "admin") return true;
+    if (user.plan !== "premium") return false;
+    return !user.planExpiresAt || new Date(user.planExpiresAt).getTime() > Date.now();
+  }
 
   function proPlan() {
     if (state.proPlan) return state.proPlan;
@@ -791,6 +803,7 @@
     seasonLabel: seasonLabel,
     whatsappUrl: whatsappUrl,
     proPlan: proPlan,
+    premiumActive: premiumActive,
     planPrice: planPrice,
     upgradeMessage: upgradeMessage,
     labHref: labHref,

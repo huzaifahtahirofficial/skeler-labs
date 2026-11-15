@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upgrade to Pro · Skeler Labs</title>
+  <meta name="description" content="Redeem a voucher or pay by QR / till ID to unlock the full Skeler Labs Pro archive.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://skeler-labs-api.onrender.com" crossorigin>
+  <link rel="dns-prefetch" href="https://skeler-labs-api.onrender.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=8">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Membership <span class="slash">/</span> Upgrade</div>
+        <h1>Run every lab on drop day.</h1>
+        <p class="page-sub">
+          Pro opens new labs before the public window and keeps the retired premium archive
+          unlocked. Redeem a voucher, or pay by QR / till and upload the receipt for manual
+          verification.
+        </p>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="labs.html"><span data-icon="layers"></span>Browse labs</a>
+        <a class="btn btn-ghost" href="account.html"><span data-icon="fingerprint"></span>Account</a>
+      </div>
+    </div>
+
+    <section class="upgrade-status" data-upgrade-status aria-live="polite">
+      <span class="skel" style="height:64px;border:0;background:transparent"></span>
+    </section>
+
+    <div class="upgrade-grid">
+      <div class="upgrade-main">
+        <section class="card plan-card" data-plan-card aria-busy="true">
+          <div class="skel" style="height:280px"></div>
+        </section>
+
+        <section class="card payment-card" aria-labelledby="pay-title">
+          <div class="card-head">
+            <h2 id="pay-title">Pay without a voucher</h2>
+            <span data-payment-method>QR · Till · Transfer</span>
+          </div>
+          <div class="pay-grid">
+            <figure class="payment-qr">
+              <img data-payment-qr src="assets/img/payment-qr.webp" width="1999" height="1999"
+                   alt="Payment QR code for Skeler Labs Pro access" loading="lazy" decoding="async">
+              <figcaption>Scan with any banking app</figcaption>
+            </figure>
+            <div class="pay-route">
+              <ol class="pay-steps">
+                <li>
+                  <span class="pay-step-num">01</span>
+                  <div><strong>Send the amount</strong>
+                    <span data-payment-price-line>PKR 500 for one month of Pro</span></div>
+                </li>
+                <li>
+                  <span class="pay-step-num">02</span>
+                  <div><strong>Scan the QR or use the till ID</strong>
+                    <span class="till-line">
+                      <code data-payment-till>860008826</code>
+                      <button class="btn btn-sm btn-ghost" type="button" data-till-copy>
+                        <span data-icon="copy"></span>Copy
+                      </button>
+                    </span>
+                  </div>
+                </li>
+                <li>
+                  <span class="pay-step-num">03</span>
+                  <div><strong>Upload the receipt</strong>
+                    <span>Attach one screenshot below. An operator verifies it and activates the months on this account.</span></div>
+                </li>
+              </ol>
+              <p class="pay-note" data-payment-note>
+                Only the payment screenshot is collected. Card and bank credentials never reach
+                Skeler Labs.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="card upload-card" data-upload-card aria-busy="true">
+          <div class="skel" style="height:260px"></div>
+        </section>
+      </div>
+
+      <aside class="upgrade-side">
+        <section class="card voucher-card" data-voucher-card aria-busy="true">
+          <div class="skel" style="height:220px"></div>
+        </section>
+
+        <section class="card history-card" data-history-card aria-busy="true">
+          <div class="skel" style="height:180px"></div>
+        </section>
+
+        <section class="card upgrade-help">
+          <div class="card-head"><h2>Need a hand?</h2><span>Manual activation</span></div>
+          <p>
+            Payments are verified by a human. Submissions are usually reviewed the same day.
+            Vouchers activate instantly and stack on top of an existing expiry.
+          </p>
+          <a class="btn btn-block" data-whatsapp-link target="_blank" rel="noopener noreferrer" href="#">
+            <span data-icon="external"></span>Message support
+          </a>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js?v=8"></script>
+  <script src="assets/js/shell.js?v=8"></script>
+  <script src="assets/js/upgrade.js?v=8"></script>
+</body>
+</html>

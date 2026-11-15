@@ -110,8 +110,7 @@
     S.state.proPlan = plan;
     const money = planPrice(plan);
     const user = S.session() ? S.session().user : null;
-    const premium = user && (user.role === "admin" ||
-      (user.plan === "premium" && (!user.planExpiresAt || new Date(user.planExpiresAt) > new Date())));
+    const premium = S.premiumActive(user);
 
     document.querySelectorAll("[data-upgrade-label]").forEach(function (el) {
       el.textContent = premium ? "Pro active" : "Upgrade — " + money.price + "/mo";
@@ -120,10 +119,8 @@
       el.disabled = !!premium;
     });
 
-    const message = "Hi Skeler Labs — I would like the " + plan.name + " (" +
-      money.price + " / " + plan.periodDays + " days) for my Skeler Labs account.";
     const link = document.querySelector("[data-upgrade-link]");
-    if (link) link.href = S.whatsappUrl(message);
+    if (link) link.href = "upgrade.html";
 
     if (stripEl) {
       stripEl.hidden = false;
@@ -135,7 +132,7 @@
       if (priceEl) priceEl.textContent = money.price;
       if (periodEl) periodEl.textContent = money.period;
       if (taglineEl && plan.tagline) taglineEl.textContent = plan.tagline;
-      if (numberEl) numberEl.textContent = S.config.whatsappDisplay || "+92 329 2244004";
+      if (numberEl) numberEl.textContent = "Voucher · QR · Till " + (plan.paymentTill || "860008826");
       if (featuresEl) {
         featuresEl.innerHTML = (plan.features || []).map(function (feature) {
           return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
@@ -147,12 +144,8 @@
   function wireUpgrade() {
     document.querySelectorAll("[data-upgrade]").forEach(function (el) {
       el.addEventListener("click", function () {
-        const plan = S.state.proPlan;
-        if (!plan) return;
-        const money = planPrice(plan);
-        const message = "Hi Skeler Labs — I would like the " + plan.name + " (" +
-          money.price + " / " + plan.periodDays + " days).";
-        window.open(S.whatsappUrl(message), "_blank", "noopener");
+        if (el.disabled) return;
+        window.location.href = "upgrade.html";
       });
     });
   }

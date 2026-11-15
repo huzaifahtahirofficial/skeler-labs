@@ -67,6 +67,13 @@
   const grantForm = document.querySelector("[data-sub-grant]");
   const grantAccountsEl = document.querySelector("[data-grant-accounts]");
   const grantSubmit = document.querySelector("[data-sub-grant-submit]");
+  const paymentsEl = document.querySelector("[data-admin-payments]");
+  const paymentsEmptyEl = document.querySelector("[data-admin-payments-empty]");
+  const paymentsCountEl = document.querySelector("[data-admin-payments-count]");
+  const vouchersEl = document.querySelector("[data-admin-vouchers]");
+  const vouchersCountEl = document.querySelector("[data-admin-vouchers-count]");
+  const voucherNewBtn = document.querySelector("[data-voucher-new]");
+  const billingRefreshBtn = document.querySelector("[data-billing-refresh]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -81,9 +88,12 @@
     plans: [],
     subs: [],
     subsStats: null,
+    vouchers: [],
+    payments: [],
     overview: null,
     plansLoaded: false,
     subsLoaded: false,
+    billingLoaded: false,
     view: "overview",
     filter: "all",
     q: "",
@@ -175,13 +185,14 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "users", "avatars"];
+  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
     seasons: "calendar",
     plans: "key",
     subscriptions: "trophy",
+    billing: "receipt",
     users: "users",
     avatars: "fingerprint",
   };
@@ -191,6 +202,7 @@
     seasons: "Seasons",
     plans: "Plans",
     subscriptions: "Subscriptions",
+    billing: "Billing",
     users: "Accounts",
     avatars: "Avatars",
   };
@@ -226,6 +238,7 @@
 
     if (name === "plans" && !state.plansLoaded) loadPlans();
     if (name === "subscriptions" && !state.subsLoaded) loadSubscriptions();
+    if (name === "billing" && !state.billingLoaded) loadBilling();
     if (name === "overview") renderOverview();
   }
 
@@ -261,7 +274,7 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";
@@ -326,6 +339,8 @@
     setTabCount("seasons", S.formatCount(state.seasons.length));
     setTabCount("plans", S.formatCount(state.plans.length));
     setTabCount("subscriptions", S.formatCount((state.subsStats && state.subsStats.active) || 0));
+    const pendingProofs = state.payments.filter(function (p) { return p.status === "pending"; }).length;
+    setTabCount("billing", pendingProofs ? pendingProofs + " pending" : S.formatCount(state.vouchers.length));
     setTabCount("users", S.formatCount(state.users.length));
     setTabCount("avatars", S.formatCount(state.avatars.length));
   }
@@ -394,6 +409,34 @@
           "Open subscriptions" + S.icon("arrowRight") + "</button>" +
       "</article>";
 
+    const pendingProofs = state.payments.filter(function (p) { return p.status === "pending"; }).length;
+    const liveVouchers = state.vouchers.filter(function (v) {
+      return v.isActive && v.redeemed < v.maxRedemptions &&
+        (!v.expiresAt || new Date(v.expiresAt).getTime() > Date.now());
+    }).length;
+    const redemptions = state.vouchers.reduce(function (sum, v) { return sum + (v.redeemed || 0); }, 0);
+
+    const billingCard =
+      '<article class="overview-card">' +
+        '<div class="overview-head">' +
+          '<span class="overview-icon">' + S.icon("receipt") + "</span>" +
+          "<div><span class=\"eyebrow\">Billing queue</span><h3>" +
+            pendingProofs + " " + S.plural(pendingProofs, "receipt") + " to review</h3></div>" +
+          (pendingProofs
+            ? '<span class="admin-status is-draft">Pending</span>'
+            : '<span class="admin-status is-live">Clear</span>') +
+        "</div>" +
+        "<p>Vouchers activate instantly. Screenshot payments wait here until an administrator verifies the amount.</p>" +
+        overviewMeta([
+          ["Pending receipts", pendingProofs],
+          ["Redeemable vouchers", liveVouchers],
+          ["Voucher redemptions", redemptions],
+          ["Payment till", pro.paymentTill || "—"],
+        ]) +
+        '<button class="btn btn-sm" type="button" data-overview-go="billing">' +
+          "Open billing" + S.icon("arrowRight") + "</button>" +
+      "</article>";
+
     const catalogCard =
       '<article class="overview-card">' +
         '<div class="overview-head">' +
@@ -413,7 +456,7 @@
           "Open catalog" + S.icon("arrowRight") + "</button>" +
       "</article>";
 
-    overviewEl.innerHTML = seasonCard + subsCard + catalogCard;
+    overviewEl.innerHTML = seasonCard + subsCard + billingCard + catalogCard;
   }
 
   if (overviewEl) {
@@ -959,6 +1002,18 @@
     });
   }
 
+  function flagNote(lab) {
+    if (lab.labType === "challenge") {
+      return lab.flagSet
+        ? { text: "Single flag set", ready: true }
+        : { text: "Flag missing", ready: false };
+    }
+    if (lab.userFlagSet && lab.rootFlagSet) return { text: "User + root set", ready: true };
+    if (lab.userFlagSet) return { text: "Root flag missing", ready: false };
+    if (lab.rootFlagSet) return { text: "User flag missing", ready: false };
+    return { text: "Both flags missing", ready: false };
+  }
+
   function rowHTML(lab) {
     const meta = S.typeMeta(lab.labType);
     const diff = lab.difficulty || "medium";
@@ -970,6 +1025,7 @@
     const thumb = lab.thumbnail
       ? '<span class="admin-thumb" style="' + S.thumbStyle(lab.thumbnail) + '" aria-hidden="true"></span>'
       : "";
+    const flags = flagNote(lab);
     return (
       "<tr>" +
         "<td>" +
@@ -983,7 +1039,9 @@
         '<td><span class="admin-type">' + S.icon(meta.icon) + S.escape(meta.label) + "</span>" +
           (lab.accessTier === "premium"
             ? '<span class="access-pill" style="margin-left:6px">Premium</span>'
-            : "") + "</td>" +
+            : "") +
+          '<span class="admin-flag-state' + (flags.ready ? " is-set" : "") + '">' +
+            S.escape(flags.text) + "</span></td>" +
         '<td class="hide-sm"><span class="' + diffCls + '">' + S.escape(S.diffLabel(diff)) + "</span></td>" +
         "<td>" + status + "</td>" +
         '<td class="mono hide-sm">' + S.formatCount(lab.points) + "</td>" +
@@ -1052,7 +1110,7 @@
   refreshBtn.addEventListener("click", async function () {
     refreshBtn.disabled = true;
     try {
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling()]);
       S.toast("Admin data reloaded.", "ok");
     } finally {
       refreshBtn.disabled = false;
@@ -1093,6 +1151,8 @@
       hostedUrl: lab.hostedUrl || "",
       hostedProvider: lab.hostedProvider || "",
       flag: "",
+      userFlag: "",
+      rootFlag: "",
       hints: (lab.hints || []).slice(),
       tracks: (lab.tracks || []).slice(),
     };
@@ -1199,7 +1259,11 @@
       hostedUrl: "",
       hostedProvider: "",
       flag: "",
+      userFlag: "",
+      rootFlag: "",
       flagSet: false,
+      userFlagSet: false,
+      rootFlagSet: false,
       hints: [""],
       tracks: [],
     };
@@ -1233,6 +1297,8 @@
       hostedUrl: lab.hostedUrl || "",
       hostedProvider: lab.hostedProvider || "",
       flagSet: !!lab.flagSet,
+      userFlagSet: !!lab.userFlagSet,
+      rootFlagSet: !!lab.rootFlagSet,
       hints: lab.hints && lab.hints.length ? lab.hints.slice() : [""],
       tracks: (lab.tracks || []).slice(),
     });
@@ -1276,6 +1342,32 @@
     );
   }
 
+  function flagStateChip(isSet) {
+    return isSet
+      ? '<span class="admin-flag-state is-set">Stored</span>'
+      : '<span class="admin-flag-state">Not set</span>';
+  }
+
+  function dualFlagFields(d) {
+    return (
+      '<div class="flag-editor">' +
+        '<div class="field-row">' +
+          '<label class="field"><span class="field-label">User flag ' + flagStateChip(d.userFlagSet) + "</span>" +
+            '<input name="userFlag" type="text" autocomplete="off" spellcheck="false" value="" placeholder="' +
+            (d.userFlagSet ? "Blank keeps the stored hash" : "SKLER{user_…}") + '">' +
+          "</label>" +
+          '<label class="field"><span class="field-label">Root flag ' + flagStateChip(d.rootFlagSet) + "</span>" +
+            '<input name="rootFlag" type="text" autocomplete="off" spellcheck="false" value="" placeholder="' +
+            (d.rootFlagSet ? "Blank keeps the stored hash" : "SKLER{root_…}") + '">' +
+          "</label>" +
+        "</div>" +
+        '<p class="form-hint">Both stages are required on creation. The user flag unlocks the root ' +
+          "stage; the root flag closes the lab and records the solve. Flags are hashed before " +
+          "storage and never returned by the API.</p>" +
+      "</div>"
+    );
+  }
+
   function deliveryHTML(type, d) {
     if (type === "download") {
       return (
@@ -1284,27 +1376,26 @@
           inputField("downloadSizeMb", "Size (MB)", d.downloadSizeMb, 'type="number" min="0" max="1048576" step="1"') +
         "</div>" +
         inputField("downloadUrl", "Download URL", d.downloadUrl, 'placeholder="https://… or demo:appliance" spellcheck="false"') +
-        inputField("downloadSha256", "SHA-256 checksum", d.downloadSha256, 'placeholder="optional" spellcheck="false"')
+        inputField("downloadSha256", "SHA-256 checksum", d.downloadSha256, 'placeholder="optional" spellcheck="false"') +
+        dualFlagFields(d)
       );
     }
     if (type === "hosted") {
       return (
         inputField("hostedUrl", "Launch URL", d.hostedUrl, 'placeholder="https://target.example.com" spellcheck="false"') +
-        inputField("hostedProvider", "Provider", d.hostedProvider, 'placeholder="Self-hosted, cloud range, …"')
+        inputField("hostedProvider", "Provider", d.hostedProvider, 'placeholder="Self-hosted, cloud range, …"') +
+        dualFlagFields(d)
       );
     }
-    const flagState = d.flagSet
-      ? '<span class="admin-flag-state is-set">Flag stored</span>'
-      : '<span class="admin-flag-state">No flag yet</span>';
     return (
       '<div class="field-row">' +
-        '<label class="field"><span class="field-label">Flag ' + flagState + "</span>" +
+        '<label class="field"><span class="field-label">Flag ' + flagStateChip(d.flagSet) + "</span>" +
           '<input name="flag" type="text" autocomplete="off" spellcheck="false" value="" placeholder="' +
           (d.flagSet ? "Leave blank to keep the stored flag" : "SKLER{...}") + '">' +
         "</label>" +
       "</div>" +
-      '<p class="form-hint">The flag is hashed before storage and never returned by the API. ' +
-        "Submitting a blank flag on an existing challenge keeps the current hash.</p>"
+      '<p class="form-hint">Challenges use one flag. It is hashed before storage and never ' +
+        "returned by the API. Submitting a blank flag on an existing challenge keeps the current hash.</p>"
     );
   }
 
@@ -1590,6 +1681,8 @@
       hostedUrl: fieldValue(form, "hostedUrl").trim(),
       hostedProvider: fieldValue(form, "hostedProvider").trim(),
       flag: labType === "challenge" ? flagValue : "",
+      userFlag: labType === "challenge" ? "" : fieldValue(form, "userFlag").trim(),
+      rootFlag: labType === "challenge" ? "" : fieldValue(form, "rootFlag").trim(),
       hints: Array.prototype.map
         .call(form.querySelectorAll("[data-hints] textarea"), function (el) {
           return el.value.trim();
@@ -1654,7 +1747,614 @@
     if (p.labType === "challenge" && !editing && !p.flag) {
       return "A challenge needs a flag on creation.";
     }
+    if (p.labType !== "challenge" && !editing && (!p.userFlag || !p.rootFlag)) {
+      return "Download and hosted labs need a user flag and a root flag on creation.";
+    }
     return "";
+  }
+
+  /* ------------------------------------------------------------------ billing */
+
+  const proofImages = {};
+
+  function methodLabel(method) {
+    if (method === "qr") return "QR";
+    if (method === "till") return "Till";
+    if (method === "transfer") return "Bank transfer";
+    return "Other";
+  }
+
+  function proofStatus(status) {
+    if (status === "approved") return '<span class="admin-status is-live">Approved</span>';
+    if (status === "rejected") return '<span class="admin-status is-muted">Rejected</span>';
+    return '<span class="admin-status is-draft">Pending</span>';
+  }
+
+  function releaseProofImages() {
+    Object.keys(proofImages).forEach(function (key) {
+      try {
+        URL.revokeObjectURL(proofImages[key]);
+      } catch (err) {
+        /* ignore */
+      }
+      delete proofImages[key];
+    });
+  }
+
+  function fetchProofImage(id) {
+    if (proofImages[id]) return Promise.resolve(proofImages[id]);
+    const headers = new Headers();
+    headers.set("X-Client-Id", S.clientId());
+    const token = state.token || S.authToken();
+    if (token) headers.set("Authorization", "Bearer " + token);
+    return fetch(S.apiBase + "/api/admin/payments/" + encodeURIComponent(id) + "/image", {
+      headers: headers,
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error("Receipt unavailable.");
+        return res.blob();
+      })
+      .then(function (blob) {
+        const url = URL.createObjectURL(blob);
+        proofImages[id] = url;
+        return url;
+      });
+  }
+
+  function paintProofThumbs() {
+    document.querySelectorAll("[data-proof-img]").forEach(function (host) {
+      const id = host.getAttribute("data-proof-img");
+      fetchProofImage(id)
+        .then(function (url) {
+          host.innerHTML = '<img src="' + url + '" alt="" loading="lazy" decoding="async">';
+          host.classList.add("has-img");
+        })
+        .catch(function () {
+          host.classList.add("is-missing");
+          host.innerHTML = S.icon("receipt");
+        });
+    });
+  }
+
+  function paymentRow(proof) {
+    const pending = proof.status === "pending";
+    const reference = proof.reference
+      ? '<span class="admin-sub">' + S.escape(proof.reference) + "</span>"
+      : "";
+    const reviewNote = proof.status === "rejected" && proof.reviewNote
+      ? '<span class="admin-sub">' + S.escape(proof.reviewNote) + "</span>"
+      : "";
+    return (
+      "<tr>" +
+        '<td><button class="proof-thumb" type="button" data-proof-open data-id="' + S.escape(proof.id) +
+          '" aria-label="Open receipt for ' + S.escape(proof.email || proof.handle) + '">' +
+          '<span data-proof-img="' + S.escape(proof.id) + '">' + S.icon("receipt") + "</span>" +
+        "</button></td>" +
+        '<td><span class="admin-name">' + S.escape(proof.email || proof.handle) + "</span>" +
+          '<span class="admin-sub">' + S.escape(proof.handle || "") + "</span></td>" +
+        "<td>" + S.escape(proof.planSlug || "pro") +
+          '<span class="admin-sub">' + proof.months + " " + S.plural(proof.months, "month") + "</span></td>" +
+        '<td class="mono">' + S.escape("PKR " + S.formatCount(proof.amountPkr)) + "</td>" +
+        '<td class="hide-sm">' + S.escape(methodLabel(proof.method)) + reference + "</td>" +
+        "<td>" + proofStatus(proof.status) + reviewNote + "</td>" +
+        '<td class="admin-sub hide-sm">' + S.escape(S.timeAgo(proof.createdAt)) + "</td>" +
+        '<td><div class="admin-row-actions">' +
+          '<button class="btn btn-sm" type="button" data-proof-open data-id="' + S.escape(proof.id) + '">Open</button>' +
+          (pending
+            ? '<button class="btn btn-sm" type="button" data-proof-approve data-id="' + S.escape(proof.id) + '">Approve</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-proof-reject data-id="' + S.escape(proof.id) + '">Reject</button>'
+            : "") +
+        "</div></td>" +
+      "</tr>"
+    );
+  }
+
+  function renderPayments() {
+    if (!paymentsEl) return;
+    releaseProofImages();
+    const pending = state.payments.filter(function (p) { return p.status === "pending"; }).length;
+    if (paymentsCountEl) {
+      paymentsCountEl.textContent = state.payments.length
+        ? pending + " pending · " + state.payments.length + " total"
+        : "No receipts";
+    }
+    if (!state.payments.length) {
+      paymentsEl.innerHTML = "";
+      if (paymentsEmptyEl) {
+        paymentsEmptyEl.hidden = false;
+        paymentsEmptyEl.textContent = "No payment proofs yet. Receipts uploaded from the upgrade page land here.";
+      }
+      return;
+    }
+    if (paymentsEmptyEl) paymentsEmptyEl.hidden = true;
+    paymentsEl.innerHTML = state.payments.map(paymentRow).join("");
+    paintProofThumbs();
+  }
+
+  function proofById(id) {
+    return state.payments.filter(function (p) { return p.id === id; })[0];
+  }
+
+  function openProofDialog(proof) {
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<div class="modal-card is-wide proof-modal" role="dialog" aria-modal="true" aria-labelledby="proof-dialog-title">' +
+        '<span class="eyebrow">Payment proof · ' + S.escape(methodLabel(proof.method)) + "</span>" +
+        '<h3 id="proof-dialog-title">' + S.escape(proof.email || proof.handle) + "</h3>" +
+        '<div class="proof-facts">' +
+          "<div><span>Amount</span><strong>PKR " + S.formatCount(proof.amountPkr) + "</strong></div>" +
+          "<div><span>Months</span><strong>" + proof.months + "</strong></div>" +
+          "<div><span>Reference</span><strong>" + S.escape(proof.reference || "—") + "</strong></div>" +
+          "<div><span>Submitted</span><strong>" + S.escape(S.shortDate(proof.createdAt)) + "</strong></div>" +
+        "</div>" +
+        (proof.note ? '<p class="proof-note">' + S.escape(proof.note) + "</p>" : "") +
+        '<div class="proof-shot" data-proof-shot><span class="proof-loading">Loading receipt…</span></div>' +
+        (proof.status === "pending"
+          ? '<div class="modal-actions proof-actions">' +
+              '<button type="button" class="btn btn-ghost" data-proof-close>Close</button>' +
+              '<button type="button" class="btn btn-danger" data-proof-reject data-id="' + S.escape(proof.id) + '">Reject</button>' +
+              '<button type="button" class="btn btn-primary" data-proof-approve data-id="' + S.escape(proof.id) + '">Approve</button>' +
+            "</div>"
+          : '<div class="modal-actions">' +
+              '<button type="button" class="btn btn-ghost" data-proof-close>Close</button>' +
+            "</div>") +
+      "</div>";
+    document.body.appendChild(scrim);
+
+    const shot = scrim.querySelector("[data-proof-shot]");
+    fetchProofImage(proof.id)
+      .then(function (url) {
+        shot.innerHTML = '<img src="' + url + '" alt="Payment receipt">';
+        shot.classList.add("has-img");
+      })
+      .catch(function () {
+        shot.innerHTML = "<span>Receipt image could not be loaded.</span>";
+      });
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-proof-close]")) {
+        close();
+        return;
+      }
+      const approve = event.target.closest("[data-proof-approve]");
+      if (approve) {
+        close();
+        approvePayment(proof);
+        return;
+      }
+      const reject = event.target.closest("[data-proof-reject]");
+      if (reject) {
+        close();
+        openRejectDialog(proof);
+      }
+    });
+  }
+
+  async function approvePayment(proof) {
+    const ok = await confirmDialog({
+      title: "Approve this payment?",
+      body:
+        "Grant <strong>" + proof.months + " " + S.plural(proof.months, "month") +
+        "</strong> of Pro to <strong>" + S.escape(proof.email || proof.handle) +
+        "</strong>. Months stack on any remaining access.",
+      confirm: "Approve and grant",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/payments/" + encodeURIComponent(proof.id) + "/approve", {
+        method: "POST",
+      });
+      S.toast(proof.months + " " + S.plural(proof.months, "month") + " granted.", "ok");
+      await loadBilling();
+      await loadUsers();
+      if (state.subsLoaded) await loadSubscriptions();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not approve the payment.", "warn");
+    }
+  }
+
+  function openRejectDialog(proof) {
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card" role="dialog" aria-modal="true" aria-labelledby="reject-dialog-title" novalidate>' +
+        '<span class="eyebrow">Payment review</span>' +
+        '<h3 id="reject-dialog-title">Reject this receipt?</h3>' +
+        '<p>' + S.escape(proof.email || proof.handle) + " · PKR " +
+          S.formatCount(proof.amountPkr) + "</p>" +
+        '<div class="modal-form">' +
+          '<label class="field"><span class="field-label">Note for the operator</span>' +
+            '<textarea name="note" maxlength="500" rows="3" placeholder="The receipt could not be verified."></textarea></label>' +
+          '<p class="form-hint">The note appears in the operator\'s payment history. They can upload a new receipt.</p>' +
+        "</div>" +
+        '<div class="form-msg" data-reject-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-reject-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-danger" data-reject-save>Reject receipt</button>' +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = scrim.querySelector("[data-reject-msg]");
+    const saveBtn = scrim.querySelector("[data-reject-save]");
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-reject-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        await adminApi("/api/admin/payments/" + encodeURIComponent(proof.id) + "/reject", {
+          method: "POST",
+          body: JSON.stringify({ note: fieldValue(form, "note").trim() }),
+        });
+        close();
+        S.toast("Receipt rejected.", "ok");
+        await loadBilling();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message || "Could not reject the receipt.", "bad");
+      }
+    });
+
+    const noteInput = form.querySelector('textarea[name="note"]');
+    if (noteInput) noteInput.focus();
+  }
+
+  function voucherState(voucher) {
+    if (!voucher.isActive) return { key: "paused", label: "Paused" };
+    if (voucher.expiresAt && new Date(voucher.expiresAt).getTime() < Date.now()) {
+      return { key: "expired", label: "Expired" };
+    }
+    if (voucher.redeemed >= voucher.maxRedemptions) return { key: "spent", label: "Fully redeemed" };
+    return { key: "live", label: "Redeemable" };
+  }
+
+  function voucherRow(voucher) {
+    const stateInfo = voucherState(voucher);
+    const limit = Math.max(voucher.maxRedemptions, 1);
+    const percent = Math.min(100, Math.round((voucher.redeemed / limit) * 100));
+    return (
+      '<article class="voucher-item is-' + stateInfo.key + '">' +
+        '<div class="voucher-main">' +
+          '<div class="voucher-code">' +
+            "<code>" + S.escape(voucher.code) + "</code>" +
+            '<button class="icon-btn" type="button" data-voucher-copy="' + S.escape(voucher.code) +
+              '" aria-label="Copy code">' + S.icon("copy") + "</button>" +
+          "</div>" +
+          '<div class="voucher-meta">' +
+            "<span>" + S.escape(voucher.label || "Untitled") + "</span>" +
+            "<span>" + voucher.months + " " + S.plural(voucher.months, "month") + "</span>" +
+            "<span>" + voucher.redeemed + " / " + voucher.maxRedemptions + " redeemed</span>" +
+            "<span>" + (voucher.expiresAt ? "Expires " + S.escape(S.shortDate(voucher.expiresAt)) : "No expiry") + "</span>" +
+          "</div>" +
+          '<div class="voucher-bar" aria-hidden="true"><span style="width:' + percent + '%"></span></div>' +
+        "</div>" +
+        '<div class="voucher-actions">' +
+          '<span class="admin-status ' + (stateInfo.key === "live" ? "is-live" : "is-muted") + '">' +
+            S.escape(stateInfo.label) + "</span>" +
+          '<button class="btn btn-sm" type="button" data-voucher-toggle data-id="' +
+            S.escape(voucher.id) + '" data-active="' + (voucher.isActive ? "false" : "true") + '">' +
+            (voucher.isActive ? "Pause" : "Resume") + "</button>" +
+          '<button class="btn btn-sm btn-danger" type="button" data-voucher-delete data-id="' +
+            S.escape(voucher.id) + '">Delete</button>' +
+        "</div>" +
+      "</article>"
+    );
+  }
+
+  function renderVouchers() {
+    if (!vouchersEl) return;
+    const redemptions = state.vouchers.reduce(function (sum, v) { return sum + (v.redeemed || 0); }, 0);
+    if (vouchersCountEl) {
+      vouchersCountEl.textContent = state.vouchers.length
+        ? state.vouchers.length + " " + S.plural(state.vouchers.length, "code") + " · " +
+          redemptions + " redeemed"
+        : "No codes";
+    }
+    if (!state.vouchers.length) {
+      vouchersEl.innerHTML = '<p class="muted">No vouchers yet. Create a code for giveaways, refunds or manual sales.</p>';
+      return;
+    }
+    vouchersEl.innerHTML = state.vouchers.map(voucherRow).join("");
+  }
+
+  async function loadBilling() {
+    if (!paymentsEl && !vouchersEl) return;
+    try {
+      const [payments, vouchers] = await Promise.all([
+        adminApi("/api/admin/payments"),
+        adminApi("/api/admin/vouchers"),
+      ]);
+      state.payments = payments.items || [];
+      state.vouchers = vouchers.items || [];
+      state.billingLoaded = true;
+      renderPayments();
+      renderVouchers();
+      updateTabCounts();
+      renderOverview();
+    } catch (err) {
+      if (authExpired(err)) return;
+      if (paymentsEl) {
+        paymentsEl.innerHTML = '<tr><td colspan="8" class="muted">Payments unavailable. ' +
+          S.escape(err.message || "") + "</td></tr>";
+      }
+      if (vouchersEl) {
+        vouchersEl.innerHTML = '<p class="muted">Vouchers unavailable. ' + S.escape(err.message || "") + "</p>";
+      }
+    }
+  }
+
+  function copyCode(code, button) {
+    function done() {
+      S.toast("Voucher code copied.", "ok");
+      if (button) {
+        const original = button.innerHTML;
+        button.innerHTML = S.icon("check");
+        window.setTimeout(function () {
+          button.innerHTML = original;
+        }, 1400);
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done, function () {
+        S.toast("Could not copy the code.", "warn");
+      });
+      return;
+    }
+    const field = document.createElement("textarea");
+    field.value = code;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    try {
+      document.execCommand("copy");
+      done();
+    } catch (err) {
+      S.toast("Could not copy the code.", "warn");
+    }
+    field.remove();
+  }
+
+  function voucherCreatedDialog(voucher) {
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="voucher-created-title">' +
+        '<span class="eyebrow">Voucher created</span>' +
+        '<h3 id="voucher-created-title">' + S.escape(voucher.code) + "</h3>" +
+        "<p>" + voucher.months + " " + S.plural(voucher.months, "month") + " of Pro · " +
+          voucher.maxRedemptions + " " + S.plural(voucher.maxRedemptions, "redemption") + "</p>" +
+        '<div class="voucher-created-code"><code>' + S.escape(voucher.code) + "</code>" +
+          '<button class="btn btn-sm" type="button" data-voucher-copy="' + S.escape(voucher.code) +
+            '">' + S.icon("copy") + "Copy</button></div>" +
+        '<p class="form-hint">Share the code with the operator. It activates access instantly on the upgrade page.</p>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-primary" data-voucher-done>Done</button>' +
+        "</div>" +
+      "</div>";
+    document.body.appendChild(scrim);
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-voucher-done]")) {
+        close();
+        return;
+      }
+      const copy = event.target.closest("[data-voucher-copy]");
+      if (copy) copyCode(copy.getAttribute("data-voucher-copy"), copy);
+    });
+  }
+
+  function openVoucherDialog() {
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card" role="dialog" aria-modal="true" aria-labelledby="voucher-dialog-title" novalidate>' +
+        '<span class="eyebrow">Access code</span>' +
+        '<h3 id="voucher-dialog-title">Create a voucher</h3>' +
+        '<div class="modal-form">' +
+          '<label class="field"><span class="field-label">Label <span class="field-opt">internal</span></span>' +
+            '<input name="label" maxlength="80" placeholder="Launch giveaway" autocomplete="off"></label>' +
+          '<div class="field-row">' +
+            '<label class="field"><span class="field-label">Months</span>' +
+              '<select name="months">' +
+                '<option value="1" selected>1 month</option>' +
+                '<option value="2">2 months</option>' +
+                '<option value="3">3 months</option>' +
+                '<option value="6">6 months</option>' +
+                '<option value="12">12 months</option>' +
+              "</select></label>" +
+            '<label class="field"><span class="field-label">Max redemptions</span>' +
+              '<input name="maxRedemptions" type="number" min="1" max="500" step="1" value="1"></label>' +
+          "</div>" +
+          '<label class="field"><span class="field-label">Expires <span class="field-opt">optional</span></span>' +
+            '<input name="expiresAt" type="date"></label>' +
+          '<p class="form-hint">A code is redeemable until it hits the limit or the expiry date. ' +
+            "Months stack on the operator's existing access.</p>" +
+        "</div>" +
+        '<div class="form-msg" data-voucher-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-voucher-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-voucher-save>Create voucher</button>' +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = scrim.querySelector("[data-voucher-msg]");
+    const saveBtn = scrim.querySelector("[data-voucher-save]");
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-voucher-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = {
+        label: fieldValue(form, "label").trim(),
+        months: parseInt(fieldValue(form, "months"), 10) || 1,
+        maxRedemptions: parseInt(fieldValue(form, "maxRedemptions"), 10) || 1,
+        expiresAt: fieldValue(form, "expiresAt"),
+      };
+      if (payload.maxRedemptions < 1 || payload.maxRedemptions > 500) {
+        setMsg(msg, "Max redemptions must be between 1 and 500.", "bad");
+        return;
+      }
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        const voucher = await adminApi("/api/admin/vouchers", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        close();
+        S.toast("Voucher " + voucher.code + " created.", "ok");
+        await loadBilling();
+        voucherCreatedDialog(voucher);
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message || "Could not create the voucher.", "bad");
+      }
+    });
+
+    const labelInput = form.querySelector('input[name="label"]');
+    if (labelInput) labelInput.focus();
+  }
+
+  async function toggleVoucher(voucher, active) {
+    try {
+      await adminApi("/api/admin/vouchers/" + encodeURIComponent(voucher.id), {
+        method: "PATCH",
+        body: JSON.stringify({ isActive: active }),
+      });
+      S.toast(active ? "Voucher resumed." : "Voucher paused.", "ok");
+      await loadBilling();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not update the voucher.", "warn");
+    }
+  }
+
+  async function deleteVoucher(voucher) {
+    const ok = await confirmDialog({
+      title: "Delete this voucher?",
+      body:
+        "<strong>" + S.escape(voucher.code) + "</strong> stops working immediately. " +
+        "Its " + voucher.redeemed + " " + S.plural(voucher.redeemed, "redemption") +
+        " stay on the accounts that used it.",
+      confirm: "Delete voucher",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/vouchers/" + encodeURIComponent(voucher.id), { method: "DELETE" });
+      S.toast("Voucher deleted.", "ok");
+      await loadBilling();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not delete the voucher.", "warn");
+    }
+  }
+
+  if (paymentsEl) {
+    paymentsEl.addEventListener("click", function (event) {
+      const open = event.target.closest("[data-proof-open]");
+      if (open) {
+        const proof = proofById(open.getAttribute("data-id"));
+        if (proof) openProofDialog(proof);
+        return;
+      }
+      const approve = event.target.closest("[data-proof-approve]");
+      if (approve) {
+        const proof = proofById(approve.getAttribute("data-id"));
+        if (proof) approvePayment(proof);
+        return;
+      }
+      const reject = event.target.closest("[data-proof-reject]");
+      if (reject) {
+        const proof = proofById(reject.getAttribute("data-id"));
+        if (proof) openRejectDialog(proof);
+      }
+    });
+  }
+
+  if (vouchersEl) {
+    vouchersEl.addEventListener("click", function (event) {
+      const copy = event.target.closest("[data-voucher-copy]");
+      if (copy) {
+        copyCode(copy.getAttribute("data-voucher-copy"), copy);
+        return;
+      }
+      const toggle = event.target.closest("[data-voucher-toggle]");
+      if (toggle) {
+        const voucher = state.vouchers.filter(function (v) {
+          return v.id === toggle.getAttribute("data-id");
+        })[0];
+        if (voucher) toggleVoucher(voucher, toggle.getAttribute("data-active") === "true");
+        return;
+      }
+      const remove = event.target.closest("[data-voucher-delete]");
+      if (remove) {
+        const voucher = state.vouchers.filter(function (v) {
+          return v.id === remove.getAttribute("data-id");
+        })[0];
+        if (voucher) deleteVoucher(voucher);
+      }
+    });
+  }
+
+  if (voucherNewBtn) voucherNewBtn.addEventListener("click", openVoucherDialog);
+  if (billingRefreshBtn) {
+    billingRefreshBtn.addEventListener("click", async function () {
+      billingRefreshBtn.disabled = true;
+      try {
+        await loadBilling();
+        S.toast("Billing queue reloaded.", "ok");
+      } finally {
+        billingRefreshBtn.disabled = false;
+      }
+    });
   }
 
   /* ------------------------------------------------------------- user directory */
@@ -1756,7 +2456,7 @@
     }
   }
 
-  function openPlanDialog(user) {
+  function openUserPlanDialog(user) {
     const scrim = document.createElement("div");
     scrim.className = "modal-scrim";
     const plan = user.plan === "premium" ? "premium" : "free";
@@ -1833,7 +2533,7 @@
         const target = (state.users || []).filter(function (u) {
           return u.id === planBtn.getAttribute("data-id");
         })[0];
-        if (target) openPlanDialog(target);
+        if (target) openUserPlanDialog(target);
         return;
       }
       const btn = event.target.closest("[data-user-toggle]");
@@ -1889,6 +2589,10 @@
             "</p>" +
             '<div class="plan-admin-price"><strong>' + S.escape(price.price) + "</strong>" +
               "<span>" + S.escape(price.period) + " · " + plan.periodDays + "-day period</span></div>" +
+            '<div class="plan-admin-pay">' +
+              "<span>Till <strong>" + S.escape(plan.paymentTill || "not set") + "</strong></span>" +
+              "<span>" + (plan.paymentQr ? "QR attached" : "No QR") + "</span>" +
+            "</div>" +
             '<ul class="plan-admin-features">' + (features || "<li class=\"muted\">No benefits listed.</li>") + "</ul>" +
             '<div class="plan-admin-foot">' +
               '<span class="mono">' + S.escape(plan.slug) + "</span>" +
@@ -1938,6 +2642,19 @@
             inputField("periodDays", "Billing period (days)", plan.periodDays, 'type="number" min="1" max="365" step="1"') +
             checkField("isActive", "Show in the public catalogue", plan.isActive) +
           "</div>" +
+          '<div class="field-group-title" style="margin-top:2px">Manual payment</div>' +
+          '<div class="field-row">' +
+            inputField("paymentTill", "Till / account ID", plan.paymentTill,
+              'maxlength="32" placeholder="860008826" spellcheck="false"') +
+            inputField("paymentQr", "Payment QR image", plan.paymentQr,
+              'maxlength="2048" placeholder="assets/img/payment-qr.webp or https://…" spellcheck="false"') +
+          "</div>" +
+          '<label class="field"><span class="field-label">Payment instructions</span>' +
+            '<textarea name="paymentNote" rows="3" maxlength="500">' +
+              S.escape(plan.paymentNote || "") +
+            "</textarea></label>" +
+          '<p class="form-hint">Shown on the upgrade page beside the QR and till. Tell the operator ' +
+            "how to pay and that a receipt screenshot is required.</p>" +
           '<label class="field"><span class="field-label">Benefits <span class="field-opt">one per line</span></span>' +
             '<textarea name="features" rows="5" maxlength="2000">' +
               S.escape((plan.features || []).join("\n")) +
@@ -1979,6 +2696,9 @@
         tagline: fieldValue(form, "tagline").trim(),
         pricePkr: parseInt(fieldValue(form, "pricePkr"), 10),
         periodDays: parseInt(fieldValue(form, "periodDays"), 10),
+        paymentTill: fieldValue(form, "paymentTill").trim(),
+        paymentQr: fieldValue(form, "paymentQr").trim(),
+        paymentNote: fieldValue(form, "paymentNote").trim(),
         features: features,
         isActive: isChecked(form, "isActive"),
       };
@@ -2000,6 +2720,10 @@
       }
       if (features.some(function (line) { return line.length > 160; })) {
         setMsg(msg, "Each benefit must be 160 characters or fewer.", "bad");
+        return;
+      }
+      if (payload.paymentQr && !/^(https?:\/\/|\/[^\/])/.test(payload.paymentQr)) {
+        setMsg(msg, "The QR must be an http(s) URL or a site path starting with /.", "bad");
         return;
       }
 
@@ -2200,7 +2924,7 @@
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling()]);
       setView(viewFromHash());
       return;
     }
@@ -2214,7 +2938,7 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";

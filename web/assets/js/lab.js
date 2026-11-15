@@ -85,7 +85,12 @@
       chips.push('<span class="chip">' + S.icon("calendar") + "Scheduled</span>");
     }
     if (lab.labType === "challenge") {
-      chips.push('<span class="chip">' + S.icon("flag") + "Flag required</span>");
+      chips.push('<span class="chip">' + S.icon("flag") + "Single flag</span>");
+    } else if (lab.flagsReady) {
+      chips.push('<span class="chip">' + S.icon("flag") + "User + root flags</span>");
+    }
+    if (lab.userSolved && !lab.solved) {
+      chips.push('<span class="chip hot">' + S.icon("check") + "User flag captured</span>");
     }
     if (lab.isDemo) {
       chips.push('<span class="chip hot">' + S.icon("alert") + "Demo entry</span>");
@@ -114,6 +119,10 @@
     }
     if (lab.labType === "challenge" && !lab.solved) {
       return '<a class="btn btn-primary" href="#access">' + S.icon("flag") + "Submit flag</a>";
+    }
+    if (lab.labType !== "challenge" && !lab.solved) {
+      return '<a class="btn btn-primary" href="#access">' + S.icon("flag") +
+        (lab.userSolved ? "Submit root flag" : "Submit flags") + "</a>";
     }
     return '<a class="btn" href="labs.html">' + S.icon("layers") + "Catalog</a>";
   }
@@ -189,13 +198,17 @@
 
   function solvedPanel(lab) {
     const points = Number(lab.points) || 0;
+    const dual = lab.labType !== "challenge";
     return (
       '<div class="solved-panel">' +
-        '<div class="badge-line">' + S.icon("check") + "Completed</div>" +
+        '<div class="badge-line">' + S.icon("check") + (dual ? "Both flags accepted" : "Completed") + "</div>" +
         "<p>" +
+          (dual
+            ? "User and root flags were recorded on this account. "
+            : "Flag accepted. ") +
           (points
-            ? "Flag accepted, " + S.formatXP(points) + " recorded against your account."
-            : "Marked complete. This delivery type carries no XP, but it counts toward catalog clearance.") +
+            ? S.formatXP(points) + " recorded against your account."
+            : "This delivery type carries no XP, but it counts toward catalog clearance.") +
         "</p>" +
       "</div>"
     );
@@ -213,21 +226,18 @@
     const accountLink = S.session()
       ? '<a class="btn btn-ghost btn-block" href="account.html">Membership status</a>'
       : '<a class="btn btn-ghost btn-block" href="' + S.loginPath() + '">Sign in to your account</a>';
-    const whatsapp = function (verb) {
+    const upgrade = function () {
       return (
-        '<a class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer" href="' +
-          S.whatsappUrl("Hi Skeler Labs — I would like " + pro.name + " (" + price.label +
-            ") to " + verb + ' "' + lab.title + '".') + '">' +
+        '<a class="btn btn-primary btn-block" href="upgrade.html">' +
           S.icon("key") + "Upgrade — " + S.escape(price.price) + " / " + S.escape(price.period) + "</a>"
       );
     };
     const priceLine =
       '<div class="membership-price"><strong>' + S.escape(price.price) + "</strong><span>" +
         S.escape(price.period) + " · " + S.escape(pro.name) + "</span></div>";
-    const number = S.config.whatsappDisplay
-      ? '<p class="form-hint">Message <strong>' + S.escape(S.config.whatsappDisplay) +
-        "</strong> on WhatsApp. An operator activates the plan on your account.</p>"
-      : "";
+    const number =
+      '<p class="form-hint">Redeem a voucher instantly, or pay by QR / till and attach the ' +
+      "receipt screenshot on the upgrade page.</p>";
 
     if (access.state === "locked") {
       return (
@@ -243,7 +253,7 @@
             "<li>" + S.icon("layers") + "Every old premium lab, permanently unlocked</li>" +
             "<li>" + S.icon("key") + "Hints and artifacts included with the lab</li>" +
           "</ul>" +
-          whatsapp("unlock") + number + accountLink +
+          upgrade() + number + accountLink +
         "</div>"
       );
     }
@@ -258,7 +268,7 @@
           "<p>Subscribers are inside this lab now. Free accounts receive it on " +
             S.escape(opens || "the public release date") + " at no cost.</p>" +
           priceLine +
-          whatsapp("play early") + number + accountLink +
+          upgrade() + number + accountLink +
         "</div>"
       );
     }
@@ -271,6 +281,64 @@
         "</div>" +
         "<p>This lab is staged but not live yet. It joins the public catalog on its release date.</p>" +
         '<a class="btn btn-ghost btn-block" href="labs.html">Back to catalog</a>' +
+      "</div>"
+    );
+  }
+
+  function stageForm(stage, label, placeholder) {
+    return (
+      '<form class="flag-form stage-form" data-flag-form data-stage="' + stage + '">' +
+        '<label for="flag-' + stage + '">' + S.escape(label) + "</label>" +
+        '<input class="flag-input" id="flag-' + stage + '" name="flag" type="text" placeholder="' +
+          S.escape(placeholder) + '" autocomplete="off" spellcheck="false" required>' +
+        '<button class="btn btn-primary btn-block" type="submit">' +
+          S.icon("flag") + "Submit " + S.escape(label.toLowerCase()) + "</button>" +
+        '<div class="form-msg" data-flag-msg role="status"></div>' +
+      "</form>"
+    );
+  }
+
+  function stageHead(number, label, done, locked) {
+    const state = done
+      ? '<span class="stage-state is-done">' + S.icon("check") + "Accepted</span>"
+      : locked
+        ? '<span class="stage-state is-locked">' + S.icon("lock") + "Locked</span>"
+        : '<span class="stage-state">Pending</span>';
+    return (
+      '<div class="stage-head">' +
+        '<span class="stage-num">' + number + "</span>" +
+        "<strong>" + S.escape(label) + "</strong>" + state +
+      "</div>"
+    );
+  }
+
+  // Dual-stage panel for hosted and download labs. The user flag records a
+  // partial solve; only the root flag closes the lab and records the solve.
+  function flagPanel(lab) {
+    if (!lab.flagsReady) {
+      return accessNote("alert",
+        "<strong>Flags pending.</strong> An administrator has not configured the user and root flags for this lab yet.");
+    }
+    const userDone = Boolean(lab.userSolved);
+    const rootDone = Boolean(lab.rootSolved);
+    return (
+      '<div class="flag-stages">' +
+        '<div class="flag-stage' + (userDone ? " is-done" : "") + '">' +
+          stageHead("01", "User flag", userDone, false) +
+          (userDone
+            ? '<p class="stage-note">Recorded. The root stage is open.</p>'
+            : stageForm("user", "User flag", "SKLER{user...}")) +
+        "</div>" +
+        '<div class="flag-stage' + (userDone ? "" : " is-locked") + (rootDone ? " is-done" : "") + '">' +
+          stageHead("02", "Root flag", rootDone, !userDone) +
+          (rootDone
+            ? '<p class="stage-note">Accepted. This lab is solved.</p>'
+            : userDone
+              ? stageForm("root", "Root flag", "SKLER{root...}") +
+                '<p class="form-hint">The root flag closes the lab and records the solve.</p>'
+              : '<p class="stage-note">' + S.icon("lock") +
+                " Capture the user flag before attempting root.</p>") +
+        "</div>" +
       "</div>"
     );
   }
@@ -306,6 +374,8 @@
             "Set <code>labs.download_url</code> to your hosted file to go live — the button switches automatically.");
         }
 
+        action += lab.solved ? solvedPanel(lab) : flagPanel(lab);
+
         action +=
           '<figure class="access-sticker">' +
             '<img src="assets/img/skully-holding-lab.webp" width="2000" height="2000" loading="lazy" decoding="async" alt="">' +
@@ -326,7 +396,8 @@
             'target="_blank" rel="noopener noreferrer">' +
             S.icon("external") + "Launch environment</a>" +
           accessNote("globe",
-            "Runs on a third-party public instance. Nothing is hosted by Skeler and no data you enter is stored by us.");
+            "Runs on a third-party public instance. Nothing is hosted by Skeler and no data you enter is stored by us.") +
+          (lab.solved ? solvedPanel(lab) : flagPanel(lab));
       }
     } else if (lab.labType === "challenge") {
       rows =
@@ -340,6 +411,9 @@
       if (open) {
         if (lab.solved) {
           action = solvedPanel(lab);
+        } else if (!lab.flagsReady) {
+          action = accessNote("alert",
+            "<strong>Flag pending.</strong> An administrator has not configured this challenge yet.");
         } else {
           action =
             '<form class="flag-form" data-flag-form>' +
@@ -354,6 +428,16 @@
       }
     }
 
+    if (lab.labType !== "challenge") {
+      rows += row("Flags",
+        '<span class="flag-pair">' +
+          '<span class="' + (lab.userSolved ? "is-done" : "") + '">User ' +
+            S.icon(lab.userSolved ? "check" : "flag") + "</span>" +
+          '<span class="' + (lab.solved ? "is-done" : "") + '">Root ' +
+            S.icon(lab.solved ? "check" : "flag") + "</span>" +
+        "</span>");
+    }
+
     rows += row("Season", lab.season ? S.escape(lab.season.name) : '<span class="muted">Unassigned</span>');
     rows += row("Access",
       open
@@ -362,11 +446,6 @@
 
     if (!open) {
       action = gatePanel(lab);
-    } else if (lab.labType !== "challenge") {
-      action += lab.solved
-        ? solvedPanel(lab)
-        : '<button class="btn btn-block" type="button" data-complete>' + S.icon("check") + "Mark complete</button>" +
-          '<p class="form-hint">Self-reported. Hosted and download entries carry no XP; they count toward clearance.</p>';
     }
 
     return (
@@ -436,13 +515,14 @@
 
   function bindAside(lab) {
     bindDownload(asideEl, lab);
-    const form = asideEl.querySelector("[data-flag-form]");
-    if (form) {
+
+    asideEl.querySelectorAll("[data-flag-form]").forEach(function (form) {
       form.addEventListener("submit", async function (event) {
         event.preventDefault();
         const input = form.querySelector("input[name=flag]");
         const button = form.querySelector("button[type=submit]");
         const msg = form.querySelector("[data-flag-msg]");
+        const stage = form.getAttribute("data-stage") || "";
         const value = (input.value || "").trim();
         if (!value) {
           showFlagMessage(msg, "bad", "Enter a flag first.");
@@ -455,19 +535,28 @@
         button.textContent = "Checking…";
 
         try {
+          const payload = { flag: value };
+          if (stage) payload.stage = stage;
           const result = await S.api("/api/labs/" + encodeURIComponent(lab.slug) + "/submit", {
             method: "POST",
-            body: JSON.stringify({ flag: value }),
+            body: JSON.stringify(payload),
           });
-          showFlagMessage(msg, "ok",
-            (result.message || "Flag accepted.") + " +" + result.pointsAwarded + " XP · " +
-            S.formatCount(result.xp) + " XP total.");
-          S.toast("Flag accepted — " + S.formatXP(result.pointsAwarded) + " awarded.", "ok");
-          S.emitProgress();
-          window.setTimeout(load, 900);
+
+          if (result.completed) {
+            const xp = Number(result.pointsAwarded) || 0;
+            showFlagMessage(msg, "ok",
+              (result.message || "Flag accepted.") +
+              (xp ? " +" + xp + " XP · " + S.formatCount(result.xp) + " XP total." : ""));
+            S.toast(xp ? "Lab solved — " + S.formatXP(xp) + " awarded." : "Flag accepted — lab solved.", "ok");
+            S.emitProgress();
+          } else {
+            showFlagMessage(msg, "ok", result.message || "User flag accepted. Root flag next.");
+            S.toast("User flag accepted — root flag next.", "ok");
+          }
+          window.setTimeout(load, 800);
         } catch (err) {
           if (err.status === 409) {
-            S.toast("This lab is already solved on your account.", "warn");
+            S.toast(err.message || "That stage is already recorded.", "warn");
             window.setTimeout(load, 600);
             return;
           }
@@ -480,28 +569,7 @@
           S.icons(button);
         }
       });
-    }
-
-    const completeBtn = asideEl.querySelector("[data-complete]");
-    if (completeBtn) {
-      completeBtn.addEventListener("click", async function () {
-        completeBtn.disabled = true;
-        try {
-          const result = await S.api("/api/labs/" + encodeURIComponent(lab.slug) + "/complete", { method: "POST" });
-          S.toast(result.message || "Lab marked complete.", "ok");
-          S.emitProgress();
-          window.setTimeout(load, 700);
-        } catch (err) {
-          if (err.status === 409) {
-            S.toast("This lab is already marked complete.", "warn");
-            window.setTimeout(load, 500);
-            return;
-          }
-          S.toast(err.message || "Could not mark the lab complete.", "warn");
-          completeBtn.disabled = false;
-        }
-      });
-    }
+    });
 
     S.icons(asideEl);
   }

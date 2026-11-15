@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=7">
+  <link rel="stylesheet" href="assets/css/app.css?v=8">
 </head>
 <body>
   <main class="page" id="page">
@@ -98,12 +98,13 @@
           <h3>Run it on your own machine.</h3>
           <p>
             The access panel exposes format, size and SHA256. Skeler does not host lab machines —
-            the file is served by the operator, an object store or a release host.
+            the file is served by the operator, an object store or a release host. Capture the
+            <strong>user flag</strong> on the box, then the <strong>root flag</strong> to close it.
           </p>
           <div class="delivery-rows">
             <div><span>Artifact</span><strong>OVA · ISO · archive</strong></div>
             <div><span>Runs on</span><strong>Your hardware</strong></div>
-            <div><span>Reward</span><strong>Practice only</strong></div>
+            <div><span>Flags</span><strong>User + root</strong></div>
           </div>
           <a class="delivery-link" href="labs.html?type=download">Browse downloads<span data-icon="arrowRight"></span></a>
         </article>
@@ -117,12 +118,12 @@
           <p>
             Nothing runs on Skeler infrastructure and no data you enter on a third-party target is
             stored by us. Treat those ranges with the same rules of engagement as any public
-            practice site.
+            practice site — and still submit both the user and root flag to finish the operation.
           </p>
           <div class="delivery-rows">
             <div><span>Launch</span><strong>External tab</strong></div>
             <div><span>Hosting</span><strong>Third party</strong></div>
-            <div><span>Reward</span><strong>Practice only</strong></div>
+            <div><span>Flags</span><strong>User + root</strong></div>
           </div>
           <a class="delivery-link" href="labs.html?type=hosted">Browse hosted labs<span data-icon="arrowRight"></span></a>
         </article>
@@ -134,11 +135,12 @@
           </div>
           <h3>Submit a flag. Take the XP.</h3>
           <p>
-            Every challenge ships a briefing, optional progressive hints and a flag hash stored
-            server-side. Submissions are rate limited, hashed and recorded once per account.
+            Challenges ship one flag — no shell, no stages. Every briefing carries optional
+            progressive hints, and the flag hash stays server-side. Submissions are rate limited,
+            hashed and recorded once per account.
           </p>
           <div class="delivery-rows">
-            <div><span>Flag</span><strong>SKLER{...}</strong></div>
+            <div><span>Flag</span><strong>Single · SKLER{...}</strong></div>
             <div><span>Attempts</span><strong>8 per minute</strong></div>
             <div><span>Reward</span><strong>XP + streak</strong></div>
           </div>
@@ -146,8 +148,10 @@
         </article>
       </div>
       <p class="section-note">
-        Downloads and hosted labs carry no XP — they are practice, not score. Marking them complete
-        still counts toward catalog clearance and track progress.
+        Flags are two-stage on downloads and hosted labs: the <strong>user flag</strong> records
+        reconnaissance and unlocks the root stage, and the <strong>root flag</strong> closes the
+        operation and records the solve. A lab only counts as solved once both stages are in.
+        Challenges stay single-flag and award XP on the one submission.
       </p>
     </section>
 
@@ -167,7 +171,7 @@
         </article>
         <article class="card manual-card">
           <h3><span data-icon="spark"></span>XP without noise</h3>
-          <p>Challenges award XP. Downloads and hosted labs award none — they are practice, not score. Marking them complete still counts toward catalog clearance and track progress.</p>
+          <p>Challenges award XP for their single flag. Downloads and hosted labs use a user flag and a root flag; the user flag records partial progress, and the root flag closes the lab and records the solve.</p>
           <p>Levels and streaks are derived from solves, never stored as mutable counters.</p>
         </article>
         <article class="card manual-card">
@@ -192,7 +196,8 @@
         </div>
         <p class="form-hint">
           The seeded Bone Vault challenge uses this flag. Submit it from the lab page to test XP end
-          to end. Replace it with a fresh hash before publishing a real challenge.
+          to end. Replace it with a fresh hash before publishing a real challenge. Dual-flag labs
+          use two independent hashes — a user flag and a root flag in the same format.
         </p>
         <a class="btn btn-sm flag-open" href="lab.html?slug=bone-vault"><span data-icon="flag"></span>Open Bone Vault<span data-icon="arrowRight"></span></a>
       </div>
@@ -200,6 +205,7 @@
         <li><span data-icon="check"></span>Whitespace is trimmed, case is not.</li>
         <li><span data-icon="check"></span>Hints cost time, never XP.</li>
         <li><span data-icon="check"></span>One solve per account, recorded server-side.</li>
+        <li><span data-icon="check"></span>Dual-flag labs need the user flag before the root stage opens.</li>
         <li><span data-icon="check"></span>Wrong flags are rate limited to eight attempts per minute.</li>
       </ul>
     </section>
@@ -254,10 +260,22 @@
           <div class="api-group-head"><h3><span data-icon="activity"></span>Progress</h3><span>Bearer</span></div>
           <table class="endpoint-table">
             <tbody>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/submit</code></td><td>Submit <code>{"flag":"SKLER{...}"}</code></td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/complete</code></td><td>Self-mark hosted or download</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/submit</code></td><td><code>{"flag":"SKLER{...}"}</code> — challenges use one flag</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/submit</code></td><td><code>{"flag":"…","stage":"user"}</code> then <code>"stage":"root"</code></td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/profile</code></td><td>XP, level, streak and solves</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/leaderboard</code></td><td>Top operators and your rank</td></tr>
+            </tbody>
+          </table>
+        </article>
+
+        <article class="card api-group">
+          <div class="api-group-head"><h3><span data-icon="key"></span>Upgrade</h3><span>Bearer</span></div>
+          <table class="endpoint-table">
+            <tbody>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/plans</code></td><td>Pro pricing, QR, till and note</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/upgrade/voucher</code></td><td>Redeem <code>{"code":"SKELER-…"}</code></td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/upgrade/payment</code></td><td>Upload a receipt screenshot (multipart)</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/upgrade/payments</code></td><td>Your latest payment proofs</td></tr>
             </tbody>
           </table>
         </article>
@@ -342,8 +360,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=7"></script>
-  <script src="assets/js/shell.js?v=7"></script>
-  <script src="assets/js/about.js?v=7"></script>
+  <script src="assets/js/core.js?v=8"></script>
+  <script src="assets/js/shell.js?v=8"></script>
+  <script src="assets/js/about.js?v=8"></script>
 </body>
 </html>

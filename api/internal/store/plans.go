@@ -9,12 +9,27 @@ import (
 )
 
 const planColumns = `
-    slug, name, tagline, price_pkr, period_days, features, is_active`
+    slug, name, tagline, price_pkr, period_days, features,
+    payment_till, payment_qr_url, payment_note, is_active`
 
 func scanPlan(row scanner) (Plan, error) {
 	var p Plan
-	err := row.Scan(&p.Slug, &p.Name, &p.Tagline, &p.PricePKR, &p.PeriodDays, &p.Features, &p.IsActive)
+	err := row.Scan(&p.Slug, &p.Name, &p.Tagline, &p.PricePKR, &p.PeriodDays, &p.Features,
+		&p.PaymentTill, &p.PaymentQR, &p.PaymentNote, &p.IsActive)
 	return p, err
+}
+
+// PlanBySlug resolves one entry, active or retired.
+func (s *Store) PlanBySlug(ctx context.Context, slug string) (Plan, error) {
+	p, err := scanPlan(s.pool.QueryRow(ctx,
+		`select `+planColumns+` from plans where slug = $1`, slug))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Plan{}, ErrNotFound
+	}
+	if err != nil {
+		return Plan{}, fmt.Errorf("plan by slug: %w", err)
+	}
+	return p, nil
 }
 
 // Plans lists the public membership catalogue.
@@ -50,15 +65,17 @@ func (s *Store) plans(ctx context.Context, publicOnly bool) ([]Plan, error) {
 	return items, rows.Err()
 }
 
-// AdminUpdatePlan edits the public price, period and benefits of a plan.
+// AdminUpdatePlan edits the public price, period, benefits and payment route.
 func (s *Store) AdminUpdatePlan(ctx context.Context, slug string, in PlanInput) (Plan, error) {
 	p, err := scanPlan(s.pool.QueryRow(ctx, `
 		update plans set
 			name = $2, tagline = $3, price_pkr = $4, period_days = $5,
-			features = $6, is_active = $7, updated_at = now()
+			features = $6, payment_till = $7, payment_qr_url = $8,
+			payment_note = $9, is_active = $10, updated_at = now()
 		where slug = $1
 		returning `+planColumns,
-		slug, in.Name, in.Tagline, in.PricePKR, in.PeriodDays, in.Features, in.IsActive,
+		slug, in.Name, in.Tagline, in.PricePKR, in.PeriodDays, in.Features,
+		in.PaymentTill, in.PaymentQR, in.PaymentNote, in.IsActive,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Plan{}, ErrNotFound

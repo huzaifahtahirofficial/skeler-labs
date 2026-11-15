@@ -89,6 +89,12 @@
             : "") +
         "</div>" +
         '<div class="sidebar-foot">' +
+          '<a class="sidebar-upgrade" data-upgrade-cta href="upgrade.html">' +
+            '<span class="sidebar-upgrade-icon">' + S.icon("key") + "</span>" +
+            '<span class="sidebar-upgrade-copy"><strong>Go Pro</strong>' +
+              '<span data-upgrade-price>500 PKR</span></span>' +
+            S.icon("arrowRight", "sidebar-upgrade-go") +
+          "</a>" +
           '<div class="uplink">' +
             '<span class="dot" data-health-dot></span>' +
             '<span data-health-short>Checking uplink</span>' +
@@ -149,6 +155,10 @@
         '<span class="status-chip" data-health-chip>' +
           '<span class="dot"></span><span data-health-text>Uplink</span>' +
         "</span>" +
+        '<a class="upgrade-chip" data-upgrade-cta href="upgrade.html">' +
+          S.icon("key") + "<span>Upgrade</span>" +
+          '<strong data-upgrade-price>500 PKR</strong>' +
+        "</a>" +
         account +
       "</div>"
     );
@@ -212,6 +222,20 @@
 
   function applyPlans(plans) {
     S.state.plans = (plans && plans.items) || [];
+    const price = S.planPrice(S.proPlan());
+    document.querySelectorAll("[data-upgrade-price]").forEach(function (el) {
+      el.textContent = price.price;
+    });
+  }
+
+  // Paid accounts and admins do not see the upgrade call to action. The same
+  // markup is rendered everywhere so a single toggle keeps the chrome in sync
+  // after the session refreshes.
+  function applyPlanChrome(user) {
+    const premium = S.premiumActive(user);
+    document.querySelectorAll("[data-upgrade-cta]").forEach(function (el) {
+      el.hidden = premium;
+    });
   }
 
   function applyHealth(health, latencyMs) {    S.state.health = health;
@@ -255,6 +279,17 @@
       if (results[3].status === "fulfilled") applyPlans(results[3].value);
       if (signedIn && results[4] && results[4].status === "fulfilled") {
         applyProfile(results[4].value);
+      }
+      if (signedIn) {
+        try {
+          const me = await S.api("/api/auth/me", { skipAuthRedirect: true });
+          if (me && me.user) {
+            S.updateUser(me.user);
+            applyPlanChrome(me.user);
+          }
+        } catch (err) {
+          /* the cached session stays authoritative while the API is unreachable */
+        }
       }
 
       document.dispatchEvent(new CustomEvent("skeler:shell"));
@@ -418,6 +453,7 @@
     wireSearch();
     wireNav();
     wireAccountMenu();
+    applyPlanChrome(user);
     S.icons(document);
 
     document.addEventListener("skeler:progress", function () {

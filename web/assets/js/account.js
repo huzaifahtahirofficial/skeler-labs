@@ -96,11 +96,11 @@
         '<div class="membership-price"><strong>' + S.escape(price.price) + "</strong><span>" +
           S.escape(price.period) + " · " + S.escape(pro.name) + "</span></div>" +
         '<ul class="gate-list">' + features + "</ul>" +
-        '<a class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer" href="' +
-          S.whatsappUrl(memberMessage) + '">' + S.icon("key") + "Upgrade — " + S.escape(price.price) +
-          " / " + S.escape(price.period) + "</a>" +
-        '<p class="form-hint">Message <strong>' + S.escape(S.config.whatsappDisplay || "us on WhatsApp") +
-          "</strong>. An operator activates the plan on this account — no card details in the app.</p>";
+        '<a class="btn btn-primary btn-block" href="upgrade.html">' + S.icon("key") +
+          "Upgrade — " + S.escape(price.price) + " / " + S.escape(price.period) + "</a>" +
+        '<p class="form-hint">Redeem a voucher instantly, or pay by QR / till and upload the receipt. ' +
+          '<a class="link-btn" target="_blank" rel="noopener noreferrer" href="' +
+          S.whatsappUrl(memberMessage) + '">Prefer WhatsApp?</a></p>';
     }
     S.icons(membershipEl);
   }

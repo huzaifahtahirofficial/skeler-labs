@@ -67,23 +67,29 @@ type SeasonInput struct {
 // Plan is a purchasable subscription tier. Billing stays manual; the plan row
 // only carries the public price, period and benefits.
 type Plan struct {
-	Slug       string   `json:"slug"`
-	Name       string   `json:"name"`
-	Tagline    string   `json:"tagline"`
-	PricePKR   int      `json:"pricePkr"`
-	PeriodDays int      `json:"periodDays"`
-	Features   []string `json:"features"`
-	IsActive   bool     `json:"isActive"`
+	Slug        string   `json:"slug"`
+	Name        string   `json:"name"`
+	Tagline     string   `json:"tagline"`
+	PricePKR    int      `json:"pricePkr"`
+	PeriodDays  int      `json:"periodDays"`
+	Features    []string `json:"features"`
+	PaymentTill string   `json:"paymentTill,omitempty"`
+	PaymentQR   string   `json:"paymentQr,omitempty"`
+	PaymentNote string   `json:"paymentNote,omitempty"`
+	IsActive    bool     `json:"isActive"`
 }
 
 // PlanInput is the validated payload for editing a plan.
 type PlanInput struct {
-	Name       string
-	Tagline    string
-	PricePKR   int
-	PeriodDays int
-	Features   []string
-	IsActive   bool
+	Name        string
+	Tagline     string
+	PricePKR    int
+	PeriodDays  int
+	Features    []string
+	PaymentTill string
+	PaymentQR   string
+	PaymentNote string
+	IsActive    bool
 }
 
 // LabAccess is the viewer-specific access verdict for one lab.
@@ -115,6 +121,10 @@ type Lab struct {
 	Featured    bool       `json:"featured"`
 	IsDemo      bool       `json:"isDemo"`
 	Solved      bool       `json:"solved"`
+	UserSolved  bool       `json:"userSolved"`
+	RootSolved  bool       `json:"rootSolved"`
+	FlagMode    string     `json:"flagMode"`
+	FlagsReady  bool       `json:"flagsReady"`
 	AccessTier  string     `json:"accessTier"`
 	Season      *SeasonRef `json:"season,omitempty"`
 	Access      *LabAccess `json:"access,omitempty"`
@@ -133,6 +143,7 @@ type Lab struct {
 	hostedProvider string
 	hintCount      int
 	hasFlag        bool
+	flagsReady     bool
 	earlyDays      int
 }
 
@@ -197,6 +208,8 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 }
 
 func (l *Lab) derive() {
+	l.FlagMode = "dual"
+	l.FlagsReady = l.flagsReady
 	switch l.LabType {
 	case "download":
 		l.Download = &DownloadInfo{
@@ -209,6 +222,8 @@ func (l *Lab) derive() {
 	case "hosted":
 		l.Hosted = &HostedInfo{URL: l.hostedURL, Provider: l.hostedProvider}
 	case "challenge":
+		l.FlagMode = "single"
+		l.FlagsReady = l.hasFlag
 		l.Challenge = &ChallengeInfo{HasFlag: l.hasFlag, Hints: l.hintCount}
 	}
 }
@@ -316,17 +331,15 @@ type Leaderboard struct {
 }
 
 type SubmitResult struct {
-	Correct       bool `json:"correct"`
-	PointsAwarded int  `json:"pointsAwarded"`
-	XP            int  `json:"xp"`
+	Correct       bool   `json:"correct"`
+	Stage         string `json:"stage,omitempty"`
+	Completed     bool   `json:"completed"`
+	Already       bool   `json:"already,omitempty"`
+	PointsAwarded int    `json:"pointsAwarded"`
+	XP            int    `json:"xp"`
 }
 
-type CompleteResult struct {
-	XP int `json:"xp"`
-}
-
-// AdminLab is the full, unfiltered representation of a catalog row used by the
-// admin portal. Unlike Lab it includes inactive entries and never exposes the
+// AdminLab is the full, unfiltered representation of a catalog row used by the// admin portal. Unlike Lab it includes inactive entries and never exposes the
 // flag hash, only whether one is set.
 type AdminLab struct {
 	ID          string    `json:"id"`
@@ -360,10 +373,12 @@ type AdminLab struct {
 	HostedURL      string `json:"hostedUrl"`
 	HostedProvider string `json:"hostedProvider"`
 
-	FlagSet bool     `json:"flagSet"`
-	Hints   []string `json:"hints"`
-	Tracks  []string `json:"tracks"`
-	Solves  int      `json:"solves"`
+	FlagSet     bool     `json:"flagSet"`
+	UserFlagSet bool     `json:"userFlagSet"`
+	RootFlagSet bool     `json:"rootFlagSet"`
+	Hints       []string `json:"hints"`
+	Tracks      []string `json:"tracks"`
+	Solves      int      `json:"solves"`
 
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -420,7 +435,9 @@ type AdminLabInput struct {
 	HostedURL      string
 	HostedProvider string
 
-	FlagHash string
-	Hints    []string
-	Tracks   []string
+	FlagHash     string
+	UserFlagHash string
+	RootFlagHash string
+	Hints        []string
+	Tracks       []string
 }

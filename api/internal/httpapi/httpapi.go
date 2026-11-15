@@ -51,6 +51,9 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
 	mux.HandleFunc("GET /api/avatars", a.handleAvatars)
+	mux.HandleFunc("POST /api/upgrade/voucher", a.requireAuth(a.handleRedeemVoucher))
+	mux.HandleFunc("POST /api/upgrade/payment", a.requireAuth(a.handleCreatePayment))
+	mux.HandleFunc("GET /api/upgrade/payments", a.requireAuth(a.handleUserPayments))
 	mux.HandleFunc("GET /api/profile", a.requireAuth(a.handleProfile))
 	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
 
@@ -80,6 +83,16 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/admin/subscriptions", a.requireAdmin(a.handleAdminSubscriptions))
 	mux.HandleFunc("POST /api/admin/subscriptions", a.requireAdmin(a.handleAdminGrantSubscription))
 	mux.HandleFunc("DELETE /api/admin/subscriptions/{id}", a.requireAdmin(a.handleAdminRevokeSubscription))
+
+	mux.HandleFunc("GET /api/admin/vouchers", a.requireAdmin(a.handleAdminVouchers))
+	mux.HandleFunc("POST /api/admin/vouchers", a.requireAdmin(a.handleAdminCreateVoucher))
+	mux.HandleFunc("PATCH /api/admin/vouchers/{id}", a.requireAdmin(a.handleAdminUpdateVoucher))
+	mux.HandleFunc("DELETE /api/admin/vouchers/{id}", a.requireAdmin(a.handleAdminDeleteVoucher))
+
+	mux.HandleFunc("GET /api/admin/payments", a.requireAdmin(a.handleAdminPayments))
+	mux.HandleFunc("GET /api/admin/payments/{id}/image", a.requireAdmin(a.handleAdminPaymentImage))
+	mux.HandleFunc("POST /api/admin/payments/{id}/approve", a.requireAdmin(a.handleAdminApprovePayment))
+	mux.HandleFunc("POST /api/admin/payments/{id}/reject", a.requireAdmin(a.handleAdminRejectPayment))
 
 	mux.HandleFunc("GET /api/admin/avatars", a.requireAdmin(a.handleAdminAvatars))
 	mux.HandleFunc("POST /api/admin/avatars", a.requireAdmin(a.handleAdminCreateAvatar))
@@ -122,6 +135,9 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/seasons",
 			"GET /api/plans",
 			"GET /api/avatars",
+			"POST /api/upgrade/voucher (bearer)",
+			"POST /api/upgrade/payment (bearer, multipart)",
+			"GET /api/upgrade/payments (bearer)",
 			"POST /api/auth/register",
 			"POST /api/auth/login",
 			"POST /api/auth/logout",
@@ -149,6 +165,14 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/admin/subscriptions (bearer)",
 			"POST /api/admin/subscriptions (bearer)",
 			"DELETE /api/admin/subscriptions/{id} (bearer)",
+			"GET /api/admin/vouchers (bearer)",
+			"POST /api/admin/vouchers (bearer)",
+			"PATCH /api/admin/vouchers/{id} (bearer)",
+			"DELETE /api/admin/vouchers/{id} (bearer)",
+			"GET /api/admin/payments (bearer)",
+			"GET /api/admin/payments/{id}/image (bearer)",
+			"POST /api/admin/payments/{id}/approve (bearer)",
+			"POST /api/admin/payments/{id}/reject (bearer)",
 			"GET /api/admin/avatars (bearer)",
 			"POST /api/admin/avatars (bearer)",
 			"PUT /api/admin/avatars/{id} (bearer)",
@@ -390,7 +414,8 @@ func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Flag string `json:"flag"`
+		Flag  string `json:"flag"`
+		Stage string `json:"stage"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	if err := dec.Decode(&body); err != nil {
@@ -398,6 +423,7 @@ func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.Flag = strings.TrimSpace(body.Flag)
+	body.Stage = strings.ToLower(strings.TrimSpace(body.Stage))
 	if body.Flag == "" || len(body.Flag) > 200 {
 		writeError(w, http.StatusBadRequest, "invalid_flag", "Flag is empty or too long.")
 		return
@@ -411,13 +437,21 @@ func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := a.store.SubmitFlag(ctx, slug, cid, body.Flag)
+	result, err := a.store.SubmitFlag(ctx, slug, cid, body.Flag, body.Stage)
 	if errors.Is(err, store.ErrAlreadySolved) {
 		writeError(w, http.StatusConflict, "already_solved", "This lab is already solved for your client.")
 		return
 	}
-	if errors.Is(err, store.ErrNotChallenge) {
-		writeError(w, http.StatusBadRequest, "not_challenge", "This lab does not accept a flag.")
+	if errors.Is(err, store.ErrFlagsMissing) {
+		writeError(w, http.StatusConflict, "flags_missing", "This lab's flags have not been configured yet.")
+		return
+	}
+	if errors.Is(err, store.ErrUserFlagFirst) {
+		writeError(w, http.StatusConflict, "user_flag_required", "Submit the user flag before the root flag.")
+		return
+	}
+	if errors.Is(err, store.ErrInvalidStage) {
+		writeError(w, http.StatusBadRequest, "invalid_stage", "Send stage \"user\" or \"root\".")
 		return
 	}
 	if err != nil {
@@ -428,59 +462,37 @@ func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	if !result.Correct {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 			"correct": false,
+			"stage":   result.Stage,
 			"message": "Flag rejected. Check the format and try again.",
 		})
 		return
 	}
 
+	message := "Flag accepted. Vault cracked."
+	switch {
+	case result.Stage == "user":
+		message = "User flag accepted. Keep going for the root flag."
+		if result.Already {
+			message = "User flag already recorded. Submit the root flag to finish."
+		}
+	case result.Stage == "root":
+		message = "Root flag accepted. Lab cleared."
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"correct":       true,
-		"message":       "Flag accepted. Vault cracked.",
+		"stage":         result.Stage,
+		"completed":     result.Completed,
+		"already":       result.Already,
+		"message":       message,
 		"pointsAwarded": result.PointsAwarded,
 		"xp":            result.XP,
 	})
 }
 
 func (a *API) handleComplete(w http.ResponseWriter, r *http.Request) {
-	slug := r.PathValue("slug")
-	if !slugPattern.MatchString(slug) {
-		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid lab slug.")
-		return
-	}
-
-	cid := clientID(r)
-	if cid == "" {
-		writeError(w, http.StatusBadRequest, "missing_client", "A valid X-Client-Id header is required.")
-		return
-	}
-
-	ctx, cancel := a.requestContext(r)
-	defer cancel()
-
-	if err := a.requireOpenLab(ctx, slug, r); err != nil {
-		a.accessError(w, err)
-		return
-	}
-
-	result, err := a.store.CompleteLab(ctx, slug, cid)
-	if errors.Is(err, store.ErrAlreadySolved) {
-		writeError(w, http.StatusConflict, "already_completed", "This lab is already marked complete.")
-		return
-	}
-	if errors.Is(err, store.ErrNotManual) {
-		writeError(w, http.StatusBadRequest, "flag_required", "Challenge labs are completed by submitting a flag.")
-		return
-	}
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"completed": true,
-		"message":   "Lab marked complete. Progress synced.",
-		"xp":        result.XP,
-	})
+	writeError(w, http.StatusBadRequest, "flag_required",
+		"Every lab is completed by submitting its flag. Self-marking is no longer available.")
 }
 
 func (a *API) handleTracks(w http.ResponseWriter, r *http.Request) {

@@ -19,10 +19,12 @@ import (
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrAlreadySolved = errors.New("already solved")
-	ErrNotChallenge  = errors.New("not a flag challenge")
-	ErrNotManual     = errors.New("cannot be completed manually")
 	ErrSlugTaken     = errors.New("slug already exists")
 	ErrFlagRequired  = errors.New("challenge flag required")
+	ErrFlagsRequired = errors.New("user and root flags required")
+	ErrFlagsMissing  = errors.New("lab flags not configured")
+	ErrUserFlagFirst = errors.New("user flag required first")
+	ErrInvalidStage  = errors.New("invalid flag stage")
 	ErrInvalidTrack  = errors.New("unknown track")
 )
 
@@ -54,6 +56,7 @@ const labColumns = `
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
     coalesce(l.hosted_url, ''), coalesce(l.hosted_provider, ''),
     (l.flag_sha256 is not null),
+    (l.user_flag_sha256 is not null and l.root_flag_sha256 is not null),
     (select count(*)::int from lab_hints h where h.lab_id = l.id)`
 
 func scanLab(row scanner, extra ...any) (Lab, error) {
@@ -66,7 +69,7 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 		&l.Likes, &l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo,
 		&l.AccessTier, &seasonSlug, &seasonName, &l.earlyDays,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
-		&l.hostedURL, &l.hostedProvider, &l.hasFlag, &l.hintCount,
+		&l.hostedURL, &l.hostedProvider, &l.hasFlag, &l.flagsReady, &l.hintCount,
 	}
 	dest = append(dest, extra...)
 	err := row.Scan(dest...)
@@ -196,14 +199,16 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) 
 				from track_labs tl join tracks t on t.id = tl.track_id
 				where tl.lab_id = l.id
 			), '[]'::json),
+			exists(select 1 from lab_stages st where st.client_id = $2 and st.lab_id = l.id and st.stage = 'user'),
+			exists(select 1 from lab_stages st where st.client_id = $2 and st.lab_id = l.id and st.stage = 'root'),
 			exists(select 1 from solves s where s.client_id = $2 and s.lab_id = l.id)
 		from labs l
 		left join seasons s on s.id = l.season_id
 		where l.slug = $1 and l.is_active and l.release_at <= now()`, slug, clientID)
 
 	var hintsJSON, tracksJSON []byte
-	var solved bool
-	lab, err := scanLab(row, &hintsJSON, &tracksJSON, &solved)
+	var userSolved, rootSolved, solved bool
+	lab, err := scanLab(row, &hintsJSON, &tracksJSON, &userSolved, &rootSolved, &solved)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Lab{}, ErrNotFound
 	}
@@ -218,6 +223,8 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) 
 		return Lab{}, fmt.Errorf("lab tracks: %w", err)
 	}
 	lab.Solved = solved
+	lab.UserSolved = userSolved
+	lab.RootSolved = rootSolved
 
 	return lab, nil
 }
@@ -388,23 +395,23 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 	return lb, nil
 }
 
-// SubmitFlag validates a challenge flag, records the solve and returns XP.
-func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag string) (SubmitResult, error) {
-	var labID, storedHash string
+// SubmitFlag validates one proof for a lab. Challenges carry a single flag;
+// hosted and download labs require the user flag first, then the root flag.
+// Only the root stage records the solve and awards points.
+func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage string) (SubmitResult, error) {
+	var labID, labType, challengeHash, userHash, rootHash string
 	var points int
 	err := s.pool.QueryRow(ctx, `
-		select id::text, points, coalesce(flag_sha256, '')
+		select id::text, lab_type, points,
+		       coalesce(flag_sha256, ''), coalesce(user_flag_sha256, ''), coalesce(root_flag_sha256, '')
 		from labs
-		where slug = $1 and lab_type = 'challenge' and is_active`, slug,
-	).Scan(&labID, &points, &storedHash)
+		where slug = $1 and is_active`, slug,
+	).Scan(&labID, &labType, &points, &challengeHash, &userHash, &rootHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SubmitResult{}, ErrNotFound
 	}
 	if err != nil {
 		return SubmitResult{}, fmt.Errorf("flag lookup: %w", err)
-	}
-	if storedHash == "" {
-		return SubmitResult{}, ErrNotChallenge
 	}
 
 	var solved bool
@@ -418,13 +425,90 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag string) (Su
 		return SubmitResult{}, ErrAlreadySolved
 	}
 
-	sum := sha256.Sum256([]byte(strings.TrimSpace(flag)))
-	got := hex.EncodeToString(sum[:])
-	if subtle.ConstantTimeCompare([]byte(got), []byte(storedHash)) != 1 {
-		return SubmitResult{Correct: false}, nil
+	matches := func(stored string) bool {
+		if stored == "" {
+			return false
+		}
+		sum := sha256.Sum256([]byte(strings.TrimSpace(flag)))
+		got := hex.EncodeToString(sum[:])
+		return subtle.ConstantTimeCompare([]byte(got), []byte(stored)) == 1
 	}
 
-	tag, err := s.pool.Exec(ctx, `
+	if labType == "challenge" {
+		if challengeHash == "" {
+			return SubmitResult{}, ErrFlagsMissing
+		}
+		if !matches(challengeHash) {
+			return SubmitResult{Correct: false, Stage: "single"}, nil
+		}
+		if _, err := s.pool.Exec(ctx, `
+			insert into solves (client_id, lab_id, points)
+			values ($1, $2, $3)
+			on conflict (client_id, lab_id) do nothing`, clientID, labID, points); err != nil {
+			return SubmitResult{}, fmt.Errorf("record solve: %w", err)
+		}
+		xp, err := s.totalXP(ctx, clientID)
+		if err != nil {
+			return SubmitResult{}, err
+		}
+		return SubmitResult{Correct: true, Stage: "single", Completed: true, PointsAwarded: points, XP: xp}, nil
+	}
+
+	if userHash == "" || rootHash == "" {
+		return SubmitResult{}, ErrFlagsMissing
+	}
+	if stage != "user" && stage != "root" {
+		return SubmitResult{}, ErrInvalidStage
+	}
+
+	if stage == "user" {
+		if !matches(userHash) {
+			return SubmitResult{Correct: false, Stage: "user"}, nil
+		}
+		tag, err := s.pool.Exec(ctx, `
+			insert into lab_stages (client_id, lab_id, stage)
+			values ($1, $2, 'user')
+			on conflict (client_id, lab_id, stage) do nothing`, clientID, labID)
+		if err != nil {
+			return SubmitResult{}, fmt.Errorf("record user flag: %w", err)
+		}
+		return SubmitResult{
+			Correct:   true,
+			Stage:     "user",
+			Completed: false,
+			Already:   tag.RowsAffected() == 0,
+		}, nil
+	}
+
+	var userDone bool
+	if err := s.pool.QueryRow(ctx, `
+		select exists (
+			select 1 from lab_stages
+			 where client_id = $1 and lab_id = $2 and stage = 'user'
+		)`, clientID, labID,
+	).Scan(&userDone); err != nil {
+		return SubmitResult{}, fmt.Errorf("user stage check: %w", err)
+	}
+	if !userDone {
+		return SubmitResult{}, ErrUserFlagFirst
+	}
+	if !matches(rootHash) {
+		return SubmitResult{Correct: false, Stage: "root"}, nil
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return SubmitResult{}, fmt.Errorf("begin root flag: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `
+		insert into lab_stages (client_id, lab_id, stage)
+		values ($1, $2, 'root')
+		on conflict (client_id, lab_id, stage) do nothing`, clientID, labID); err != nil {
+		return SubmitResult{}, fmt.Errorf("record root flag: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `
 		insert into solves (client_id, lab_id, points)
 		values ($1, $2, $3)
 		on conflict (client_id, lab_id) do nothing`, clientID, labID, points)
@@ -434,46 +518,15 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag string) (Su
 	if tag.RowsAffected() == 0 {
 		return SubmitResult{}, ErrAlreadySolved
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return SubmitResult{}, fmt.Errorf("commit root flag: %w", err)
+	}
 
 	xp, err := s.totalXP(ctx, clientID)
 	if err != nil {
 		return SubmitResult{}, err
 	}
-	return SubmitResult{Correct: true, PointsAwarded: points, XP: xp}, nil
-}
-
-// CompleteLab records a self-reported completion for download/hosted labs.
-func (s *Store) CompleteLab(ctx context.Context, slug, clientID string) (CompleteResult, error) {
-	var labID, labType string
-	err := s.pool.QueryRow(ctx,
-		`select id::text, lab_type from labs where slug = $1 and is_active`, slug,
-	).Scan(&labID, &labType)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return CompleteResult{}, ErrNotFound
-	}
-	if err != nil {
-		return CompleteResult{}, fmt.Errorf("complete lookup: %w", err)
-	}
-	if labType == "challenge" {
-		return CompleteResult{}, ErrNotManual
-	}
-
-	tag, err := s.pool.Exec(ctx, `
-		insert into solves (client_id, lab_id, points)
-		values ($1, $2, 0)
-		on conflict (client_id, lab_id) do nothing`, clientID, labID)
-	if err != nil {
-		return CompleteResult{}, fmt.Errorf("record completion: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return CompleteResult{}, ErrAlreadySolved
-	}
-
-	xp, err := s.totalXP(ctx, clientID)
-	if err != nil {
-		return CompleteResult{}, err
-	}
-	return CompleteResult{XP: xp}, nil
+	return SubmitResult{Correct: true, Stage: "root", Completed: true, PointsAwarded: points, XP: xp}, nil
 }
 
 func (s *Store) totalXP(ctx context.Context, clientID string) (int, error) {

@@ -36,12 +36,15 @@ func (a *API) handleAdminPlans(w http.ResponseWriter, r *http.Request) {
 }
 
 type planPayload struct {
-	Name       string   `json:"name"`
-	Tagline    string   `json:"tagline"`
-	PricePKR   int      `json:"pricePkr"`
-	PeriodDays int      `json:"periodDays"`
-	Features   []string `json:"features"`
-	IsActive   bool     `json:"isActive"`
+	Name        string   `json:"name"`
+	Tagline     string   `json:"tagline"`
+	PricePKR    int      `json:"pricePkr"`
+	PeriodDays  int      `json:"periodDays"`
+	Features    []string `json:"features"`
+	PaymentTill string   `json:"paymentTill"`
+	PaymentQR   string   `json:"paymentQr"`
+	PaymentNote string   `json:"paymentNote"`
+	IsActive    bool     `json:"isActive"`
 }
 
 func (a *API) handleAdminUpdatePlan(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +86,9 @@ func (a *API) handleAdminUpdatePlan(w http.ResponseWriter, r *http.Request) {
 func buildPlanInput(p planPayload) (store.PlanInput, string) {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Tagline = strings.TrimSpace(p.Tagline)
+	p.PaymentTill = strings.TrimSpace(p.PaymentTill)
+	p.PaymentQR = strings.TrimSpace(p.PaymentQR)
+	p.PaymentNote = strings.TrimSpace(p.PaymentNote)
 
 	features := make([]string, 0, len(p.Features))
 	for _, feature := range p.Features {
@@ -109,14 +115,23 @@ func buildPlanInput(p planPayload) (store.PlanInput, string) {
 		return store.PlanInput{}, "Billing period must be between 1 and 365 days."
 	case len(features) > 12:
 		return store.PlanInput{}, "A plan can list at most 12 benefits."
+	case len(p.PaymentTill) > 32:
+		return store.PlanInput{}, "The till ID must be 32 characters or fewer."
+	case p.PaymentQR != "" && !isThumbnailURL(p.PaymentQR):
+		return store.PlanInput{}, "Payment QR must be an http(s) URL or a site-relative path."
+	case len(p.PaymentNote) > 500:
+		return store.PlanInput{}, "Payment instructions must be 500 characters or fewer."
 	}
 
 	return store.PlanInput{
-		Name:       p.Name,
-		Tagline:    p.Tagline,
-		PricePKR:   p.PricePKR,
-		PeriodDays: p.PeriodDays,
-		Features:   features,
-		IsActive:   p.IsActive,
+		Name:        p.Name,
+		Tagline:     p.Tagline,
+		PricePKR:    p.PricePKR,
+		PeriodDays:  p.PeriodDays,
+		Features:    features,
+		PaymentTill: p.PaymentTill,
+		PaymentQR:   p.PaymentQR,
+		PaymentNote: p.PaymentNote,
+		IsActive:    p.IsActive,
 	}, ""
 }

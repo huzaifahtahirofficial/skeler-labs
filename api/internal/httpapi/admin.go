@@ -44,9 +44,11 @@ type adminLabPayload struct {
 	HostedURL      string `json:"hostedUrl"`
 	HostedProvider string `json:"hostedProvider"`
 
-	Flag   string   `json:"flag"`
-	Hints  []string `json:"hints"`
-	Tracks []string `json:"tracks"`
+	Flag     string   `json:"flag"`
+	UserFlag string   `json:"userFlag"`
+	RootFlag string   `json:"rootFlag"`
+	Hints    []string `json:"hints"`
+	Tracks   []string `json:"tracks"`
 }
 
 var (
@@ -273,6 +275,10 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		return store.AdminLabInput{}, "Checksum is too long."
 	case p.Flag != "" && len(p.Flag) > 200:
 		return store.AdminLabInput{}, "Flag must be 200 characters or fewer."
+	case p.UserFlag != "" && len(p.UserFlag) > 200:
+		return store.AdminLabInput{}, "User flag must be 200 characters or fewer."
+	case p.RootFlag != "" && len(p.RootFlag) > 200:
+		return store.AdminLabInput{}, "Root flag must be 200 characters or fewer."
 	}
 
 	if p.AccessTier == "" {
@@ -314,11 +320,17 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		if p.DownloadFormat == "" {
 			return store.AdminLabInput{}, "Download format is required (for example OVA or Docker Compose)."
 		}
+		if isCreate && (p.UserFlag == "" || p.RootFlag == "") {
+			return store.AdminLabInput{}, "Download labs need both a user flag and a root flag."
+		}
 		p.HostedURL, p.HostedProvider = "", ""
 		p.Flag = ""
 	case "hosted":
 		if !isHTTPURL(p.HostedURL) {
 			return store.AdminLabInput{}, "Hosted labs need an http(s) launch URL."
+		}
+		if isCreate && (p.UserFlag == "" || p.RootFlag == "") {
+			return store.AdminLabInput{}, "Hosted labs need both a user flag and a root flag."
 		}
 		p.DownloadURL, p.DownloadFormat, p.DownloadSizeMB, p.DownloadSHA256 = "", "", 0, ""
 		p.Flag = ""
@@ -328,6 +340,7 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		}
 		p.DownloadURL, p.DownloadFormat, p.DownloadSizeMB, p.DownloadSHA256 = "", "", 0, ""
 		p.HostedURL, p.HostedProvider = "", ""
+		p.UserFlag, p.RootFlag = "", ""
 	}
 
 	hints := make([]string, 0, len(p.Hints))
@@ -394,6 +407,12 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	if p.Flag != "" {
 		input.FlagHash = store.HashFlag(p.Flag)
 	}
+	if p.UserFlag != "" {
+		input.UserFlagHash = store.HashFlag(p.UserFlag)
+	}
+	if p.RootFlag != "" {
+		input.RootFlagHash = store.HashFlag(p.RootFlag)
+	}
 	return input, ""
 }
 
@@ -422,6 +441,8 @@ func (a *API) adminFail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "slug_taken", "That slug is already in use. Pick another.")
 	case errors.Is(err, store.ErrFlagRequired):
 		writeError(w, http.StatusUnprocessableEntity, "flag_required", "A challenge must have a flag. Enter one to continue.")
+	case errors.Is(err, store.ErrFlagsRequired):
+		writeError(w, http.StatusUnprocessableEntity, "flags_required", "Hosted and download labs need both a user flag and a root flag.")
 	case errors.Is(err, store.ErrInvalidTrack):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_track", "One of the selected tracks no longer exists.")
 	case errors.Is(err, store.ErrSeasonSlugTaken):

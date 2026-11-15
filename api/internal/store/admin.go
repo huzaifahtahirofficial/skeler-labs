@@ -30,6 +30,8 @@ const adminColumns = `
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
     coalesce(l.hosted_url, ''), coalesce(l.hosted_provider, ''),
     (l.flag_sha256 is not null),
+    (l.user_flag_sha256 is not null),
+    (l.root_flag_sha256 is not null),
     (select count(*)::int from solves s where s.lab_id = l.id),
     l.created_at, l.updated_at`
 
@@ -41,7 +43,7 @@ func scanAdminLab(row scanner) (AdminLab, error) {
 		&l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo, &l.IsActive,
 		&l.AccessTier, &l.SeasonID, &l.SeasonSlug, &l.SeasonName,
 		&l.DownloadURL, &l.DownloadFormat, &l.DownloadSizeMB, &l.DownloadSHA256,
-		&l.HostedURL, &l.HostedProvider, &l.FlagSet, &l.Solves,
+		&l.HostedURL, &l.HostedProvider, &l.FlagSet, &l.UserFlagSet, &l.RootFlagSet, &l.Solves,
 		&l.CreatedAt, &l.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -226,20 +228,20 @@ func (s *Store) AdminCreateLab(ctx context.Context, in AdminLabInput) (AdminLab,
 			points, rating, badge, release_date, release_at, featured, is_demo, is_active,
 			access_tier, season_id,
 			download_url, download_format, download_size_mb, download_sha256,
-			hosted_url, hosted_provider, flag_sha256
+			hosted_url, hosted_provider, flag_sha256, user_flag_sha256, root_flag_sha256
 		) values (
 			$1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9,
 			$10, $11, nullif($12, ''), $13::date, $14, $15, $16, $17,
 			$18, nullif($19, '')::uuid,
 			nullif($20, ''), nullif($21, ''), nullif($22, 0), nullif($23, ''),
-			nullif($24, ''), nullif($25, ''), nullif($26, '')
+			nullif($24, ''), nullif($25, ''), nullif($26, ''), nullif($27, ''), nullif($28, '')
 		)
 		returning id::text`,
 		in.Slug, in.Title, in.Tagline, in.Description, in.Thumbnail, in.LabType,
 		in.Difficulty, in.OS, in.Category, in.Points, in.Rating, in.Badge, releaseDate,
 		release, in.Featured, in.IsDemo, in.IsActive, in.AccessTier, in.SeasonID,
 		in.DownloadURL, in.DownloadFormat, in.DownloadSizeMB, in.DownloadSHA256,
-		in.HostedURL, in.HostedProvider, in.FlagHash,
+		in.HostedURL, in.HostedProvider, in.FlagHash, in.UserFlagHash, in.RootFlagHash,
 	).Scan(&id)
 	if err != nil {
 		return AdminLab{}, wrapAdminErr(err, "insert lab")
@@ -265,10 +267,11 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var existingFlag string
+	var existingFlag, existingUser, existingRoot string
 	err = tx.QueryRow(ctx,
-		`select coalesce(flag_sha256, '') from labs where id::text = $1 for update`, id,
-	).Scan(&existingFlag)
+		`select coalesce(flag_sha256, ''), coalesce(user_flag_sha256, ''), coalesce(root_flag_sha256, '')
+		   from labs where id::text = $1 for update`, id,
+	).Scan(&existingFlag, &existingUser, &existingRoot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AdminLab{}, ErrNotFound
 	}
@@ -276,7 +279,7 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 		return AdminLab{}, fmt.Errorf("lock lab: %w", err)
 	}
 
-	finalFlag := ""
+	finalFlag, finalUser, finalRoot := "", "", ""
 	if in.LabType == "challenge" {
 		finalFlag = in.FlagHash
 		if finalFlag == "" {
@@ -284,6 +287,18 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 		}
 		if finalFlag == "" {
 			return AdminLab{}, ErrFlagRequired
+		}
+	} else {
+		finalUser = in.UserFlagHash
+		if finalUser == "" {
+			finalUser = existingUser
+		}
+		finalRoot = in.RootFlagHash
+		if finalRoot == "" {
+			finalRoot = existingRoot
+		}
+		if finalUser == "" || finalRoot == "" {
+			return AdminLab{}, ErrFlagsRequired
 		}
 	}
 
@@ -308,14 +323,15 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 			download_url = nullif($21, ''), download_format = nullif($22, ''),
 			download_size_mb = nullif($23, 0), download_sha256 = nullif($24, ''),
 			hosted_url = nullif($25, ''), hosted_provider = nullif($26, ''),
-			flag_sha256 = nullif($27, ''), updated_at = now()
+			flag_sha256 = nullif($27, ''), user_flag_sha256 = nullif($28, ''),
+			root_flag_sha256 = nullif($29, ''), updated_at = now()
 		where id::text = $1`,
 		id, in.Slug, in.Title, in.Tagline, in.Description, in.Thumbnail,
 		in.LabType, in.Difficulty, in.OS, in.Category, in.Points, in.Rating,
 		in.Badge, releaseDate, release, in.Featured, in.IsDemo, in.IsActive,
 		in.AccessTier, in.SeasonID, in.DownloadURL, in.DownloadFormat,
 		in.DownloadSizeMB, in.DownloadSHA256, in.HostedURL, in.HostedProvider,
-		finalFlag,
+		finalFlag, finalUser, finalRoot,
 	)
 	if err != nil {
 		return AdminLab{}, wrapAdminErr(err, "update lab")
