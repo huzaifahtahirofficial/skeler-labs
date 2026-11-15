@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=13">
+  <link rel="stylesheet" href="assets/css/app.css?v=14">
 </head>
 <body>
   <main class="page" id="page">
@@ -108,6 +108,11 @@
           <span class="admin-tab-icon" data-tab-icon="ranks"></span>
           <span class="admin-tab-copy"><strong>Ranks</strong><span>Insignia artwork</span></span>
           <span class="admin-tab-count" data-tab-count="ranks">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="onboarding">
+          <span class="admin-tab-icon" data-tab-icon="onboarding"></span>
+          <span class="admin-tab-copy"><strong>Guide</strong><span>Onboarding cards</span></span>
+          <span class="admin-tab-count" data-tab-count="onboarding">—</span>
         </button>
       </nav>
 
@@ -424,12 +429,42 @@
           </div>
         </div>
       </section>
+
+      <section class="admin-view" data-admin-view="onboarding" role="tabpanel" aria-label="Onboarding guide" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Onboarding</span>
+              <h2>Lab VM guide</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-onboarding-count></span>
+              <a class="btn btn-sm btn-ghost" href="onboarding.html" target="_blank" rel="noopener">
+                Preview
+              </a>
+              <button class="btn btn-sm" type="button" data-onboarding-new>
+                New card
+              </button>
+            </div>
+          </div>
+          <p class="admin-note">
+            The flash-card deck on <code>onboarding.html</code> teaches operators how to build,
+            snapshot and isolate a lab VM. Cards accept an image link, plain text with optional
+            <code>- </code> bullet or <code>1. </code> numbered lines, and an optional button. Move a
+            card up or down to change its place in the deck; retire one to hide it without losing
+            the copy.
+          </p>
+          <div class="guide-admin-list" data-admin-onboarding>
+            <p class="muted">Loading cards…</p>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=13"></script>
-  <script src="assets/js/shell.js?v=13"></script>
-  <script src="assets/js/admin.js?v=13"></script>
+  <script src="assets/js/core.js?v=14"></script>
+  <script src="assets/js/shell.js?v=14"></script>
+  <script src="assets/js/admin.js?v=14"></script>
 </body>
 </html>

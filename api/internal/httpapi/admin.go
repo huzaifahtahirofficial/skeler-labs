@@ -40,6 +40,7 @@ type adminLabPayload struct {
 	DownloadFormat string `json:"downloadFormat"`
 	DownloadSizeMB int    `json:"downloadSizeMb"`
 	DownloadSHA256 string `json:"downloadSha256"`
+	DownloadKey    string `json:"downloadKey"`
 
 	HostedURL      string `json:"hostedUrl"`
 	HostedProvider string `json:"hostedProvider"`
@@ -55,6 +56,10 @@ var (
 	uuidPattern    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	adminMaxHints  = 12
 	adminMaxTracks = 24
+
+	// payloadKeyPattern mirrors the keys minted by handleAdminPresignUpload:
+	// payloads/<lab-slug>/<unix-millis>-<safe-filename>.
+	payloadKeyPattern = regexp.MustCompile(`^payloads/[a-z0-9][a-z0-9-]{1,80}/[0-9]{10,16}-[A-Za-z0-9][A-Za-z0-9._-]{0,119}$`)
 )
 
 // requireAdmin gates an admin handler. Any signed-in account with the admin
@@ -264,6 +269,7 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	p.DownloadURL = strings.TrimSpace(p.DownloadURL)
 	p.DownloadFormat = strings.TrimSpace(p.DownloadFormat)
 	p.DownloadSHA256 = strings.ToLower(strings.TrimSpace(p.DownloadSHA256))
+	p.DownloadKey = strings.TrimSpace(p.DownloadKey)
 	p.HostedURL = strings.TrimSpace(p.HostedURL)
 	p.HostedProvider = strings.TrimSpace(p.HostedProvider)
 	p.Flag = strings.TrimSpace(p.Flag)
@@ -305,6 +311,10 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		return store.AdminLabInput{}, "Download size is out of range."
 	case len(p.DownloadSHA256) > 128:
 		return store.AdminLabInput{}, "Checksum is too long."
+	case p.DownloadKey != "" && !payloadKeyPattern.MatchString(p.DownloadKey):
+		return store.AdminLabInput{}, "The uploaded payload reference is invalid. Upload the file again."
+	case p.DownloadKey != "" && p.DownloadURL != "":
+		return store.AdminLabInput{}, "Choose either an uploaded payload or an external download URL, not both."
 	case p.Flag != "" && len(p.Flag) > 200:
 		return store.AdminLabInput{}, "Flag must be 200 characters or fewer."
 	case p.UserFlag != "" && len(p.UserFlag) > 200:
@@ -365,12 +375,14 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 			return store.AdminLabInput{}, "Hosted labs need both a user flag and a root flag."
 		}
 		p.DownloadURL, p.DownloadFormat, p.DownloadSizeMB, p.DownloadSHA256 = "", "", 0, ""
+		p.DownloadKey = ""
 		p.Flag = ""
 	case "challenge":
 		if isCreate && p.Flag == "" {
 			return store.AdminLabInput{}, "A challenge needs a flag on creation."
 		}
 		p.DownloadURL, p.DownloadFormat, p.DownloadSizeMB, p.DownloadSHA256 = "", "", 0, ""
+		p.DownloadKey = ""
 		p.HostedURL, p.HostedProvider = "", ""
 		p.UserFlag, p.RootFlag = "", ""
 	}
@@ -431,6 +443,7 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		DownloadFormat: p.DownloadFormat,
 		DownloadSizeMB: p.DownloadSizeMB,
 		DownloadSHA256: p.DownloadSHA256,
+		DownloadKey:    p.DownloadKey,
 		HostedURL:      p.HostedURL,
 		HostedProvider: p.HostedProvider,
 		Hints:          hints,

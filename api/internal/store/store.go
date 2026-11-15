@@ -60,6 +60,7 @@ const labColumns = `
     coalesce(s.slug, ''), coalesce(s.name, ''), coalesce(s.early_access_days, 7),
     coalesce(l.download_url, ''), coalesce(l.download_format, ''),
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
+    coalesce(l.download_key, ''),
     coalesce(l.hosted_url, ''), coalesce(l.hosted_provider, ''),
     (l.flag_sha256 is not null),
     (l.user_flag_sha256 is not null and l.root_flag_sha256 is not null),
@@ -75,6 +76,7 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 		&l.Likes, &l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo,
 		&l.AccessTier, &seasonSlug, &seasonName, &l.earlyDays,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
+		&l.dlKey,
 		&l.hostedURL, &l.hostedProvider, &l.hasFlag, &l.flagsReady, &l.hintCount,
 	}
 	dest = append(dest, extra...)

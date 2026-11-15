@@ -3559,6 +3559,44 @@ kbd {
 .admin-flag-state { color: var(--muted-2); font-family: var(--font-mono); font-size: 10px; }
 .admin-flag-state.is-set { color: var(--white); }
 
+/* payload upload (lab drawer) */
+.payload-upload { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.payload-current {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.payload-current.is-empty { border-style: dashed; border-color: var(--line-soft); }
+.payload-glyph {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--red-bright);
+}
+.payload-glyph svg { width: 18px; height: 18px; }
+.payload-meta { min-width: 0; }
+.payload-meta strong { display: block; color: var(--white); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.payload-meta span { display: block; margin-top: 2px; color: var(--muted-2); font-size: 10px; }
+.payload-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.payload-progress { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 9.5px; color: var(--muted); }
+.payload-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
+.payload-progress-bar { height: 100%; width: 0; background: var(--red-bright); transition: width 160ms linear; }
+.payload-progress.is-error .payload-progress-bar { background: var(--red-dark); }
+.payload-progress.is-error span { color: var(--red-bright); }
+@media (max-width: 720px) {
+  .payload-current { grid-template-columns: 36px minmax(0, 1fr); }
+  .payload-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
 /* ------------------------------------------------------------------ drawer */
 .drawer-scrim,
 .modal-scrim {
@@ -4552,7 +4590,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 /* ------------------------------------------------------------ admin tabs */
 .admin-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 18px;
 }
@@ -5571,3 +5609,331 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .verify-status svg { width: 15px; height: 15px; }
 .verify-status strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
 .verify-status p { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+
+/* ------------------------------------------------------- onboarding deck
+   A sticky numbered index beside one large card. Cards are authored in the
+   admin portal, so the layout has to cope with a short paragraph or a long
+   ordered checklist equally well. */
+.guide-layout {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.guide-index {
+  position: sticky;
+  top: calc(var(--topbar-h) + 18px);
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.guide-index ol { list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.guide-index li { margin: 0; }
+
+.guide-index button {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.guide-index button:hover { background: var(--surface-2); color: var(--text); }
+
+.guide-index button.is-active {
+  border-color: var(--red-line);
+  background: var(--red-soft);
+  color: var(--white);
+}
+
+.guide-index .n {
+  flex: 0 0 18px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+}
+
+.guide-index button.is-active .n { color: var(--red-bright); }
+
+.guide-index-note {
+  display: flex;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted-2);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.guide-index-note svg { flex: 0 0 12px; width: 12px; height: 12px; margin-top: 2px; color: var(--red-bright); }
+
+.guide-stage { min-width: 0; }
+
+.guide-card {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  min-height: 420px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.guide-card.is-text { grid-template-columns: minmax(0, 1fr); }
+
+.guide-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  margin: 0;
+  padding: 22px;
+  border-right: 1px solid var(--line-soft);
+  background:
+    radial-gradient(420px 240px at 50% 12%, rgba(229, 27, 35, 0.14), transparent 68%),
+    linear-gradient(160deg, var(--surface-2), var(--bg-deep));
+}
+
+.guide-art img {
+  width: 100%;
+  height: 100%;
+  max-height: 380px;
+  object-fit: contain;
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.5));
+}
+
+.guide-copy {
+  display: flex;
+  flex-direction: column;
+  padding: 26px 28px;
+  min-width: 0;
+}
+
+.guide-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--red-bright);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.guide-step::before {
+  content: "";
+  width: 18px;
+  height: 1px;
+  background: var(--red-line);
+}
+
+.guide-copy h3 { margin-top: 9px; font-size: clamp(19px, 2vw, 24px); }
+
+.guide-body {
+  flex: 1;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.guide-body p + p { margin-top: 9px; }
+.guide-body ul,
+.guide-body ol { margin: 9px 0 0; padding-left: 18px; }
+.guide-body li { margin: 4px 0; }
+.guide-body li::marker { color: var(--red-bright); font-family: var(--font-mono); font-size: 0.86em; }
+.guide-body strong { color: var(--white); }
+.guide-body code { color: var(--text); }
+
+.guide-cta { align-self: flex-start; margin-top: 20px; }
+
+.guide-empty {
+  display: grid;
+  place-items: center;
+  padding: 60px 26px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.guide-empty a { color: var(--red-bright); text-decoration: underline; text-underline-offset: 2px; }
+
+.guide-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.guide-controls .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.guide-controls .btn-primary:disabled { opacity: 0.3; }
+
+.guide-dots { display: flex; align-items: center; justify-content: center; gap: 5px; flex-wrap: wrap; }
+
+.guide-dot {
+  width: 16px;
+  height: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--line);
+  cursor: pointer;
+  transition: background 140ms var(--ease), width 140ms var(--ease);
+}
+
+.guide-dot:hover { background: var(--muted-2); }
+.guide-dot.is-active { width: 26px; background: var(--red-bright); }
+
+.guide-hint { margin-top: 10px; }
+
+@media (max-width: 980px) {
+  .guide-layout { grid-template-columns: minmax(0, 1fr); }
+  .guide-index { position: static; }
+  .guide-index ol { flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 2px; }
+  .guide-index li { flex: 0 0 auto; }
+  .guide-index button { width: auto; white-space: nowrap; }
+  .guide-index li button > span:last-child { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+}
+
+@media (max-width: 760px) {
+  .guide-card { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .guide-art { min-height: 200px; padding: 18px; border-right: 0; border-bottom: 1px solid var(--line-soft); }
+  .guide-art img { max-height: 220px; }
+  .guide-copy { padding: 22px 20px; }
+  .guide-controls { flex-wrap: wrap; }
+  .guide-dots { order: 3; width: 100%; }
+}
+
+/* Admin editor for the onboarding deck: one row per card, ordered. */
+.guide-admin-list { display: flex; flex-direction: column; gap: 8px; padding: 0 18px 18px; }
+
+.guide-admin-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.guide-admin-item.is-retired { opacity: 0.72; }
+
+.guide-admin-order {
+  flex: 0 0 26px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.guide-admin-thumb {
+  display: grid;
+  place-items: center;
+  flex: 0 0 54px;
+  width: 54px;
+  height: 54px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: linear-gradient(160deg, var(--surface-2), var(--bg-deep));
+  color: var(--muted-2);
+}
+
+.guide-admin-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.guide-admin-thumb svg { width: 18px; height: 18px; }
+.guide-admin-thumb.is-empty { border-style: dashed; }
+
+.guide-admin-copy { flex: 1 1 220px; min-width: 0; }
+.guide-admin-copy strong { display: block; color: var(--white); font-size: 12.5px; }
+
+.guide-admin-body {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.guide-admin-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-2);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.guide-admin-meta .mono { text-transform: none; letter-spacing: 0; }
+
+.guide-admin-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.guide-admin-actions .btn { min-height: 30px; padding: 0 9px; font-size: 10.5px; }
+.guide-admin-actions .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.onboarding-form textarea {
+  width: 100%;
+  min-height: 150px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-deep);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.onboarding-form textarea::placeholder { color: var(--muted-2); }
+
+.onboarding-form textarea:focus {
+  outline: 0;
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(229, 27, 35, 0.14);
+}
+
+.onboarding-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--muted-2);
+  font-size: 10.5px;
+}
+
+.onboarding-preview .guide-admin-thumb { flex-basis: 64px; width: 64px; height: 64px; }
+
+@media (max-width: 620px) {
+  .guide-admin-item { align-items: flex-start; }
+  .guide-admin-order { flex-basis: 18px; }
+  .guide-admin-copy { flex-basis: 100%; order: 3; }
+  .guide-admin-actions { width: 100%; justify-content: flex-start; margin-left: 0; }
+}

@@ -139,6 +139,7 @@ type Lab struct {
 	dlFormat       string
 	dlSizeMB       int
 	dlSHA          string
+	dlKey          string
 	hostedURL      string
 	hostedProvider string
 	hintCount      int
@@ -207,6 +208,13 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 	}
 }
 
+// StoredDownloadKey is the private R2 object key for this lab's payload. It is
+// never serialised; the API trades it for a presigned GET after the access
+// checks pass.
+func (l *Lab) StoredDownloadKey() string {
+	return l.dlKey
+}
+
 func (l *Lab) derive() {
 	l.FlagMode = "dual"
 	l.FlagsReady = l.flagsReady
@@ -217,7 +225,7 @@ func (l *Lab) derive() {
 			SizeMB:      l.dlSizeMB,
 			SHA256:      l.dlSHA,
 			URL:         l.dlURL,
-			Placeholder: l.dlURL == "" || strings.HasPrefix(l.dlURL, "demo:"),
+			Placeholder: (l.dlURL == "" && l.dlKey == "") || strings.HasPrefix(l.dlURL, "demo:"),
 		}
 	case "hosted":
 		l.Hosted = &HostedInfo{URL: l.hostedURL, Provider: l.hostedProvider}
@@ -383,6 +391,7 @@ type AdminLab struct {
 	DownloadFormat string `json:"downloadFormat"`
 	DownloadSizeMB int    `json:"downloadSizeMb"`
 	DownloadSHA256 string `json:"downloadSha256"`
+	DownloadKey    string `json:"downloadKey"`
 
 	HostedURL      string `json:"hostedUrl"`
 	HostedProvider string `json:"hostedProvider"`
@@ -445,6 +454,7 @@ type AdminLabInput struct {
 	DownloadFormat string
 	DownloadSizeMB int
 	DownloadSHA256 string
+	DownloadKey    string
 
 	HostedURL      string
 	HostedProvider string

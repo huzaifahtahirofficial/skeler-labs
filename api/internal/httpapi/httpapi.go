@@ -18,6 +18,7 @@ import (
 
 	"github.com/skelersecurity/skeler-labs/internal/config"
 	"github.com/skelersecurity/skeler-labs/internal/mailer"
+	"github.com/skelersecurity/skeler-labs/internal/storage"
 	"github.com/skelersecurity/skeler-labs/internal/store"
 )
 
@@ -28,6 +29,9 @@ type API struct {
 	limiter   *limiter
 	ticketKey []byte
 	mailer    *mailer.Sender
+	// storage is nil when the R2 credentials are absent. Downloads then fall
+	// back to download_url entries only.
+	storage *storage.R2
 
 	// mailDrain is single-flight so concurrent payment submissions do not all
 	// run their own delivery pass; mailDrainAgain requests one more pass when a
@@ -38,11 +42,25 @@ type API struct {
 
 // New builds the full middleware chain around the router.
 func New(st *store.Store, cfg config.Config) http.Handler {
+	payloads, err := storage.NewR2(storage.Config{
+		AccountID:       cfg.R2AccountID,
+		AccessKeyID:     cfg.R2AccessKeyID,
+		SecretAccessKey: cfg.R2SecretAccessKey,
+		Bucket:          cfg.R2Bucket,
+	})
+	if err != nil {
+		slog.Error("payload storage disabled", "err", err)
+	}
+	if payloads != nil {
+		slog.Info("payload storage enabled", "bucket", payloads.Bucket())
+	}
+
 	a := &API{
 		store:     st,
 		cfg:       cfg,
 		limiter:   newLimiter(),
 		ticketKey: newTicketKey(),
+		storage:   payloads,
 		mailer: mailer.New(mailer.Options{
 			From:        cfg.MailFrom,
 			RelayURL:    cfg.MailRelayURL,
@@ -69,6 +87,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
 	mux.HandleFunc("GET /api/avatars", a.handleAvatars)
+	mux.HandleFunc("GET /api/onboarding", a.handleOnboarding)
 	mux.HandleFunc("POST /api/upgrade/voucher", a.requireAuth(a.handleRedeemVoucher))
 	mux.HandleFunc("POST /api/upgrade/payment", a.requireAuth(a.handleCreatePayment))
 	mux.HandleFunc("GET /api/upgrade/payments", a.requireAuth(a.handleUserPayments))
@@ -125,6 +144,15 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("PUT /api/admin/ranks/{rank}", a.requireAdmin(a.handleAdminSetRankIcon))
 	mux.HandleFunc("DELETE /api/admin/ranks/{rank}", a.requireAdmin(a.handleAdminClearRankIcon))
 
+	mux.HandleFunc("GET /api/admin/storage", a.requireAdmin(a.handleAdminStorage))
+	mux.HandleFunc("POST /api/admin/storage/presign", a.requireAdmin(a.handleAdminPresignUpload))
+
+	mux.HandleFunc("GET /api/admin/onboarding", a.requireAdmin(a.handleAdminOnboarding))
+	mux.HandleFunc("POST /api/admin/onboarding", a.requireAdmin(a.handleAdminCreateOnboarding))
+	mux.HandleFunc("PUT /api/admin/onboarding/{id}", a.requireAdmin(a.handleAdminUpdateOnboarding))
+	mux.HandleFunc("DELETE /api/admin/onboarding/{id}", a.requireAdmin(a.handleAdminDeleteOnboarding))
+	mux.HandleFunc("POST /api/admin/onboarding/{id}/move", a.requireAdmin(a.handleAdminMoveOnboarding))
+
 	// Flush payment mail left over from a previous process before new requests
 	// arrive; the worker is a no-op when the outbox is empty.
 	go a.drainMailQueue(context.Background())
@@ -165,6 +193,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/seasons",
 			"GET /api/plans",
 			"GET /api/avatars",
+			"GET /api/onboarding",
 			"POST /api/upgrade/voucher (bearer)",
 			"POST /api/upgrade/payment (bearer, multipart)",
 			"GET /api/upgrade/payments (bearer)",
@@ -214,6 +243,13 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/admin/ranks (bearer)",
 			"PUT /api/admin/ranks/{rank} (bearer)",
 			"DELETE /api/admin/ranks/{rank} (bearer)",
+			"GET /api/admin/storage (bearer)",
+			"POST /api/admin/storage/presign (bearer)",
+			"GET /api/admin/onboarding (bearer)",
+			"POST /api/admin/onboarding (bearer)",
+			"PUT /api/admin/onboarding/{id} (bearer)",
+			"DELETE /api/admin/onboarding/{id} (bearer)",
+			"POST /api/admin/onboarding/{id}/move (bearer)",
 		},
 	})
 }
@@ -382,6 +418,26 @@ func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	if lab.LabType != "download" || lab.Download == nil {
 		writeError(w, http.StatusBadRequest, "not_downloadable", "This lab is not distributed as a download.")
+		return
+	}
+
+	// Private R2 payload: the access checks above already passed, so trade the
+	// stored object key for a short-lived presigned GET. The bucket itself stays
+	// private and never accepts anonymous reads.
+	if key := lab.StoredDownloadKey(); key != "" {
+		if a.storage == nil {
+			writeError(w, http.StatusServiceUnavailable, "storage_unavailable",
+				"This payload is hosted in private storage that is not configured on the API.")
+			return
+		}
+		target, _, err := a.presignDownload(key)
+		if err != nil {
+			slog.Error("presign download", "slug", slug, "err", err)
+			writeError(w, http.StatusBadGateway, "storage_error", "Could not prepare the download. Try again.")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, target, http.StatusFound)
 		return
 	}
 

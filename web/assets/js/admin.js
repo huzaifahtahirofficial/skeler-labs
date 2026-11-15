@@ -59,6 +59,9 @@
   const avatarNewBtn = document.querySelector("[data-avatar-new]");
   const ranksEl = document.querySelector("[data-admin-ranks]");
   const ranksCountEl = document.querySelector("[data-admin-ranks-count]");
+  const onboardingEl = document.querySelector("[data-admin-onboarding]");
+  const onboardingCountEl = document.querySelector("[data-onboarding-count]");
+  const onboardingNewBtn = document.querySelector("[data-onboarding-new]");
   const tabsEl = document.querySelector("[data-admin-tabs]");
   const overviewEl = document.querySelector("[data-admin-overview]");
   const plansEl = document.querySelector("[data-admin-plans]");
@@ -87,6 +90,7 @@
     seasons: [],
     avatars: [],
     ranks: [],
+    onboarding: [],
     users: [],
     plans: [],
     subs: [],
@@ -98,6 +102,7 @@
     subsLoaded: false,
     billingLoaded: false,
     ranksLoaded: false,
+    onboardingLoaded: false,
     view: "overview",
     filter: "all",
     q: "",
@@ -189,7 +194,7 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks"];
+  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks", "onboarding"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
@@ -200,6 +205,7 @@
     users: "users",
     avatars: "fingerprint",
     ranks: "shield",
+    onboarding: "server",
   };
   const TAB_TITLES = {
     overview: "Overview",
@@ -211,6 +217,7 @@
     users: "Accounts",
     avatars: "Avatars",
     ranks: "Ranks",
+    onboarding: "Guide",
   };
 
   document.querySelectorAll("[data-tab-icon]").forEach(function (el) {
@@ -246,6 +253,7 @@
     if (name === "subscriptions" && !state.subsLoaded) loadSubscriptions();
     if (name === "billing" && !state.billingLoaded) loadBilling();
     if (name === "ranks" && !state.ranksLoaded) loadRanks();
+    if (name === "onboarding" && !state.onboardingLoaded) loadOnboarding();
     if (name === "overview") renderOverview();
   }
 
@@ -281,7 +289,7 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";
@@ -352,6 +360,8 @@
     setTabCount("avatars", S.formatCount(state.avatars.length));
     const customRanks = state.ranks.filter(function (rank) { return !!rank.iconUrl; }).length;
     setTabCount("ranks", customRanks + "/" + state.ranks.length);
+    const liveCards = state.onboarding.filter(function (card) { return card.isActive; }).length;
+    setTabCount("onboarding", state.onboarding.length ? liveCards + "/" + state.onboarding.length : "0");
   }
 
   function overviewMeta(rows) {
@@ -1115,6 +1125,346 @@
     });
   }
 
+  /* -------------------------------------------------------------- onboarding */
+
+  function onboardingById(id) {
+    return state.onboarding.filter(function (card) {
+      return card.id === id;
+    })[0];
+  }
+
+  function onboardingClamp(text, limit) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (clean.length <= limit) return clean;
+    return clean.slice(0, limit - 1).trim() + "…";
+  }
+
+  function onboardingThumb(card) {
+    return card.imageUrl
+      ? '<span class="guide-admin-thumb"><img src="' + S.escape(card.imageUrl) +
+          '" alt="" loading="lazy" decoding="async"></span>'
+      : '<span class="guide-admin-thumb is-empty">' + S.icon("server") + "</span>";
+  }
+
+  function renderOnboarding() {
+    if (!onboardingEl) return;
+    const cards = state.onboarding;
+    const live = cards.filter(function (card) { return card.isActive; }).length;
+    if (onboardingCountEl) {
+      onboardingCountEl.textContent = cards.length
+        ? live + " live · " + cards.length + " total"
+        : "";
+    }
+
+    if (!cards.length) {
+      onboardingEl.innerHTML =
+        '<p class="muted">No cards yet. Create the first one to start the deck on ' +
+        '<code>onboarding.html</code>.</p>';
+      return;
+    }
+
+    onboardingEl.innerHTML = cards
+      .map(function (card, i) {
+        const cta = card.ctaLabel
+          ? '<span class="mono">Button: ' + S.escape(card.ctaLabel) + "</span>"
+          : '<span class="mono">No button</span>';
+        const meta = (card.imageUrl ? "Image set" : "Text only") + " · " + cta;
+        return (
+          '<article class="guide-admin-item' + (card.isActive ? "" : " is-retired") + '">' +
+            '<span class="guide-admin-order">' + (i + 1 < 10 ? "0" : "") + (i + 1) + "</span>" +
+            onboardingThumb(card) +
+            '<div class="guide-admin-copy">' +
+              "<strong>" + S.escape(card.title) + "</strong>" +
+              '<span class="guide-admin-body">' + S.escape(onboardingClamp(card.body, 160)) + "</span>" +
+              '<span class="guide-admin-meta">' + meta + "</span>" +
+            "</div>" +
+            '<div class="guide-admin-actions">' +
+              '<span class="admin-status' + (card.isActive ? " is-live" : "") + '">' +
+                (card.isActive ? "Live" : "Retired") + "</span>" +
+              '<button class="btn btn-sm" type="button" data-onboarding-move="up" data-id="' +
+                S.escape(card.id) + '" aria-label="Move card up"' + (i === 0 ? " disabled" : "") + ">↑</button>" +
+              '<button class="btn btn-sm" type="button" data-onboarding-move="down" data-id="' +
+                S.escape(card.id) + '" aria-label="Move card down"' +
+                (i === cards.length - 1 ? " disabled" : "") + ">↓</button>" +
+              '<button class="btn btn-sm" type="button" data-onboarding-toggle data-id="' +
+                S.escape(card.id) + '">' + (card.isActive ? "Retire" : "Publish") + "</button>" +
+              '<button class="btn btn-sm" type="button" data-onboarding-edit data-id="' +
+                S.escape(card.id) + '">Edit</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-onboarding-delete data-id="' +
+                S.escape(card.id) + '">Delete</button>' +
+            "</div>" +
+          "</article>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadOnboarding() {
+    if (!onboardingEl) return;
+    try {
+      const data = await adminApi("/api/admin/onboarding");
+      state.onboarding = data.items || [];
+      state.onboardingLoaded = true;
+      renderOnboarding();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      onboardingEl.innerHTML =
+        '<p class="muted">Cards unavailable. ' + S.escape(err.message || "") + "</p>";
+    }
+  }
+
+  function onboardingPayloadFromForm(form) {
+    const positionRaw = fieldValue(form, "position").trim();
+    return {
+      position: positionRaw === "" ? null : parseInt(positionRaw, 10),
+      title: fieldValue(form, "title").trim(),
+      body: fieldValue(form, "body").trim(),
+      imageUrl: fieldValue(form, "imageUrl").trim(),
+      imageAlt: fieldValue(form, "imageAlt").trim(),
+      ctaLabel: fieldValue(form, "ctaLabel").trim(),
+      ctaUrl: fieldValue(form, "ctaUrl").trim(),
+      isActive: isChecked(form, "isActive"),
+    };
+  }
+
+  function openOnboardingDialog(card) {
+    const editing = !!card;
+    const draft = card || {
+      title: "",
+      body: "",
+      imageUrl: "",
+      imageAlt: "",
+      ctaLabel: "",
+      ctaUrl: "",
+      isActive: true,
+    };
+
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card is-wide onboarding-form" role="dialog" aria-modal="true" ' +
+          'aria-labelledby="onboarding-dialog-title" novalidate>' +
+        '<span class="eyebrow">' + (editing ? "Edit card" : "New card") + "</span>" +
+        '<h3 id="onboarding-dialog-title">' +
+          (editing ? S.escape(onboardingClamp(draft.title, 60)) : "Add a flash card") + "</h3>" +
+        '<div class="modal-form">' +
+          inputField("title", "Title", draft.title,
+            'maxlength="140" placeholder="Create the virtual machine"') +
+          '<div class="field-row">' +
+            inputField("imageUrl", "Image URL", draft.imageUrl,
+              'placeholder="/assets/img/skully-explorer.webp or https://…" spellcheck="false"') +
+            inputField("imageAlt", "Image alt text", draft.imageAlt,
+              'maxlength="200" placeholder="Skully wiring a server rack"') +
+          "</div>" +
+          '<label class="field"><span class="field-label">Card text</span>' +
+            '<textarea name="body" rows="8" maxlength="8000" placeholder="' +
+              "Pick a hypervisor: VirtualBox, VMware Workstation or Hyper-V.&#10;&#10;" +
+              "- Install the hypervisor&#10;- Allocate 4 GB RAM and 40 GB disk&#10;" +
+              '- Attach the payload">' +
+              S.escape(draft.body) + "</textarea></label>" +
+          '<p class="form-hint">Blank line starts a new paragraph. Lines beginning with ' +
+            '<code>- </code> become a bullet list and <code>1. </code> a numbered list.</p>' +
+          '<div class="field-row">' +
+            inputField("ctaLabel", "Button label (optional)", draft.ctaLabel,
+              'maxlength="40" placeholder="Browse download labs"') +
+            inputField("ctaUrl", "Button link (optional)", draft.ctaUrl,
+              'placeholder="/labs?type=download" spellcheck="false"') +
+          "</div>" +
+          '<div class="field-row">' +
+            inputField("position", "Order", editing ? draft.position : "",
+              'type="number" min="0" max="10000" step="1" placeholder="End of deck"') +
+            checkField("isActive", "Show in the public guide", draft.isActive) +
+          "</div>" +
+          '<div class="onboarding-preview" data-onboarding-preview>' +
+            onboardingPreviewMarkup(draft.imageUrl) +
+            "<span>Preview updates as you edit the image link.</span>" +
+          "</div>" +
+        "</div>" +
+        '<div class="form-msg" data-onboarding-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-onboarding-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-onboarding-save>' +
+            (editing ? "Save card" : "Create card") + "</button>" +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = form.querySelector("[data-onboarding-msg]");
+    const saveBtn = form.querySelector("[data-onboarding-save]");
+    const preview = form.querySelector("[data-onboarding-preview]");
+    const urlInput = form.querySelector('input[name="imageUrl"]');
+
+    if (urlInput) {
+      urlInput.addEventListener("input", function () {
+        preview.innerHTML = onboardingPreviewMarkup(urlInput.value.trim()) +
+          "<span>Preview updates as you edit the image link.</span>";
+      });
+    }
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-onboarding-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = onboardingPayloadFromForm(form);
+
+      if (!payload.title) {
+        setMsg(msg, "Give the card a title.", "bad");
+        form.querySelector('input[name="title"]').focus();
+        return;
+      }
+      if (payload.imageUrl && !/^(https?:\/\/|\/)/.test(payload.imageUrl)) {
+        setMsg(msg, "Use an http(s) image URL or a site path starting with /.", "bad");
+        return;
+      }
+      if (payload.ctaUrl && !/^(https?:\/\/|\/)/.test(payload.ctaUrl)) {
+        setMsg(msg, "Use an http(s) link or a site path starting with /.", "bad");
+        return;
+      }
+      if (!!payload.ctaLabel !== !!payload.ctaUrl) {
+        setMsg(msg, "The button needs both a label and a link, or neither.", "bad");
+        return;
+      }
+      if (payload.position !== null && (isNaN(payload.position) || payload.position < 0)) {
+        setMsg(msg, "Order must be a number of 0 or more.", "bad");
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        if (editing) {
+          await adminApi("/api/admin/onboarding/" + encodeURIComponent(card.id), {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await adminApi("/api/admin/onboarding", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+        }
+        close();
+        S.toast(editing ? "Card updated." : "Card created.", "ok");
+        await loadOnboarding();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message, "bad");
+      }
+    });
+
+    const titleInput = form.querySelector('input[name="title"]');
+    if (titleInput) titleInput.focus();
+  }
+
+  function onboardingPreviewMarkup(url) {
+    const value = String(url || "").trim();
+    if (!value) return '<span class="guide-admin-thumb is-empty">' + S.icon("server") + "</span>";
+    return '<span class="guide-admin-thumb"><img src="' + S.escape(value) + '" alt=""></span>';
+  }
+
+  async function moveOnboarding(card, direction) {
+    try {
+      const data = await adminApi("/api/admin/onboarding/" + encodeURIComponent(card.id) + "/move", {
+        method: "POST",
+        body: JSON.stringify({ direction: direction }),
+      });
+      state.onboarding = (data && data.items) || state.onboarding;
+      renderOnboarding();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  async function toggleOnboarding(card) {
+    try {
+      await adminApi("/api/admin/onboarding/" + encodeURIComponent(card.id), {
+        method: "PUT",
+        body: JSON.stringify({
+          position: card.position,
+          title: card.title,
+          body: card.body,
+          imageUrl: card.imageUrl,
+          imageAlt: card.imageAlt,
+          ctaLabel: card.ctaLabel,
+          ctaUrl: card.ctaUrl,
+          isActive: !card.isActive,
+        }),
+      });
+      S.toast(card.isActive ? "Card retired." : "Card published.", "ok");
+      await loadOnboarding();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  async function deleteOnboarding(card) {
+    const ok = await confirmDialog({
+      title: "Delete this card?",
+      body: "<strong>" + S.escape(card.title) + "</strong> will leave the guide deck. " +
+        "Retire it instead to keep the copy for later.",
+      confirm: "Delete card",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/onboarding/" + encodeURIComponent(card.id), { method: "DELETE" });
+      S.toast("Card deleted.", "ok");
+      await loadOnboarding();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  if (onboardingEl) {
+    onboardingEl.addEventListener("click", function (event) {
+      const move = event.target.closest("[data-onboarding-move]");
+      if (move) {
+        const card = onboardingById(move.getAttribute("data-id"));
+        if (card) moveOnboarding(card, move.getAttribute("data-onboarding-move"));
+        return;
+      }
+      const toggle = event.target.closest("[data-onboarding-toggle]");
+      if (toggle) {
+        const card = onboardingById(toggle.getAttribute("data-id"));
+        if (card) toggleOnboarding(card);
+        return;
+      }
+      const edit = event.target.closest("[data-onboarding-edit]");
+      if (edit) {
+        const card = onboardingById(edit.getAttribute("data-id"));
+        if (card) openOnboardingDialog(card);
+        return;
+      }
+      const remove = event.target.closest("[data-onboarding-delete]");
+      if (remove) {
+        const card = onboardingById(remove.getAttribute("data-id"));
+        if (card) deleteOnboarding(card);
+      }
+    });
+  }
+
+  if (onboardingNewBtn) {
+    onboardingNewBtn.addEventListener("click", function () {
+      openOnboardingDialog(null);
+    });
+  }
+
   /* -------------------------------------------------------------------- rows */
 
   function visibleLabs() {
@@ -1244,7 +1594,7 @@
   refreshBtn.addEventListener("click", async function () {
     refreshBtn.disabled = true;
     try {
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding()]);
       S.toast("Admin data reloaded.", "ok");
     } finally {
       refreshBtn.disabled = false;
@@ -1282,6 +1632,7 @@
       downloadFormat: lab.downloadFormat || "",
       downloadSizeMb: Number(lab.downloadSizeMb) || 0,
       downloadSha256: lab.downloadSha256 || "",
+      downloadKey: lab.downloadKey || "",
       hostedUrl: lab.hostedUrl || "",
       hostedProvider: lab.hostedProvider || "",
       flag: "",
@@ -1390,6 +1741,7 @@
       downloadFormat: "",
       downloadSizeMb: 0,
       downloadSha256: "",
+      downloadKey: "",
       hostedUrl: "",
       hostedProvider: "",
       flag: "",
@@ -1428,6 +1780,7 @@
       downloadFormat: lab.downloadFormat || "",
       downloadSizeMb: Number(lab.downloadSizeMb) || 0,
       downloadSha256: lab.downloadSha256 || "",
+      downloadKey: lab.downloadKey || "",
       hostedUrl: lab.hostedUrl || "",
       hostedProvider: lab.hostedProvider || "",
       flagSet: !!lab.flagSet,
@@ -1502,14 +1855,63 @@
     );
   }
 
+  function payloadName(key) {
+    const parts = String(key || "").split("/");
+    let name = parts[parts.length - 1] || "";
+    name = name.replace(/^\d{10,16}-/, "");
+    return name || key;
+  }
+
+  function payloadBlockHTML(d) {
+    const stored = !!d.downloadKey;
+    const size = Number(d.downloadSizeMb) > 0 ? d.downloadSizeMb + " MB" : "size unknown";
+    const current = stored
+      ? '<div class="payload-current">' +
+          '<span class="payload-glyph">' + S.icon("box") + "</span>" +
+          '<div class="payload-meta">' +
+            "<strong>" + S.escape(payloadName(d.downloadKey)) + "</strong>" +
+            "<span>Private R2 object · " + S.escape(size) + "</span>" +
+          "</div>" +
+          '<div class="payload-actions">' +
+            '<button type="button" class="btn btn-sm btn-ghost" data-payload-pick>Replace</button>' +
+            '<button type="button" class="btn btn-sm btn-ghost is-danger" data-payload-remove>Remove</button>' +
+          "</div>" +
+        "</div>"
+      : '<div class="payload-current is-empty">' +
+          '<span class="payload-glyph">' + S.icon("download") + "</span>" +
+          '<div class="payload-meta">' +
+            "<strong>No payload uploaded</strong>" +
+            "<span>Stream a file up to 5 GB straight to private storage.</span>" +
+          "</div>" +
+          '<button type="button" class="btn btn-sm btn-primary" data-payload-pick>Upload payload</button>' +
+        "</div>";
+
+    return (
+      '<div class="payload-upload" data-payload>' +
+        '<div class="field-label">Payload file</div>' +
+        current +
+        '<input type="file" name="payloadFile" data-payload-file hidden ' +
+          'accept=".ova,.ovf,.iso,.zip,.tar.gz,.tgz,.7z,.qcow2,.vmdk,.vhd,.raw">' +
+        '<div class="payload-progress" data-payload-progress hidden>' +
+          '<div class="payload-progress-track"><div class="payload-progress-bar" data-payload-bar></div></div>' +
+          '<span data-payload-status>Starting…</span>' +
+        "</div>" +
+        '<p class="form-hint">Downloads are signed for ten minutes after the plan and ticket checks pass. ' +
+          "The bucket stays private; direct object links do not work.</p>" +
+      "</div>"
+    );
+  }
+
   function deliveryHTML(type, d) {
     if (type === "download") {
       return (
+        payloadBlockHTML(d) +
         '<div class="field-row">' +
           inputField("downloadFormat", "Format", d.downloadFormat, 'placeholder="OVA, Docker Compose, ISO"') +
           inputField("downloadSizeMb", "Size (MB)", d.downloadSizeMb, 'type="number" min="0" max="1048576" step="1"') +
         "</div>" +
-        inputField("downloadUrl", "Download URL", d.downloadUrl, 'placeholder="https://… or demo:appliance" spellcheck="false"') +
+        inputField("downloadUrl", "External URL", d.downloadUrl, 'placeholder="https://… or demo:appliance" spellcheck="false"') +
+        '<p class="form-hint">Leave the external URL empty when the file lives in R2. Clear the upload to switch back to an external host.</p>' +
         inputField("downloadSha256", "SHA-256 checksum", d.downloadSha256, 'placeholder="optional" spellcheck="false"') +
         dualFlagFields(d)
       );
@@ -1682,6 +2084,24 @@
     });
     form.addEventListener("input", onDraftInput);
     form.addEventListener("change", onDraftChange);
+    form.addEventListener("change", function (event) {
+      if (event.target.matches("[data-payload-file]")) {
+        const file = event.target.files && event.target.files[0];
+        if (file) uploadPayload(file);
+      }
+    });
+    form.addEventListener("click", function (event) {
+      if (event.target.closest("[data-payload-pick]")) {
+        const picker = form.querySelector("[data-payload-file]");
+        if (picker) picker.click();
+        return;
+      }
+      if (event.target.closest("[data-payload-remove]")) {
+        state.drawer.downloadKey = "";
+        renderDelivery();
+        S.toast("Payload detached. Save the lab to apply.");
+      }
+    });
     form.querySelector("[data-add-hint]").addEventListener("click", function () {
       const wrap = form.querySelector("[data-hints]");
       wrap.insertAdjacentHTML("beforeend", hintRowHTML(""));
@@ -1707,6 +2127,120 @@
     if (!form || !state.drawer) return;
     const host = form.querySelector("[data-delivery]");
     if (host) host.innerHTML = deliveryHTML(state.drawer.labType, state.drawer);
+  }
+
+  function syncDeliveryFields(form) {
+    if (!state.drawer) return;
+    state.drawer.downloadUrl = fieldValue(form, "downloadUrl").trim();
+    state.drawer.downloadFormat = fieldValue(form, "downloadFormat").trim();
+    state.drawer.downloadSizeMb = parseInt(fieldValue(form, "downloadSizeMb"), 10) || 0;
+    state.drawer.downloadSha256 = fieldValue(form, "downloadSha256").trim();
+  }
+
+  function formatFromFilename(name) {
+    const lower = String(name || "").toLowerCase();
+    const known = {
+      ova: "OVA", ovf: "OVF", iso: "ISO", qcow2: "QCOW2", vmdk: "VMDK", vdi: "VDI",
+      vhd: "VHD", vhdx: "VHDX", img: "IMG", raw: "RAW", zip: "ZIP", tar: "TAR",
+      tgz: "TGZ", gz: "GZ", pkg: "PKG", box: "VAGRANT BOX", docker: "Docker Compose",
+    };
+    if (lower.endsWith(".tar.gz")) return "TAR.GZ";
+    const ext = lower.indexOf(".") === -1 ? "" : lower.slice(lower.lastIndexOf(".") + 1);
+    if (known[ext]) return known[ext];
+    return ext && ext.length <= 12 ? ext.toUpperCase() : "";
+  }
+
+  function uploadProgress(form) {
+    const wrap = form.querySelector("[data-payload-progress]");
+    const bar = form.querySelector("[data-payload-bar]");
+    const status = form.querySelector("[data-payload-status]");
+    return {
+      show: function (text) {
+        if (wrap) wrap.hidden = false;
+        if (status && text) status.textContent = text;
+      },
+      set: function (pct) {
+        if (bar) bar.style.width = Math.max(0, Math.min(100, pct)) + "%";
+      },
+      fail: function (text) {
+        if (wrap) wrap.hidden = false;
+        if (wrap) wrap.classList.add("is-error");
+        if (status) status.textContent = text;
+      },
+    };
+  }
+
+  function putToStorage(url, file, contentType, onPct) {
+    return new Promise(function (resolve, reject) {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", url, true);
+      if (contentType) xhr.setRequestHeader("Content-Type", contentType);
+      xhr.upload.onprogress = function (event) {
+        if (event.lengthComputable) onPct(event.loaded / event.total);
+      };
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+          return;
+        }
+        reject(new Error("Storage rejected the upload (" + xhr.status + "). Check the bucket CORS rule."));
+      };
+      xhr.onerror = function () {
+        reject(new Error("Upload blocked. The bucket CORS rule must allow PUT from this site."));
+      };
+      xhr.send(file);
+    });
+  }
+
+  async function uploadPayload(file) {
+    const form = document.querySelector("[data-drawer]");
+    if (!form || !state.drawer) return;
+
+    const slug = fieldValue(form, "slug").trim().toLowerCase();
+    if (!SLUG_RE.test(slug)) {
+      S.toast("Set a valid slug before uploading the payload.", "warn");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024 * 1024) {
+      S.toast("Payloads are limited to 5 GB per file.", "warn");
+      return;
+    }
+
+    syncDeliveryFields(form);
+    const ui = uploadProgress(form);
+    ui.show("Requesting a signed upload…");
+    ui.set(0);
+
+    try {
+      const grant = await adminApi("/api/admin/storage/presign", {
+        method: "POST",
+        body: JSON.stringify({
+          slug: slug,
+          filename: file.name,
+          sizeBytes: file.size,
+          contentType: file.type || "application/octet-stream",
+        }),
+      });
+      ui.show("Uploading " + file.name + "…");
+      await putToStorage(grant.uploadUrl, file, grant.contentType, function (ratio) {
+        ui.set(ratio * 100);
+        ui.show("Uploading " + file.name + " · " + Math.round(ratio * 100) + "%");
+      });
+
+      state.drawer.downloadKey = grant.key;
+      state.drawer.downloadUrl = "";
+      state.drawer.downloadSizeMb = Math.max(1, Math.ceil(file.size / 1048576));
+      state.drawer.downloadSha256 = "";
+      if (!state.drawer.downloadFormat) state.drawer.downloadFormat = formatFromFilename(file.name);
+      renderDelivery();
+      S.toast("Payload uploaded. Save the lab to publish it.", "ok");
+    } catch (err) {
+      if (authExpired(err)) return;
+      ui.fail(err.message || "Upload failed.");
+      S.toast(err.message || "Upload failed.", "warn");
+      const picker = form.querySelector("[data-payload-file]");
+      if (picker) picker.value = "";
+    }
   }
 
   function renderThumbPreview() {
@@ -1748,6 +2282,7 @@
   function onDraftChange(event) {
     const el = event.target;
     if (!state.drawer) return;
+    if (el.name === "payloadFile") return;
     if (el.name) {
       state.drawer[el.name] = el.type === "checkbox" ? el.checked : el.value;
     }
@@ -1788,6 +2323,7 @@
 
     const labType = fieldValue(form, "labType");
     const flagValue = fieldValue(form, "flag").trim();
+    const externalUrl = fieldValue(form, "downloadUrl").trim();
     const payload = {
       slug: fieldValue(form, "slug").trim().toLowerCase(),
       title: fieldValue(form, "title").trim(),
@@ -1808,10 +2344,11 @@
       featured: isChecked(form, "featured"),
       isActive: isChecked(form, "isActive"),
       isDemo: isChecked(form, "isDemo"),
-      downloadUrl: fieldValue(form, "downloadUrl").trim(),
+      downloadUrl: externalUrl,
       downloadFormat: fieldValue(form, "downloadFormat").trim(),
       downloadSizeMb: parseInt(fieldValue(form, "downloadSizeMb"), 10) || 0,
       downloadSha256: fieldValue(form, "downloadSha256").trim(),
+      downloadKey: externalUrl ? "" : state.drawer.downloadKey || "",
       hostedUrl: fieldValue(form, "hostedUrl").trim(),
       hostedProvider: fieldValue(form, "hostedProvider").trim(),
       flag: labType === "challenge" ? flagValue : "",
@@ -3089,7 +3626,7 @@
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding()]);
       setView(viewFromHash());
       return;
     }
@@ -3103,7 +3640,7 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";

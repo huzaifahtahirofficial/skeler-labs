@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=13">
+  <link rel="stylesheet" href="assets/css/app.css?v=14">
 </head>
 <body>
   <main class="page" id="page">
@@ -236,8 +236,9 @@
               <tr><td class="ep"><span class="method get">GET</span><code>/api/stats</code></td><td>Catalog counts by delivery</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/labs</code></td><td>Filterable catalog</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}</code></td><td>Briefing, hints and tracks</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}/download</code></td><td>Artifact redirect or manifest</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}/download</code></td><td>Artifact redirect or manifest, including presigned R2 payloads</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/tracks</code></td><td>Tracks plus your progress</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/onboarding</code></td><td>Lab VM flash-card deck</td></tr>
             </tbody>
           </table>
         </article>
@@ -291,6 +292,8 @@
               <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/payments/{id}/image</code></td><td>Receipt screenshot (private, 404 after retention)</td></tr>
               <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/payments/{id}/approve</code></td><td>Grant the months to the account</td></tr>
               <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/payments/{id}/reject</code></td><td>Reject with a note visible to the operator</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/storage/presign</code></td><td>Signed direct-to-R2 payload upload</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/onboarding</code></td><td>Onboarding deck, including retired cards</td></tr>
             </tbody>
           </table>
           <p class="api-group-note">Administrators see this group; other operators receive <code>403</code>.</p>
@@ -364,8 +367,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=13"></script>
-  <script src="assets/js/shell.js?v=13"></script>
-  <script src="assets/js/about.js?v=13"></script>
+  <script src="assets/js/core.js?v=14"></script>
+  <script src="assets/js/shell.js?v=14"></script>
+  <script src="assets/js/about.js?v=14"></script>
 </body>
 </html>

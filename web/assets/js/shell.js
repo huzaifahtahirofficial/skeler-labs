@@ -50,6 +50,9 @@
             '<a class="nav-item" data-nav="dashboard" href="index.html">' +
               S.icon("grid") + "<span>Dashboard</span>" +
             "</a>" +
+            '<a class="nav-item" data-nav="onboarding" href="onboarding.html">' +
+              S.icon("server") + "<span>Getting started</span>" +
+            "</a>" +
             '<a class="nav-item" data-nav="labs" href="labs.html">' +
               S.icon("layers") + "<span>Labs</span>" +
               '<span class="nav-badge" data-count-total>—</span>' +

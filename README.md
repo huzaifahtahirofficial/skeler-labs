@@ -219,6 +219,7 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 | `GET` | `/api/tracks` | optional | Tracks with per-lab solve state |
 | `GET` | `/api/profile` | **bearer** | XP, level, rank, streak, solved labs |
 | `GET` | `/api/leaderboard` | optional | Top 8 real accounts plus your `you` row |
+| `GET` | `/api/onboarding` | — | Active onboarding flash cards in deck order |
 | `GET` | `/api/admin/users` | **admin** | Account directory with XP, solves and session counts |
 | `PATCH` | `/api/admin/users/{id}` | **admin** | Change a role or suspend/activate an account |
 
@@ -236,6 +237,13 @@ session nor a configured token the routes return `401 unauthorized`; a suspended
 | `POST` | `/api/admin/labs` | Create a lab. Send the flag in plaintext; the API hashes it |
 | `PUT` | `/api/admin/labs/{id}` | Update a lab by UUID. A blank `flag` keeps the stored hash |
 | `DELETE` | `/api/admin/labs/{id}` | Delete a lab and its hints, track links and solves (cascade) |
+| `GET` | `/api/admin/storage` | R2 status: `configured`, `bucket`, `maxBytes` |
+| `POST` | `/api/admin/storage/presign` | Presign a direct browser `PUT` for a payload; returns `key`, `uploadUrl`, `expiresAt` |
+| `GET` | `/api/admin/onboarding` | Every card including retired ones |
+| `POST` | `/api/admin/onboarding` | Create a card; no `position` appends to the deck |
+| `PUT` | `/api/admin/onboarding/{id}` | Replace a card's copy, image, CTA and active state |
+| `DELETE` | `/api/admin/onboarding/{id}` | Delete a card |
+| `POST` | `/api/admin/onboarding/{id}/move` | Move a card one slot with `{"direction":"up"\|"down"}` |
 | `POST` | `/api/admin/payments/purge` | Delete screenshots past the 3-business-day window (also a boot sweep) |
 | `POST` | `/api/admin/mail/drain` | Drain the email outbox; returns `pending`, `failed`, `recentFailures` |
 
@@ -301,7 +309,9 @@ The portal provides:
 
 - an overview strip (total, published, drafts, challenges, solves, XP available);
 - a searchable lab table with live/draft/challenge filters;
-- a create/edit drawer covering identity, classification, delivery payload, tracks and hints;
+- a create/edit drawer covering identity, classification, delivery payload, tracks and hints. For
+  download labs the drawer uploads the artifact straight to private R2 storage and stores only the
+  object key;
 - **Publish / Unpublish** per row without leaving the page;
 - **Delete** with an explicit confirmation that spells out the cascade;
 - an **Accounts** directory with role, status, XP, solves, active sessions and last login. You can
@@ -310,6 +320,8 @@ The portal provides:
 - a **Ranks** panel that assigns an image link to each rung of the operator ladder. A configured
   icon applies to all three grades of that rank and replaces the default skull on dashboards,
   dossiers and the leaderboard. Clearing it restores the default.
+- a **Guide** panel that edits the flash-card deck on `onboarding.html`: card order, markdown-ish
+  body text, image link and alt text, an optional button, and a retire toggle.
 
 Server-side behaviour:
 
@@ -342,6 +354,75 @@ for bulk imports or seeding.
 Labs live in the `labs` table. The `lab_type` decides which delivery columns are required
 (`download_format`, `hosted_url`, or `flag_sha256`). `download_url`, `hosted_url`, and `flag_sha256`
 are opaque to the frontend except through the API.
+
+### Payload storage (Cloudflare R2)
+
+Download payloads live in a **private** R2 bucket. The browser uploads directly to R2 with a
+short-lived presigned `PUT`, so neither Render nor Postgres ever handles the file. The lab row keeps
+`download_key` (for example `payloads/skelera-vm/1731691200000-skelera-vm.ova`), not a public URL.
+`GET /api/labs/{slug}/download` re-checks access, presigns a 10-minute `GET`, and redirects.
+
+Create the bucket and credentials once:
+
+1. **Cloudflare dashboard → R2 → Create bucket.** Name it `skeler-payloads` (or your own). Choose a
+   location hint near your users. Leave public access, custom domains and r2.dev disabled — the
+   bucket stays private.
+2. **R2 → Manage R2 API Tokens → Create API token.** Permission: **Object Read & Write**. Scope it
+   to that one bucket. Copy the **Access Key ID**, **Secret Access Key** and the **Account ID** shown
+   on the R2 overview page. The secret is shown once.
+3. **Bucket → Settings → CORS policy.** The browser `PUT` is cross-origin, so add every frontend
+   origin that may open the admin portal. A presigned `GET` is a normal top-level navigation and
+   does not need CORS, but `GET`/`HEAD` do not hurt:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": [
+         "https://app.skelersecurity.space",
+         "https://lab.skelersecurity.space",
+         "https://skelerlabs.vercel.app"
+       ],
+       "AllowedMethods": ["PUT", "GET", "HEAD"],
+       "AllowedHeaders": ["*"],
+       "ExposeHeaders": ["ETag"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   Add `http://localhost:3000` and `http://127.0.0.1:5500` only while testing locally.
+4. **Render → Environment.** Add all four values, then redeploy (Render only reads env on boot):
+
+   | Variable | Value |
+   | --- | --- |
+   | `R2_ACCOUNT_ID` | your Cloudflare account ID |
+   | `R2_ACCESS_KEY_ID` | token access key ID |
+   | `R2_SECRET_ACCESS_KEY` | token secret (mark sensitive) |
+   | `R2_BUCKET` | `skeler-payloads` |
+
+   Storage is enabled only when all four are set. A partial set logs `storage disabled` and the
+   upload panel reports `storage_disabled`; external `download_url` labs keep working either way.
+5. **Verify.** `GET /api/admin/storage` must return `{"configured":true,"bucket":"skeler-payloads",…}`.
+   Open **Admin → Labs → New lab**, choose **Download**, pick a file and watch the progress bar.
+   Then open the lab page and start the download — it should redirect to an R2 URL that expires.
+
+Constraints: one presigned `PUT` per payload, so the artifact is limited to **5 GiB** (R2's
+single-part ceiling) and 15 minutes of upload time. The lab editor accepts `ova`, `iso`, `zip`,
+`tar.gz`, `7z`, `qcow2`, `vmdk`, `vhd`, `ovf` and `raw`. A lab may either store an R2 key or point at
+an external `download_url`, never both; setting the external URL clears the key. Keys must match
+`payloads/<slug>/<timestamp>-<filename>` and are validated server-side.
+
+To promote an R2 upload with SQL instead of the portal:
+
+```sql
+update labs
+   set download_url = null,
+       download_key = 'payloads/my-vm/1731691200000-my-vm.ova',
+       download_format = 'OVA',
+       download_size_mb = 2140,
+       is_demo = false
+ where slug = 'my-vm';
+```
 
 ### Download lab
 

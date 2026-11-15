@@ -28,6 +28,7 @@ const adminColumns = `
     coalesce(l.season_id::text, ''), coalesce(s.slug, ''), coalesce(s.name, ''),
     coalesce(l.download_url, ''), coalesce(l.download_format, ''),
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
+    coalesce(l.download_key, ''),
     coalesce(l.hosted_url, ''), coalesce(l.hosted_provider, ''),
     (l.flag_sha256 is not null),
     (l.user_flag_sha256 is not null),
@@ -42,7 +43,7 @@ func scanAdminLab(row scanner) (AdminLab, error) {
 		&l.LabType, &l.Difficulty, &l.OS, &l.Category, &l.Points, &l.Rating,
 		&l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo, &l.IsActive,
 		&l.AccessTier, &l.SeasonID, &l.SeasonSlug, &l.SeasonName,
-		&l.DownloadURL, &l.DownloadFormat, &l.DownloadSizeMB, &l.DownloadSHA256,
+		&l.DownloadURL, &l.DownloadFormat, &l.DownloadSizeMB, &l.DownloadSHA256, &l.DownloadKey,
 		&l.HostedURL, &l.HostedProvider, &l.FlagSet, &l.UserFlagSet, &l.RootFlagSet, &l.Solves,
 		&l.CreatedAt, &l.UpdatedAt,
 	)
@@ -227,20 +228,21 @@ func (s *Store) AdminCreateLab(ctx context.Context, in AdminLabInput) (AdminLab,
 			slug, title, tagline, description, thumbnail_url, lab_type, difficulty, os, category,
 			points, rating, badge, release_date, release_at, featured, is_demo, is_active,
 			access_tier, season_id,
-			download_url, download_format, download_size_mb, download_sha256,
+			download_url, download_format, download_size_mb, download_sha256, download_key,
 			hosted_url, hosted_provider, flag_sha256, user_flag_sha256, root_flag_sha256
 		) values (
 			$1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9,
 			$10, $11, nullif($12, ''), $13::date, $14, $15, $16, $17,
 			$18, nullif($19, '')::uuid,
 			nullif($20, ''), nullif($21, ''), nullif($22, 0), nullif($23, ''),
-			nullif($24, ''), nullif($25, ''), nullif($26, ''), nullif($27, ''), nullif($28, '')
+			nullif($24, ''),
+			nullif($25, ''), nullif($26, ''), nullif($27, ''), nullif($28, ''), nullif($29, '')
 		)
 		returning id::text`,
 		in.Slug, in.Title, in.Tagline, in.Description, in.Thumbnail, in.LabType,
 		in.Difficulty, in.OS, in.Category, in.Points, in.Rating, in.Badge, releaseDate,
 		release, in.Featured, in.IsDemo, in.IsActive, in.AccessTier, in.SeasonID,
-		in.DownloadURL, in.DownloadFormat, in.DownloadSizeMB, in.DownloadSHA256,
+		in.DownloadURL, in.DownloadFormat, in.DownloadSizeMB, in.DownloadSHA256, in.DownloadKey,
 		in.HostedURL, in.HostedProvider, in.FlagHash, in.UserFlagHash, in.RootFlagHash,
 	).Scan(&id)
 	if err != nil {
@@ -322,15 +324,16 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 			access_tier = $19, season_id = nullif($20, '')::uuid,
 			download_url = nullif($21, ''), download_format = nullif($22, ''),
 			download_size_mb = nullif($23, 0), download_sha256 = nullif($24, ''),
-			hosted_url = nullif($25, ''), hosted_provider = nullif($26, ''),
-			flag_sha256 = nullif($27, ''), user_flag_sha256 = nullif($28, ''),
-			root_flag_sha256 = nullif($29, ''), updated_at = now()
+			download_key = nullif($25, ''),
+			hosted_url = nullif($26, ''), hosted_provider = nullif($27, ''),
+			flag_sha256 = nullif($28, ''), user_flag_sha256 = nullif($29, ''),
+			root_flag_sha256 = nullif($30, ''), updated_at = now()
 		where id::text = $1`,
 		id, in.Slug, in.Title, in.Tagline, in.Description, in.Thumbnail,
 		in.LabType, in.Difficulty, in.OS, in.Category, in.Points, in.Rating,
 		in.Badge, releaseDate, release, in.Featured, in.IsDemo, in.IsActive,
 		in.AccessTier, in.SeasonID, in.DownloadURL, in.DownloadFormat,
-		in.DownloadSizeMB, in.DownloadSHA256, in.HostedURL, in.HostedProvider,
+		in.DownloadSizeMB, in.DownloadSHA256, in.DownloadKey, in.HostedURL, in.HostedProvider,
 		finalFlag, finalUser, finalRoot,
 	)
 	if err != nil {

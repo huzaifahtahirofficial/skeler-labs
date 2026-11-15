@@ -44,6 +44,17 @@ services:
         value: Skeler Labs <skelerlabs@skelersecurity.com>
       - key: MAIL_ADMIN
         value: skelerlabs@skelersecurity.com
+      # Private Cloudflare R2 bucket for downloadable payloads. All four values
+      # are required; leave them blank to keep uploads disabled while external
+      # download_url labs keep working.
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
       - key: APP_ENV
         value: production
       - key: APP_VERSION

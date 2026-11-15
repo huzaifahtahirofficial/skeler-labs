@@ -46,6 +46,14 @@ type Config struct {
 	SMTPPort string
 	SMTPUser string
 	SMTPPass string
+
+	// R2 is the private object store for lab payloads. All four values are
+	// required together; leaving them empty disables uploads and presigned
+	// downloads while keeping externally hosted download_url entries working.
+	R2AccountID       string
+	R2AccessKeyID     string
+	R2SecretAccessKey string
+	R2Bucket          string
 }
 
 // Load reads configuration from the process environment, falling back to a
@@ -84,6 +92,11 @@ func Load() Config {
 		SMTPPort:        env("SMTP_PORT", "465"),
 		SMTPUser:        strings.TrimSpace(os.Getenv("SMTP_USER")),
 		SMTPPass:        os.Getenv("SMTP_PASS"),
+
+		R2AccountID:       strings.TrimSpace(os.Getenv("R2_ACCOUNT_ID")),
+		R2AccessKeyID:     strings.TrimSpace(os.Getenv("R2_ACCESS_KEY_ID")),
+		R2SecretAccessKey: strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY")),
+		R2Bucket:          strings.TrimSpace(os.Getenv("R2_BUCKET")),
 	}
 }
 
