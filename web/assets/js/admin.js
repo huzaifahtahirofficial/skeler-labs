@@ -57,6 +57,16 @@
   const avatarsEl = document.querySelector("[data-admin-avatars]");
   const avatarsCountEl = document.querySelector("[data-admin-avatars-count]");
   const avatarNewBtn = document.querySelector("[data-avatar-new]");
+  const tabsEl = document.querySelector("[data-admin-tabs]");
+  const overviewEl = document.querySelector("[data-admin-overview]");
+  const plansEl = document.querySelector("[data-admin-plans]");
+  const plansCountEl = document.querySelector("[data-admin-plans-count]");
+  const subsStatsEl = document.querySelector("[data-subs-stats]");
+  const subsRowsEl = document.querySelector("[data-admin-subs]");
+  const subsCountEl = document.querySelector("[data-admin-subs-count]");
+  const grantForm = document.querySelector("[data-sub-grant]");
+  const grantAccountsEl = document.querySelector("[data-grant-accounts]");
+  const grantSubmit = document.querySelector("[data-sub-grant-submit]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -68,7 +78,13 @@
     seasons: [],
     avatars: [],
     users: [],
+    plans: [],
+    subs: [],
+    subsStats: null,
     overview: null,
+    plansLoaded: false,
+    subsLoaded: false,
+    view: "overview",
     filter: "all",
     q: "",
     original: null,
@@ -157,6 +173,79 @@
     setMsg(gateMsg, "", "");
   }
 
+  /* ------------------------------------------------------------- sub-pages */
+
+  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "users", "avatars"];
+  const TAB_ICONS = {
+    overview: "grid",
+    labs: "layers",
+    seasons: "calendar",
+    plans: "key",
+    subscriptions: "trophy",
+    users: "users",
+    avatars: "fingerprint",
+  };
+  const TAB_TITLES = {
+    overview: "Overview",
+    labs: "Labs",
+    seasons: "Seasons",
+    plans: "Plans",
+    subscriptions: "Subscriptions",
+    users: "Accounts",
+    avatars: "Avatars",
+  };
+
+  document.querySelectorAll("[data-tab-icon]").forEach(function (el) {
+    el.innerHTML = S.icon(TAB_ICONS[el.getAttribute("data-tab-icon")] || "grid");
+  });
+
+  function viewFromHash() {
+    const name = String(window.location.hash || "").replace(/^#/, "");
+    return VIEWS.indexOf(name) !== -1 ? name : "overview";
+  }
+
+  function setView(name) {
+    if (VIEWS.indexOf(name) === -1) name = "overview";
+    state.view = name;
+    document.querySelectorAll("[data-admin-view]").forEach(function (section) {
+      section.hidden = section.getAttribute("data-admin-view") !== name;
+    });
+    document.querySelectorAll("[data-admin-tab]").forEach(function (tab) {
+      const active = tab.getAttribute("data-admin-tab") === name;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.title = TAB_TITLES[name] + " · Admin · Skeler Labs";
+    try {
+      if (window.location.hash !== "#" + name) {
+        history.replaceState(null, "", "#" + name);
+      }
+    } catch (err) {
+      /* file:// and embedded views can reject history writes */
+    }
+
+    if (name === "plans" && !state.plansLoaded) loadPlans();
+    if (name === "subscriptions" && !state.subsLoaded) loadSubscriptions();
+    if (name === "overview") renderOverview();
+  }
+
+  function navigate(name) {
+    setView(name);
+    const page = document.getElementById("page");
+    if (page) window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  if (tabsEl) {
+    tabsEl.addEventListener("click", function (event) {
+      const tab = event.target.closest("[data-admin-tab]");
+      if (tab) navigate(tab.getAttribute("data-admin-tab"));
+    });
+  }
+
+  window.addEventListener("hashchange", function () {
+    setView(viewFromHash());
+  });
+
   gateForm.addEventListener("submit", async function (event) {
     event.preventDefault();
     const token = (gateInput.value || "").trim();
@@ -172,9 +261,8 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await load();
-      await loadUsers();
-      await loadSeasons();
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions()]);
+      setView(viewFromHash());
     } catch (err) {
       state.token = "";
       setMsg(gateMsg, err.status === 401 ? "That token was rejected." : err.message, "bad");
@@ -220,6 +308,119 @@
         );
       })
       .join("");
+    updateTabCounts();
+    renderOverview();
+  }
+
+  /* --------------------------------------------------------------- overview */
+
+  function setTabCount(name, value) {
+    const el = document.querySelector('[data-tab-count="' + name + '"]');
+    if (el) el.textContent = value;
+  }
+
+  function updateTabCounts() {
+    const o = state.overview || {};
+    setTabCount("overview", (o.active || 0) + " live");
+    setTabCount("labs", S.formatCount(state.labs.length));
+    setTabCount("seasons", S.formatCount(state.seasons.length));
+    setTabCount("plans", S.formatCount(state.plans.length));
+    setTabCount("subscriptions", S.formatCount((state.subsStats && state.subsStats.active) || 0));
+    setTabCount("users", S.formatCount(state.users.length));
+    setTabCount("avatars", S.formatCount(state.avatars.length));
+  }
+
+  function overviewMeta(rows) {
+    return (
+      '<div class="overview-rows">' +
+        rows.map(function (row) {
+          return "<div><span>" + S.escape(row[0]) + "</span><strong>" +
+            S.escape(String(row[1])) + "</strong></div>";
+        }).join("") +
+      "</div>"
+    );
+  }
+
+  function renderOverview() {
+    if (!overviewEl) return;
+    const o = state.overview || {};
+    const subs = state.subsStats || {};
+    const activeSeason = state.seasons.filter(function (s) { return s.isActive; })[0];
+    const unassigned = state.labs.filter(function (lab) { return !lab.seasonId; }).length;
+    const premium = state.labs.filter(function (lab) { return lab.accessTier === "premium"; }).length;
+    const drafts = state.labs.filter(function (lab) { return !lab.isActive; }).length;
+    const pro = S.proPlan();
+    const price = S.planPrice(pro);
+
+    const seasonCard =
+      '<article class="overview-card">' +
+        '<div class="overview-head">' +
+          '<span class="overview-icon">' + S.icon("calendar") + "</span>" +
+          "<div><span class=\"eyebrow\">Season rotation</span><h3>" +
+            S.escape(activeSeason ? activeSeason.name : "No active season") + "</h3></div>" +
+          (activeSeason
+            ? '<span class="admin-status is-live">Live</span>'
+            : '<span class="admin-status is-draft">None</span>') +
+        "</div>" +
+        "<p>" + S.escape(activeSeason && activeSeason.tagline
+          ? activeSeason.tagline
+          : "Activate a season so free labs follow an early-access window.") + "</p>" +
+        overviewMeta([
+          ["Labs in season", activeSeason ? activeSeason.labCount : 0],
+          ["Early access", activeSeason ? activeSeason.earlyAccessDays + " days" : "—"],
+          ["Starts", activeSeason ? S.shortDate(activeSeason.startsAt) : "—"],
+          ["Ends", activeSeason ? S.shortDate(activeSeason.endsAt) : "—"],
+        ]) +
+        '<button class="btn btn-sm" type="button" data-overview-go="seasons">' +
+          "Manage seasons" + S.icon("arrowRight") + "</button>" +
+      "</article>";
+
+    const subsCard =
+      '<article class="overview-card">' +
+        '<div class="overview-head">' +
+          '<span class="overview-icon">' + S.icon("trophy") + "</span>" +
+          "<div><span class=\"eyebrow\">Membership pulse</span><h3>" +
+            (subs.active || 0) + " active " + S.plural(subs.active || 0, "subscription") + "</h3></div>" +
+          '<span class="tier-tag ranked">PRO</span>' +
+        "</div>" +
+        "<p>Live rate is " + S.escape(price.label) + ". Grants are manual — payment happens on WhatsApp." + "</p>" +
+        overviewMeta([
+          ["Active", subs.active || 0],
+          ["Expiring in 7 days", subs.expiring || 0],
+          ["Expired", subs.expired || 0],
+          ["Plan price", price.price],
+        ]) +
+        '<button class="btn btn-sm" type="button" data-overview-go="subscriptions">' +
+          "Open subscriptions" + S.icon("arrowRight") + "</button>" +
+      "</article>";
+
+    const catalogCard =
+      '<article class="overview-card">' +
+        '<div class="overview-head">' +
+          '<span class="overview-icon">' + S.icon("layers") + "</span>" +
+          "<div><span class=\"eyebrow\">Catalog gaps</span><h3>" +
+            S.formatCount(o.total || 0) + " labs on the range</h3></div>" +
+          '<span class="admin-status is-live">' + S.formatCount(o.active || 0) + " live</span>" +
+        "</div>" +
+        "<p>Unassigned labs still publish but sit outside any season window. Premium labs never open to free accounts.</p>" +
+        overviewMeta([
+          ["Drafts", drafts],
+          ["Unassigned to a season", unassigned],
+          ["Premium tier", premium],
+          ["Solves logged", o.solves || 0],
+        ]) +
+        '<button class="btn btn-sm" type="button" data-overview-go="labs">' +
+          "Open catalog" + S.icon("arrowRight") + "</button>" +
+      "</article>";
+
+    overviewEl.innerHTML = seasonCard + subsCard + catalogCard;
+  }
+
+  if (overviewEl) {
+    overviewEl.addEventListener("click", function (event) {
+      const go = event.target.closest("[data-overview-go]");
+      if (go) navigate(go.getAttribute("data-overview-go"));
+    });
   }
 
   /* ---------------------------------------------------------------- seasons */
@@ -236,12 +437,17 @@
     }
     if (!seasons.length) {
       seasonsEl.innerHTML = '<p class="muted">No seasons yet. Create one before the next drop.</p>';
+      updateTabCounts();
+      renderOverview();
       return;
     }
     seasonsEl.innerHTML = seasons
       .map(function (season) {
         return (
           '<article class="season-item' + (season.isActive ? " is-active" : "") + '">' +
+            (season.thumbnail
+              ? '<span class="admin-season-thumb" style="' + S.thumbStyle(season.thumbnail) + '" aria-hidden="true"></span>'
+              : '<span class="admin-season-thumb is-empty" aria-hidden="true">' + S.icon("calendar") + "</span>") +
             '<div class="season-main">' +
               '<div class="season-title">' +
                 '<span class="season-dot" aria-hidden="true"></span>' +
@@ -271,6 +477,8 @@
         );
       })
       .join("");
+    updateTabCounts();
+    renderOverview();
   }
 
   async function loadSeasons() {
@@ -296,6 +504,7 @@
       slug: season.slug || "",
       name: season.name || "",
       tagline: season.tagline || "",
+      thumbnail: season.thumbnail || "",
       startsAt: season.startsAt || "",
       endsAt: season.endsAt || "",
       earlyAccessDays: Number(season.earlyAccessDays) || 0,
@@ -345,6 +554,7 @@
       slug: "",
       name: "",
       tagline: "",
+      thumbnail: "",
       startsAt: "",
       endsAt: "",
       earlyAccessDays: 7,
@@ -366,6 +576,10 @@
             inputField("name", "Name", draft.name, 'placeholder="Season 02" maxlength="80"') +
           "</div>" +
           inputField("tagline", "Tagline", draft.tagline, 'placeholder="Short line shown on the season chip" maxlength="240"') +
+          inputField("thumbnail", "Themed thumbnail URL", draft.thumbnail,
+            'placeholder="/assets/img/seasons/season-01.webp or https://…" spellcheck="false" maxlength="2048"') +
+          '<div class="thumb-preview" data-season-thumb-preview></div>' +
+          '<p class="form-hint">16:9 artwork works best. Shown on the public season archive and the season chip.</p>' +
           '<div class="field-row three">' +
             inputField("startsAt", "Starts", asDate(draft.startsAt), 'type="date"') +
             inputField("endsAt", "Ends", asDate(draft.endsAt), 'type="date"') +
@@ -385,6 +599,32 @@
     const form = scrim.querySelector("form");
     const msg = form.querySelector("[data-season-msg]");
     const saveBtn = form.querySelector("[data-season-save]");
+    const thumbHost = form.querySelector("[data-season-thumb-preview]");
+    const thumbInput = form.querySelector('input[name="thumbnail"]');
+
+    function paintThumb() {
+      if (!thumbHost || !thumbInput) return;
+      const url = thumbInput.value.trim();
+      thumbHost.classList.remove("has-img", "is-broken");
+      if (!url) {
+        thumbHost.textContent = "No artwork. The archive card falls back to the season glyph.";
+        return;
+      }
+      thumbHost.textContent = "Loading thumbnail…";
+      const probe = new Image();
+      probe.onload = function () {
+        thumbHost.innerHTML = '<span class="thumb-preview-img" style="' + S.thumbStyle(url) + '"></span>';
+        thumbHost.classList.add("has-img");
+      };
+      probe.onerror = function () {
+        thumbHost.classList.add("is-broken");
+        thumbHost.textContent = "That image could not be loaded. Check the link.";
+      };
+      probe.src = url;
+    }
+
+    if (thumbInput) thumbInput.addEventListener("input", S.debounce(paintThumb, 320));
+    paintThumb();
 
     function close() {
       scrim.remove();
@@ -404,6 +644,7 @@
         slug: fieldValue(form, "slug").trim().toLowerCase(),
         name: fieldValue(form, "name").trim(),
         tagline: fieldValue(form, "tagline").trim(),
+        thumbnail: fieldValue(form, "thumbnail").trim(),
         startsAt: fieldValue(form, "startsAt"),
         endsAt: fieldValue(form, "endsAt"),
         earlyAccessDays: parseInt(fieldValue(form, "earlyAccessDays"), 10) || 0,
@@ -415,6 +656,10 @@
       }
       if (!payload.name) {
         setMsg(msg, "Give the season a name.", "bad");
+        return;
+      }
+      if (payload.thumbnail && !/^(https?:\/\/|\/[^\/])/.test(payload.thumbnail)) {
+        setMsg(msg, "Thumbnail must be an http(s) URL or a site path starting with /.", "bad");
         return;
       }
 
@@ -516,6 +761,7 @@
       const data = await adminApi("/api/admin/avatars");
       state.avatars = data.items || [];
       renderAvatars();
+      updateTabCounts();
     } catch (err) {
       if (authExpired(err)) return;
       avatarsEl.innerHTML = '<p class="muted">Avatars unavailable. ' + S.escape(err.message || "") + "</p>";
@@ -803,13 +1049,17 @@
     }, 160)
   );
 
-  refreshBtn.addEventListener("click", function () {
-    load();
-    loadUsers();
-    loadSeasons();
-    S.toast("Catalog reloaded.", "ok");
+  refreshBtn.addEventListener("click", async function () {
+    refreshBtn.disabled = true;
+    try {
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions()]);
+      S.toast("Admin data reloaded.", "ok");
+    } finally {
+      refreshBtn.disabled = false;
+    }
   });
   newBtn.addEventListener("click", function () {
+    navigate("labs");
     openDrawer(null);
   });
 
@@ -1471,10 +1721,23 @@
       state.users = users;
       usersRowsEl.innerHTML = users.map(userRow).join("");
       if (usersCountEl) usersCountEl.textContent = users.length + " " + S.plural(users.length, "account");
+      renderGrantAccounts();
+      updateTabCounts();
     } catch (err) {
       if (authExpired(err)) return;
       usersRowsEl.innerHTML = '<tr><td colspan="9" class="muted">Accounts unavailable.</td></tr>';
     }
+  }
+
+  function renderGrantAccounts() {
+    if (!grantAccountsEl) return;
+    grantAccountsEl.innerHTML = (state.users || [])
+      .map(function (user) {
+        const label = user.handle + (user.plan === "premium" ? " · Pro" : " · free");
+        return '<option value="' + S.escape(user.email) + '">' + S.escape(label) + "</option>" +
+          '<option value="' + S.escape(user.handle) + '">' + S.escape(user.email) + "</option>";
+      })
+      .join("");
   }
 
   async function updateUser(id, body) {
@@ -1485,6 +1748,7 @@
       });
       S.toast("Account updated.", "ok");
       await loadUsers();
+      if (state.subsLoaded) await loadSubscriptions();
     } catch (err) {
       if (authExpired(err)) return;
       S.toast(err.message || "Could not update the account.", "warn");
@@ -1592,16 +1856,352 @@
     });
   }
 
+  /* ----------------------------------------------------------------- plans */
+
+  function renderPlans() {
+    if (!plansEl) return;
+    if (plansCountEl) {
+      plansCountEl.textContent = state.plans.length + " " + S.plural(state.plans.length, "plan");
+    }
+    if (!state.plans.length) {
+      plansEl.innerHTML = '<p class="muted">No plans in the catalogue. Apply the plans migration to seed Pro.</p>';
+      updateTabCounts();
+      return;
+    }
+    plansEl.innerHTML = state.plans
+      .map(function (plan) {
+        const price = S.planPrice(plan);
+        const features = (plan.features || []).map(function (feature) {
+          return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
+        }).join("");
+        return (
+          '<article class="plan-admin-card' + (plan.isActive ? "" : " is-hidden") + '">' +
+            '<div class="plan-admin-top">' +
+              "<div>" +
+                '<span class="eyebrow">' + S.escape(plan.slug) + "</span>" +
+                "<h3>" + S.escape(plan.name) + "</h3>" +
+              "</div>" +
+              '<span class="admin-status ' + (plan.isActive ? "is-live" : "is-draft") + '">' +
+                (plan.isActive ? "Live" : "Hidden") + "</span>" +
+            "</div>" +
+            '<p class="plan-admin-tagline">' +
+              S.escape(plan.tagline || "No tagline set.") +
+            "</p>" +
+            '<div class="plan-admin-price"><strong>' + S.escape(price.price) + "</strong>" +
+              "<span>" + S.escape(price.period) + " · " + plan.periodDays + "-day period</span></div>" +
+            '<ul class="plan-admin-features">' + (features || "<li class=\"muted\">No benefits listed.</li>") + "</ul>" +
+            '<div class="plan-admin-foot">' +
+              '<span class="mono">' + S.escape(plan.slug) + "</span>" +
+              '<button class="btn btn-sm" type="button" data-plan-edit="' + S.escape(plan.slug) + '">Edit plan</button>' +
+            "</div>" +
+          "</article>"
+        );
+      })
+      .join("");
+    updateTabCounts();
+    renderOverview();
+  }
+
+  async function loadPlans() {
+    if (!plansEl) return;
+    try {
+      const data = await adminApi("/api/admin/plans");
+      state.plans = data.items || [];
+      state.plansLoaded = true;
+      S.state.plans = state.plans;
+      renderPlans();
+    } catch (err) {
+      if (authExpired(err)) return;
+      plansEl.innerHTML = '<p class="muted">Plans unavailable. ' + S.escape(err.message || "") + "</p>";
+    }
+  }
+
+  function planBySlug(slug) {
+    return state.plans.filter(function (plan) { return plan.slug === slug; })[0];
+  }
+
+  function openPlanDialog(plan) {
+    if (!plan) return;
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card is-wide" role="dialog" aria-modal="true" aria-labelledby="plan-edit-title" novalidate>' +
+        '<span class="eyebrow">Plan · ' + S.escape(plan.slug) + "</span>" +
+        '<h3 id="plan-edit-title">' + S.escape(plan.name) + "</h3>" +
+        '<div class="modal-form">' +
+          '<div class="field-row">' +
+            inputField("name", "Name", plan.name, 'maxlength="80"') +
+            inputField("pricePkr", "Price (PKR)", plan.pricePkr, 'type="number" min="0" max="10000000" step="50"') +
+          "</div>" +
+          inputField("tagline", "Tagline", plan.tagline, 'maxlength="240" placeholder="Short line under the plan name"') +
+          '<div class="field-row">' +
+            inputField("periodDays", "Billing period (days)", plan.periodDays, 'type="number" min="1" max="365" step="1"') +
+            checkField("isActive", "Show in the public catalogue", plan.isActive) +
+          "</div>" +
+          '<label class="field"><span class="field-label">Benefits <span class="field-opt">one per line</span></span>' +
+            '<textarea name="features" rows="5" maxlength="2000">' +
+              S.escape((plan.features || []).join("\n")) +
+            "</textarea></label>" +
+          '<p class="form-hint">Up to 12 benefits, 160 characters each. These lines appear on the account card, lab gates and season archive.</p>' +
+        "</div>" +
+        '<div class="form-msg" data-plan-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-plan-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-plan-save>Save plan</button>' +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = form.querySelector("[data-plan-msg]");
+    const saveBtn = form.querySelector("[data-plan-save]");
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-plan-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const features = fieldValue(form, "features")
+        .split("\n")
+        .map(function (line) { return line.trim(); })
+        .filter(Boolean);
+      const payload = {
+        name: fieldValue(form, "name").trim(),
+        tagline: fieldValue(form, "tagline").trim(),
+        pricePkr: parseInt(fieldValue(form, "pricePkr"), 10),
+        periodDays: parseInt(fieldValue(form, "periodDays"), 10),
+        features: features,
+        isActive: isChecked(form, "isActive"),
+      };
+      if (!payload.name) {
+        setMsg(msg, "Give the plan a name.", "bad");
+        return;
+      }
+      if (!isFinite(payload.pricePkr) || payload.pricePkr < 0) {
+        setMsg(msg, "Enter a price of 0 PKR or more.", "bad");
+        return;
+      }
+      if (!isFinite(payload.periodDays) || payload.periodDays < 1 || payload.periodDays > 365) {
+        setMsg(msg, "The billing period must be between 1 and 365 days.", "bad");
+        return;
+      }
+      if (features.length > 12) {
+        setMsg(msg, "List at most 12 benefits.", "bad");
+        return;
+      }
+      if (features.some(function (line) { return line.length > 160; })) {
+        setMsg(msg, "Each benefit must be 160 characters or fewer.", "bad");
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        await adminApi("/api/admin/plans/" + encodeURIComponent(plan.slug), {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        close();
+        S.toast("Plan updated — upgrade CTAs now quote the new price.", "ok");
+        await loadPlans();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message, "bad");
+      }
+    });
+
+    const nameInput = form.querySelector('input[name="name"]');
+    if (nameInput) nameInput.focus();
+  }
+
+  if (plansEl) {
+    plansEl.addEventListener("click", function (event) {
+      const btn = event.target.closest("[data-plan-edit]");
+      if (!btn) return;
+      const plan = planBySlug(btn.getAttribute("data-plan-edit"));
+      if (plan) openPlanDialog(plan);
+    });
+  }
+
+  /* --------------------------------------------------------- subscriptions */
+
+  function daysLeft(value) {
+    if (!value) return null;
+    const time = new Date(value).getTime();
+    if (isNaN(time)) return null;
+    return Math.ceil((time - Date.now()) / 86400000);
+  }
+
+  function renderSubs() {
+    if (!subsStatsEl || !subsRowsEl) return;
+    const stats = state.subsStats || {};
+    subsStatsEl.innerHTML = [
+      ["Active Pro", stats.active || 0],
+      ["Expiring in 7 days", stats.expiring || 0],
+      ["Expired", stats.expired || 0],
+      ["Accounts on file", state.users.length],
+    ]
+      .map(function (row) {
+        return '<div class="admin-stat"><strong>' + S.formatCount(row[1]) +
+          "</strong><span>" + S.escape(row[0]) + "</span></div>";
+      })
+      .join("");
+
+    if (subsCountEl) {
+      subsCountEl.textContent = (stats.active || 0) + " active · " + state.subs.length + " total";
+    }
+
+    if (!state.subs.length) {
+      subsRowsEl.innerHTML =
+        '<tr><td colspan="7" class="muted">No Pro subscriptions yet. Grant access above after payment is confirmed.</td></tr>';
+      return;
+    }
+
+    subsRowsEl.innerHTML = state.subs
+      .map(function (user) {
+        const left = daysLeft(user.planExpiresAt);
+        const active = user.plan === "premium" && (left === null || left > 0);
+        const status = active
+          ? '<span class="admin-status is-live">Active</span>'
+          : '<span class="admin-status is-draft">Expired</span>';
+        const expires = user.planExpiresAt ? S.shortDate(user.planExpiresAt) : "No expiry";
+        const days = left === null ? "—" : active ? left + " days" : "0 days";
+        return (
+          "<tr>" +
+            '<td><div class="admin-user-cell">' + S.avatar(user, "sm") +
+              '<div><span class="admin-name">' + S.escape(user.email) + "</span>" +
+              '<span class="admin-sub">' + S.escape(user.handle) + "</span></div></div></td>" +
+            "<td>" + status + "</td>" +
+            '<td class="admin-sub">' + S.escape(expires) + "</td>" +
+            '<td class="mono hide-sm' + (active && left !== null && left <= 7 ? " text-red" : "") + '">' +
+              S.escape(days) + "</td>" +
+            '<td class="mono hide-sm">' + S.formatCount(user.sessions) + "</td>" +
+            '<td class="admin-sub hide-sm">' +
+              (user.lastLoginAt ? S.escape(S.timeAgo(user.lastLoginAt)) : "never") + "</td>" +
+            '<td><div class="admin-row-actions">' +
+              '<button class="btn btn-sm" type="button" data-sub-extend data-id="' + S.escape(user.id) + '">+1 month</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-sub-revoke data-id="' + S.escape(user.id) + '">Revoke</button>' +
+            "</div></td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadSubscriptions() {
+    if (!subsRowsEl) return;
+    try {
+      const data = await adminApi("/api/admin/subscriptions");
+      state.subs = data.items || [];
+      state.subsStats = data.stats || {};
+      state.subsLoaded = true;
+      renderSubs();
+      updateTabCounts();
+      renderOverview();
+    } catch (err) {
+      if (authExpired(err)) return;
+      subsRowsEl.innerHTML = '<tr><td colspan="7" class="muted">Subscriptions unavailable. ' +
+        S.escape(err.message || "") + "</td></tr>";
+    }
+  }
+
+  async function grantSubscription(userId, months) {
+    const target = state.users.filter(function (u) { return u.id === userId; })[0];
+    const label = target ? target.handle : "Account";
+    try {
+      await adminApi("/api/admin/subscriptions", {
+        method: "POST",
+        body: JSON.stringify({ userId: userId, months: months }),
+      });
+      S.toast(label + " granted " + months + " " + S.plural(months, "month") + " of Pro.", "ok");
+      await loadSubscriptions();
+      await loadUsers();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not grant Pro access.", "warn");
+    }
+  }
+
+  async function revokeSubscription(user) {
+    const ok = await confirmDialog({
+      title: "Revoke Pro access?",
+      body:
+        "<strong>" + S.escape(user.handle) + "</strong> returns to the free plan immediately. " +
+        "Their sessions stay signed in; premium labs lock on the next request.",
+      confirm: "Revoke access",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/subscriptions/" + encodeURIComponent(user.id), { method: "DELETE" });
+      S.toast("Pro access revoked.", "ok");
+      await loadSubscriptions();
+      await loadUsers();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not revoke access.", "warn");
+    }
+  }
+
+  if (subsRowsEl) {
+    subsRowsEl.addEventListener("click", function (event) {
+      const extend = event.target.closest("[data-sub-extend]");
+      if (extend) {
+        grantSubscription(extend.getAttribute("data-id"), 1);
+        return;
+      }
+      const revoke = event.target.closest("[data-sub-revoke]");
+      if (revoke) {
+        const user = state.subs.filter(function (u) { return u.id === revoke.getAttribute("data-id"); })[0];
+        if (user) revokeSubscription(user);
+      }
+    });
+  }
+
+  if (grantForm) {
+    grantForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const account = fieldValue(grantForm, "account").trim().toLowerCase();
+      const months = parseInt(fieldValue(grantForm, "months"), 10) || 1;
+      if (!account) {
+        S.toast("Enter the account email or handle.", "warn");
+        return;
+      }
+      const target = state.users.filter(function (user) {
+        return String(user.email || "").toLowerCase() === account ||
+          String(user.handle || "").toLowerCase() === account;
+      })[0];
+      if (!target) {
+        S.toast("No account matches that email or handle.", "warn");
+        return;
+      }
+      if (grantSubmit) grantSubmit.disabled = true;
+      try {
+        await grantSubscription(target.id, months);
+        grantForm.reset();
+      } finally {
+        if (grantSubmit) grantSubmit.disabled = false;
+      }
+    });
+  }
+
   /* ---------------------------------------------------------------- startup */
 
   async function boot() {
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await load();
-      await loadUsers();
-      await loadSeasons();
-      await loadAvatars();
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions()]);
+      setView(viewFromHash());
       return;
     }
 
@@ -1614,10 +2214,8 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await load();
-      await loadUsers();
-      await loadSeasons();
-      await loadAvatars();
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions()]);
+      setView(viewFromHash());
     } catch (err) {
       state.token = "";
       if (err.status === 401) clearToken();

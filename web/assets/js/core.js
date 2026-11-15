@@ -522,6 +522,52 @@
     return "https://wa.me/" + number + "?text=" + encodeURIComponent(text);
   }
 
+  // The Pro plan is served by /api/plans so price and benefits stay editable
+  // from the admin portal. This fallback keeps CTAs usable while it loads.
+  const FALLBACK_PRO = {
+    slug: "pro",
+    name: "Pro Access",
+    tagline: "Every lab on drop day, plus the full retired premium archive.",
+    pricePkr: 500,
+    periodDays: 30,
+    features: [
+      "New labs on drop day, seven days before free accounts",
+      "Every retired premium lab, permanently unlocked",
+      "Hints and artifacts included",
+      "Activated on this account — cancel any time",
+    ],
+  };
+
+  function proPlan() {
+    if (state.proPlan) return state.proPlan;
+    const list = state.plans || [];
+    return (
+      list.filter(function (plan) { return plan.slug === "pro"; })[0] ||
+      list[0] ||
+      FALLBACK_PRO
+    );
+  }
+
+  function planPrice(plan) {
+    const subject = plan || proPlan();
+    const amount = Number(subject.pricePkr) || 0;
+    const days = Number(subject.periodDays) || 30;
+    const period = days === 7 ? "week" : days === 365 ? "year" : days === 30 ? "month" : days + " days";
+    return {
+      amount: amount,
+      period: period,
+      price: "PKR " + formatCount(amount),
+      label: "PKR " + formatCount(amount) + " / " + period,
+    };
+  }
+
+  function upgradeMessage(subject) {
+    const plan = proPlan();
+    const price = planPrice(plan);
+    const who = subject ? " for the account " + (subject.email || subject.handle) + "." : ".";
+    return "Hi Skeler Labs — I would like " + plan.name + " (" + price.label + ")" + who;
+  }
+
   function labHref(lab) {
     return "lab.html?slug=" + encodeURIComponent(lab.slug);
   }
@@ -698,6 +744,9 @@
     stats: null,
     profile: null,
     health: null,
+    seasons: [],
+    plans: [],
+    proPlan: null,
   };
 
   window.Skeler = {
@@ -741,6 +790,9 @@
     accessMeta: accessMeta,
     seasonLabel: seasonLabel,
     whatsappUrl: whatsappUrl,
+    proPlan: proPlan,
+    planPrice: planPrice,
+    upgradeMessage: upgradeMessage,
     labHref: labHref,
     labCard: labCard,
     thumbStyle: thumbStyle,

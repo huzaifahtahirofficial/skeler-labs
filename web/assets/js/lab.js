@@ -208,16 +208,22 @@
   function gatePanel(lab) {
     const access = S.accessMeta(lab);
     const opens = access.opensAt ? S.shortDate(access.opensAt) : "";
+    const pro = S.proPlan();
+    const price = S.planPrice(pro);
     const accountLink = S.session()
       ? '<a class="btn btn-ghost btn-block" href="account.html">Membership status</a>'
       : '<a class="btn btn-ghost btn-block" href="' + S.loginPath() + '">Sign in to your account</a>';
     const whatsapp = function (verb) {
       return (
         '<a class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer" href="' +
-          S.whatsappUrl("Hi Skeler Labs — I would like a membership to " + verb + ' "' + lab.title + '".') + '">' +
-          S.icon("external") + "Get access on WhatsApp</a>"
+          S.whatsappUrl("Hi Skeler Labs — I would like " + pro.name + " (" + price.label +
+            ") to " + verb + ' "' + lab.title + '".') + '">' +
+          S.icon("key") + "Upgrade — " + S.escape(price.price) + " / " + S.escape(price.period) + "</a>"
       );
     };
+    const priceLine =
+      '<div class="membership-price"><strong>' + S.escape(price.price) + "</strong><span>" +
+        S.escape(price.period) + " · " + S.escape(pro.name) + "</span></div>";
     const number = S.config.whatsappDisplay
       ? '<p class="form-hint">Message <strong>' + S.escape(S.config.whatsappDisplay) +
         "</strong> on WhatsApp. An operator activates the plan on your account.</p>"
@@ -231,6 +237,7 @@
             "<div><strong>Subscriber lab</strong><span>Active membership required</span></div>" +
           "</div>" +
           "<p>This drop is held back for subscribers. A membership opens it for good, along with the retired premium archive.</p>" +
+          priceLine +
           '<ul class="gate-list">' +
             "<li>" + S.icon("clock") + "New free labs before they go public</li>" +
             "<li>" + S.icon("layers") + "Every old premium lab, permanently unlocked</li>" +
@@ -250,6 +257,7 @@
           "</div>" +
           "<p>Subscribers are inside this lab now. Free accounts receive it on " +
             S.escape(opens || "the public release date") + " at no cost.</p>" +
+          priceLine +
           whatsapp("play early") + number + accountLink +
         "</div>"
       );

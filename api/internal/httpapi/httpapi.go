@@ -49,6 +49,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/labs/{slug}/complete", a.requireAuth(a.handleComplete))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
+	mux.HandleFunc("GET /api/plans", a.handlePlans)
 	mux.HandleFunc("GET /api/avatars", a.handleAvatars)
 	mux.HandleFunc("GET /api/profile", a.requireAuth(a.handleProfile))
 	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
@@ -73,6 +74,12 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/admin/seasons", a.requireAdmin(a.handleAdminCreateSeason))
 	mux.HandleFunc("PUT /api/admin/seasons/{id}", a.requireAdmin(a.handleAdminUpdateSeason))
 	mux.HandleFunc("DELETE /api/admin/seasons/{id}", a.requireAdmin(a.handleAdminDeleteSeason))
+
+	mux.HandleFunc("GET /api/admin/plans", a.requireAdmin(a.handleAdminPlans))
+	mux.HandleFunc("PUT /api/admin/plans/{slug}", a.requireAdmin(a.handleAdminUpdatePlan))
+	mux.HandleFunc("GET /api/admin/subscriptions", a.requireAdmin(a.handleAdminSubscriptions))
+	mux.HandleFunc("POST /api/admin/subscriptions", a.requireAdmin(a.handleAdminGrantSubscription))
+	mux.HandleFunc("DELETE /api/admin/subscriptions/{id}", a.requireAdmin(a.handleAdminRevokeSubscription))
 
 	mux.HandleFunc("GET /api/admin/avatars", a.requireAdmin(a.handleAdminAvatars))
 	mux.HandleFunc("POST /api/admin/avatars", a.requireAdmin(a.handleAdminCreateAvatar))
@@ -113,6 +120,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/labs/{slug}/download-ticket (bearer)",
 			"GET /api/tracks",
 			"GET /api/seasons",
+			"GET /api/plans",
 			"GET /api/avatars",
 			"POST /api/auth/register",
 			"POST /api/auth/login",
@@ -136,6 +144,11 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/seasons (bearer)",
 			"PUT /api/admin/seasons/{id} (bearer)",
 			"DELETE /api/admin/seasons/{id} (bearer)",
+			"GET /api/admin/plans (bearer)",
+			"PUT /api/admin/plans/{slug} (bearer)",
+			"GET /api/admin/subscriptions (bearer)",
+			"POST /api/admin/subscriptions (bearer)",
+			"DELETE /api/admin/subscriptions/{id} (bearer)",
 			"GET /api/admin/avatars (bearer)",
 			"POST /api/admin/avatars (bearer)",
 			"PUT /api/admin/avatars/{id} (bearer)",

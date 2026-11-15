@@ -54,6 +54,9 @@
               S.icon("layers") + "<span>Labs</span>" +
               '<span class="nav-badge" data-count-total>—</span>' +
             "</a>" +
+            '<a class="nav-item" data-nav="seasons" href="seasons.html">' +
+              S.icon("calendar") + "<span>Seasons</span>" +
+            "</a>" +
             '<a class="nav-item" data-nav="tracks" href="tracks.html">' +
               S.icon("route") + "<span>Modules</span>" +
             "</a>" +
@@ -157,6 +160,7 @@
       "<span>© " + year + " Skeler Security · Train on your own terms.</span>" +
       '<div class="f-links">' +
         '<a href="about.html">Manual</a>' +
+        '<a href="seasons.html">Seasons</a>' +
         '<a href="tracks.html">Modules</a>' +
         '<a href="account.html">Account</a>' +
         '<a href="about.html#api">API</a>' +
@@ -206,6 +210,10 @@
     if (chip) chip.setAttribute("title", active.tagline || active.name);
   }
 
+  function applyPlans(plans) {
+    S.state.plans = (plans && plans.items) || [];
+  }
+
   function applyHealth(health, latencyMs) {    S.state.health = health;
     const ok = health && health.database === "up";
     const chip = document.querySelector("[data-health-chip]");
@@ -230,7 +238,12 @@
     inFlight = (async function () {
       const started = performance.now();
       const signedIn = Boolean(S.session());
-      const requests = [S.api("/api/stats"), S.api("/api/health"), S.api("/api/seasons")];
+      const requests = [
+        S.api("/api/stats"),
+        S.api("/api/health"),
+        S.api("/api/seasons"),
+        S.api("/api/plans"),
+      ];
       if (signedIn) requests.push(S.api("/api/profile"));
       const results = await Promise.allSettled(requests);
       const latency = Math.round(performance.now() - started);
@@ -239,8 +252,9 @@
       if (results[1].status === "fulfilled") applyHealth(results[1].value, latency);
       else applyHealth({ database: "down" }, 0);
       if (results[2].status === "fulfilled") applySeasons(results[2].value);
-      if (signedIn && results[3] && results[3].status === "fulfilled") {
-        applyProfile(results[3].value);
+      if (results[3].status === "fulfilled") applyPlans(results[3].value);
+      if (signedIn && results[4] && results[4].status === "fulfilled") {
+        applyProfile(results[4].value);
       }
 
       document.dispatchEvent(new CustomEvent("skeler:shell"));

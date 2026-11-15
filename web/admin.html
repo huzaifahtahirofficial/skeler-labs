@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin · Skeler Labs</title>
-  <meta name="description" content="Skeler Labs admin portal — create and manage labs, publish drafts, attach hints and tracks, and control the live catalog.">
+  <meta name="description" content="Skeler Labs admin portal — manage labs, seasons, plans, subscriptions, accounts and the avatar library from one control room.">
   <meta name="theme-color" content="#08080b">
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
@@ -15,17 +15,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=6">
+  <link rel="stylesheet" href="assets/css/app.css?v=7">
 </head>
 <body>
   <main class="page" id="page">
     <div class="page-head">
       <div>
-        <div class="eyebrow">Admin <span class="slash">/</span> Catalog control</div>
+        <div class="eyebrow">Admin <span class="slash">/</span> Control room</div>
         <h1>Operate the range.</h1>
         <p class="page-sub">
-          Create labs, stage drafts, attach hints and tracks, then publish when the build is live.
-          Flags are hashed server-side and are never returned by the API once stored.
+          One workspace per concern — catalog, seasons, plans, subscriptions, accounts and
+          identity. Flags are hashed server-side and are never returned by the API once stored.
         </p>
       </div>
       <div class="head-actions">
@@ -62,141 +62,273 @@
     </section>
 
     <div data-admin-app hidden>
-      <div class="admin-stats" data-admin-stats aria-label="Catalog overview"></div>
+      <nav class="admin-tabs" data-admin-tabs role="tablist" aria-label="Admin sections">
+        <button class="admin-tab is-active" type="button" role="tab" aria-selected="true" data-admin-tab="overview">
+          <span class="admin-tab-icon" data-tab-icon="overview"></span>
+          <span class="admin-tab-copy"><strong>Overview</strong><span>Range health and shortcuts</span></span>
+          <span class="admin-tab-count" data-tab-count="overview">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="labs">
+          <span class="admin-tab-icon" data-tab-icon="labs"></span>
+          <span class="admin-tab-copy"><strong>Labs</strong><span>Catalog, delivery, flags</span></span>
+          <span class="admin-tab-count" data-tab-count="labs">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="seasons">
+          <span class="admin-tab-icon" data-tab-icon="seasons"></span>
+          <span class="admin-tab-copy"><strong>Seasons</strong><span>Rotation and artwork</span></span>
+          <span class="admin-tab-count" data-tab-count="seasons">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="plans">
+          <span class="admin-tab-icon" data-tab-icon="plans"></span>
+          <span class="admin-tab-copy"><strong>Plans</strong><span>Pricing and benefits</span></span>
+          <span class="admin-tab-count" data-tab-count="plans">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="subscriptions">
+          <span class="admin-tab-icon" data-tab-icon="subscriptions"></span>
+          <span class="admin-tab-copy"><strong>Subscriptions</strong><span>Grant, extend, revoke</span></span>
+          <span class="admin-tab-count" data-tab-count="subscriptions">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="users">
+          <span class="admin-tab-icon" data-tab-icon="users"></span>
+          <span class="admin-tab-copy"><strong>Accounts</strong><span>Roles, plans, sessions</span></span>
+          <span class="admin-tab-count" data-tab-count="users">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="avatars">
+          <span class="admin-tab-icon" data-tab-icon="avatars"></span>
+          <span class="admin-tab-copy"><strong>Avatars</strong><span>Identity library</span></span>
+          <span class="admin-tab-count" data-tab-count="avatars">—</span>
+        </button>
+      </nav>
 
-      <section class="card admin-panel" aria-label="Seasons">
-        <div class="admin-panel-head">
-          <div>
-            <span class="eyebrow">Release planning</span>
-            <h2>Seasons</h2>
+      <section class="admin-view" data-admin-view="overview" role="tabpanel" aria-label="Overview">
+        <div class="admin-stats" data-admin-stats aria-label="Catalog overview"></div>
+        <div class="admin-overview-grid" data-admin-overview></div>
+      </section>
+
+      <section class="admin-view" data-admin-view="labs" role="tabpanel" aria-label="Lab catalog" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Catalog</span>
+              <h2>Labs</h2>
+            </div>
+            <span class="admin-count" data-admin-count></span>
           </div>
-          <div class="admin-head-tools">
-            <span class="admin-count" data-admin-seasons-count></span>
-            <button class="btn btn-sm" type="button" data-season-new>
-              New season
-            </button>
+          <div class="admin-toolbar">
+            <form class="search-input" data-admin-search role="search">
+              <span data-admin-search-icon aria-hidden="true"></span>
+              <input type="search" name="q" data-admin-search-input autocomplete="off"
+                     placeholder="Search title, slug, category or platform" aria-label="Search labs">
+            </form>
+            <div class="seg" data-admin-filter role="group" aria-label="Filter labs">
+              <button type="button" class="active" data-filter="all">All</button>
+              <button type="button" data-filter="live">Live</button>
+              <button type="button" data-filter="draft">Drafts</button>
+              <button type="button" data-filter="challenge">Challenges</button>
+            </div>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Lab</th>
+                  <th scope="col">Delivery</th>
+                  <th scope="col" class="hide-sm">Difficulty</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="hide-sm">Points</th>
+                  <th scope="col" class="hide-sm">Solves</th>
+                  <th scope="col" class="hide-sm">Tracks</th>
+                  <th scope="col" class="hide-sm">Updated</th>
+                  <th scope="col"><span class="muted">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody data-admin-rows></tbody>
+            </table>
+            <div class="admin-empty" data-admin-empty hidden></div>
           </div>
         </div>
-        <p class="admin-note">
-          Assign labs to a season in the lab editor. Free labs open to subscribers on the release
-          time; free accounts wait out the season's early-access window. Premium labs stay locked to
-          free accounts permanently. Only one season can be active at a time.
+        <p class="admin-note" style="margin-top:14px">
+          Assign a lab to a season inside the editor. Drafts stay out of the public catalog, track
+          listings and leaderboard totals until published. Deleting a lab also removes its solves,
+          hints and track membership.
         </p>
-        <div class="season-list" data-admin-seasons>
-          <p class="muted">Loading seasons…</p>
+      </section>
+
+      <section class="admin-view" data-admin-view="seasons" role="tabpanel" aria-label="Seasons" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Release planning</span>
+              <h2>Seasons</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-seasons-count></span>
+              <button class="btn btn-sm" type="button" data-season-new>
+                New season
+              </button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Each season carries a themed thumbnail shown on the public archive. Assign labs to a
+            season in the lab editor. Free labs open to subscribers on the release time; free
+            accounts wait out the season's early-access window. Premium labs stay locked to free
+            accounts permanently. Only one season can be active at a time.
+          </p>
+          <div class="season-list" data-admin-seasons>
+            <p class="muted">Loading seasons…</p>
+          </div>
         </div>
       </section>
 
-      <section class="card admin-panel" aria-label="Avatar library" style="margin-top:20px">
-        <div class="admin-panel-head">
-          <div>
-            <span class="eyebrow">Identity</span>
-            <h2>Avatars</h2>
+      <section class="admin-view" data-admin-view="plans" role="tabpanel" aria-label="Subscription plans" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Monetisation</span>
+              <h2>Subscription plans</h2>
+            </div>
+            <span class="admin-count" data-admin-plans-count></span>
           </div>
-          <div class="admin-head-tools">
-            <span class="admin-count" data-admin-avatars-count></span>
-            <button class="btn btn-sm" type="button" data-avatar-new>
-              New avatar
-            </button>
+          <p class="admin-note">
+            The Pro plan drives every upgrade CTA and the WhatsApp enquiry copy. Change the price,
+            billing period or benefits here — the storefront and lab gates read this catalogue.
+          </p>
+          <div class="plan-admin-grid" data-admin-plans>
+            <p class="muted">Loading plans…</p>
           </div>
-        </div>
-        <p class="admin-note">
-          Operators choose a portrait from this library on their account page. Point each option
-          at an image URL or a site-relative path. Retire an option instead of deleting it to keep
-          current selections intact.
-        </p>
-        <div class="avatar-admin-list" data-admin-avatars>
-          <p class="muted">Loading avatars…</p>
         </div>
       </section>
 
-      <section class="card admin-panel" aria-label="Lab catalog" style="margin-top:20px">
-        <div class="admin-panel-head">
-          <div>
-            <span class="eyebrow">Catalog</span>
-            <h2>Labs</h2>
+      <section class="admin-view" data-admin-view="subscriptions" role="tabpanel" aria-label="Active subscriptions" hidden>
+        <div class="admin-stats admin-stats-subs" data-subs-stats aria-label="Subscription overview"></div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Manual activation</span>
+              <h2>Grant Pro access</h2>
+            </div>
           </div>
-          <span class="admin-count" data-admin-count></span>
-        </div>
-        <div class="admin-toolbar">
-          <form class="search-input" data-admin-search role="search">
-            <span data-admin-search-icon aria-hidden="true"></span>
-            <input type="search" name="q" data-admin-search-input autocomplete="off"
-                   placeholder="Search title, slug, category or platform" aria-label="Search labs">
+          <form class="subs-grant-form" data-sub-grant novalidate>
+            <label class="field">
+              <span class="field-label">Account</span>
+              <input name="account" list="admin-grant-accounts" autocomplete="off"
+                     placeholder="Email or handle" required>
+              <datalist id="admin-grant-accounts" data-grant-accounts></datalist>
+            </label>
+            <label class="field">
+              <span class="field-label">Months</span>
+              <select name="months">
+                <option value="1" selected>1 month</option>
+                <option value="3">3 months</option>
+                <option value="6">6 months</option>
+                <option value="12">12 months</option>
+              </select>
+            </label>
+            <button class="btn btn-primary" type="submit" data-sub-grant-submit>Grant Pro</button>
+            <p class="form-hint">
+              Months stack on the account's current expiry. Payment is collected outside the app —
+              this only activates access.
+            </p>
           </form>
-          <div class="seg" data-admin-filter role="group" aria-label="Filter labs">
-            <button type="button" class="active" data-filter="all">All</button>
-            <button type="button" data-filter="live">Live</button>
-            <button type="button" data-filter="draft">Drafts</button>
-            <button type="button" data-filter="challenge">Challenges</button>
-          </div>
         </div>
 
-        <div class="admin-table-wrap">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th scope="col">Lab</th>
-                <th scope="col">Delivery</th>
-                <th scope="col" class="hide-sm">Difficulty</th>
-                <th scope="col">Status</th>
-                <th scope="col" class="hide-sm">Points</th>
-                <th scope="col" class="hide-sm">Solves</th>
-                <th scope="col" class="hide-sm">Tracks</th>
-                <th scope="col" class="hide-sm">Updated</th>
-                <th scope="col"><span class="muted">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody data-admin-rows></tbody>
-          </table>
-          <div class="admin-empty" data-admin-empty hidden></div>
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Access control</span>
+              <h2>Active subscriptions</h2>
+            </div>
+            <span class="admin-count" data-admin-subs-count></span>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Expires</th>
+                  <th scope="col" class="hide-sm">Days left</th>
+                  <th scope="col" class="hide-sm">Sessions</th>
+                  <th scope="col" class="hide-sm">Last login</th>
+                  <th scope="col"><span class="muted">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody data-admin-subs>
+                <tr><td colspan="7" class="muted">Loading subscriptions…</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
-      <section class="card admin-panel" aria-label="Accounts" style="margin-top:20px">
-        <div class="admin-panel-head">
-          <div>
-            <span class="eyebrow">Access control</span>
-            <h2>Accounts</h2>
+      <section class="admin-view" data-admin-view="users" role="tabpanel" aria-label="Accounts" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Access control</span>
+              <h2>Accounts</h2>
+            </div>
+            <span class="admin-count" data-admin-users-count></span>
           </div>
-          <span class="admin-count" data-admin-users-count></span>
-        </div>
-        <p class="admin-note">
-          Promote operators to administrators or suspend abusive accounts. Suspending an account
-          revokes its sessions immediately. You cannot change your own role or status.
-        </p>
-        <div class="admin-table-wrap">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th scope="col">Account</th>
-                <th scope="col">Role</th>
-                <th scope="col">Status</th>
-                <th scope="col">Plan</th>
-                <th scope="col">XP</th>
-                <th scope="col">Solves</th>
-                <th scope="col" class="hide-sm">Sessions</th>
-                <th scope="col" class="hide-sm">Last login</th>
-                <th scope="col"><span class="muted">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody data-admin-users>
-              <tr><td colspan="9" class="muted">Loading accounts…</td></tr>
-            </tbody>
-          </table>
+          <p class="admin-note">
+            Promote operators to administrators or suspend abusive accounts. Suspending an account
+            revokes its sessions immediately. You cannot change your own role or status.
+          </p>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Plan</th>
+                  <th scope="col">XP</th>
+                  <th scope="col">Solves</th>
+                  <th scope="col" class="hide-sm">Sessions</th>
+                  <th scope="col" class="hide-sm">Last login</th>
+                  <th scope="col"><span class="muted">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody data-admin-users>
+                <tr><td colspan="9" class="muted">Loading accounts…</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
-      <p class="admin-note" style="margin-top:16px">
-        Drafts stay out of the public catalog, track listings and leaderboard totals until published.
-        Deleting a lab also removes its solves, hints and track membership.
-      </p>
+      <section class="admin-view" data-admin-view="avatars" role="tabpanel" aria-label="Avatar library" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Identity</span>
+              <h2>Avatars</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-avatars-count></span>
+              <button class="btn btn-sm" type="button" data-avatar-new>
+                New avatar
+              </button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Operators choose a portrait from this library on their account page. Point each option
+            at an image URL or a site-relative path. Retire an option instead of deleting it to keep
+            current selections intact.
+          </p>
+          <div class="avatar-admin-list" data-admin-avatars>
+            <p class="muted">Loading avatars…</p>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=6"></script>
-  <script src="assets/js/shell.js?v=6"></script>
-  <script src="assets/js/admin.js?v=6"></script>
+  <script src="assets/js/core.js?v=7"></script>
+  <script src="assets/js/shell.js?v=7"></script>
+  <script src="assets/js/admin.js?v=7"></script>
 </body>
 </html>

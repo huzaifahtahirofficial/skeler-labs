@@ -45,6 +45,7 @@ type seasonPayload struct {
 	Slug            string `json:"slug"`
 	Name            string `json:"name"`
 	Tagline         string `json:"tagline"`
+	Thumbnail       string `json:"thumbnail"`
 	StartsAt        string `json:"startsAt"`
 	EndsAt          string `json:"endsAt"`
 	EarlyAccessDays int    `json:"earlyAccessDays"`
@@ -133,6 +134,7 @@ func buildSeasonInput(p seasonPayload) (store.SeasonInput, string) {
 	p.Slug = strings.ToLower(strings.TrimSpace(p.Slug))
 	p.Name = strings.TrimSpace(p.Name)
 	p.Tagline = strings.TrimSpace(p.Tagline)
+	p.Thumbnail = strings.TrimSpace(p.Thumbnail)
 	p.StartsAt = strings.TrimSpace(p.StartsAt)
 	p.EndsAt = strings.TrimSpace(p.EndsAt)
 
@@ -145,6 +147,10 @@ func buildSeasonInput(p seasonPayload) (store.SeasonInput, string) {
 		return store.SeasonInput{}, "Season name must be 80 characters or fewer."
 	case len(p.Tagline) > 240:
 		return store.SeasonInput{}, "Tagline must be 240 characters or fewer."
+	case len(p.Thumbnail) > 2048:
+		return store.SeasonInput{}, "Thumbnail URL must be 2048 characters or fewer."
+	case p.Thumbnail != "" && !isThumbnailURL(p.Thumbnail):
+		return store.SeasonInput{}, "Thumbnail must be an http(s) URL or a site path starting with /."
 	case p.EarlyAccessDays < 0 || p.EarlyAccessDays > 60:
 		return store.SeasonInput{}, "Early access must be between 0 and 60 days."
 	}
@@ -165,6 +171,7 @@ func buildSeasonInput(p seasonPayload) (store.SeasonInput, string) {
 		Slug:            p.Slug,
 		Name:            p.Name,
 		Tagline:         p.Tagline,
+		Thumbnail:       p.Thumbnail,
 		StartsAt:        starts,
 		EndsAt:          ends,
 		EarlyAccessDays: p.EarlyAccessDays,

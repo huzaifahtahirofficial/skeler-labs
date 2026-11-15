@@ -51,8 +51,9 @@
     membershipEl.setAttribute("aria-busy", "false");
     const plan = planState(user);
     const expiry = plan.expiresAt ? S.shortDate(plan.expiresAt) : "";
-    const memberMessage =
-      "Hi Skeler Labs — I would like a membership on the account " + (user.email || user.handle) + ".";
+    const pro = S.proPlan();
+    const price = S.planPrice(pro);
+    const memberMessage = S.upgradeMessage(user);
 
     if (plan.premium) {
       const admin = user.role === "admin";
@@ -69,13 +70,17 @@
             : "New labs open on drop day and the retired premium archive is unlocked. Free accounts join later.") +
         "</p>" +
         '<div class="membership-meta">' +
-          "<span><strong>Plan</strong> " + (admin ? "Administrator" : "Premium") + "</span>" +
+          "<span><strong>Plan</strong> " + (admin ? "Administrator" : S.escape(pro.name)) + "</span>" +
           "<span><strong>" + (expiry && !admin ? "Renews" : "Expiry") + "</strong> " +
             (admin ? "Never" : expiry || "Indefinite") + "</span>" +
+          (admin ? "" : "<span><strong>Rate</strong> " + S.escape(price.label) + "</span>") +
         "</div>" +
         '<a class="btn btn-ghost btn-block" target="_blank" rel="noopener noreferrer" href="' +
           S.whatsappUrl(memberMessage) + '">' + S.icon("external") + "Manage on WhatsApp</a>";
     } else {
+      const features = (pro.features || []).map(function (feature) {
+        return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
+      }).join("");
       membershipEl.innerHTML =
         '<div class="membership-head">' +
           '<span class="membership-icon is-free">' + S.icon("lock") + "</span>" +
@@ -88,13 +93,12 @@
             ? "Your premium window ended on " + S.escape(expiry) + ". Renew to reopen the premium archive and early drops."
             : "Free labs reach you after the early window. A membership opens them on drop day and unlocks every retired premium lab.") +
         "</p>" +
-        '<ul class="gate-list">' +
-          "<li>" + S.icon("clock") + "New free labs days before public release</li>" +
-          "<li>" + S.icon("layers") + "The full archive of old premium labs</li>" +
-          "<li>" + S.icon("key") + "Hints and artifacts included</li>" +
-        "</ul>" +
+        '<div class="membership-price"><strong>' + S.escape(price.price) + "</strong><span>" +
+          S.escape(price.period) + " · " + S.escape(pro.name) + "</span></div>" +
+        '<ul class="gate-list">' + features + "</ul>" +
         '<a class="btn btn-primary btn-block" target="_blank" rel="noopener noreferrer" href="' +
-          S.whatsappUrl(memberMessage) + '">' + S.icon("external") + "Get a membership on WhatsApp</a>" +
+          S.whatsappUrl(memberMessage) + '">' + S.icon("key") + "Upgrade — " + S.escape(price.price) +
+          " / " + S.escape(price.period) + "</a>" +
         '<p class="form-hint">Message <strong>' + S.escape(S.config.whatsappDisplay || "us on WhatsApp") +
           "</strong>. An operator activates the plan on this account — no card details in the app.</p>";
     }
@@ -385,14 +389,18 @@
       S.api("/api/stats"),
       S.api("/api/auth/me"),
       S.api("/api/avatars"),
+      S.api("/api/plans"),
     ]);
     if (results[1].status === "fulfilled") S.state.stats = results[1].value;
+    if (results[4].status === "fulfilled") {
+      S.state.plans = (results[4].value && results[4].value.items) || [];
+    }
     if (results[2].status === "fulfilled" && results[2].value.user) {
       user = results[2].value.user;
       S.updateUser(user);
       hydrateIdentity();
-      renderMembership();
     }
+    renderMembership();
     if (results[3].status === "fulfilled") {
       avatars = (results[3].value && results[3].value.items) || [];
     }

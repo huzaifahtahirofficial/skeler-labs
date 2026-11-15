@@ -12,13 +12,13 @@ import (
 var ErrSeasonSlugTaken = errors.New("season slug already exists")
 
 const seasonColumns = `
-    s.id::text, s.slug, s.name, s.tagline, s.starts_at, s.ends_at,
+    s.id::text, s.slug, s.name, s.tagline, s.thumbnail_url, s.starts_at, s.ends_at,
     s.early_access_days, s.is_active`
 
 func scanSeason(row scanner) (Season, error) {
 	var se Season
 	err := row.Scan(
-		&se.ID, &se.Slug, &se.Name, &se.Tagline, &se.StartsAt, &se.EndsAt,
+		&se.ID, &se.Slug, &se.Name, &se.Tagline, &se.Thumbnail, &se.StartsAt, &se.EndsAt,
 		&se.EarlyAccessDays, &se.IsActive, &se.LabCount,
 	)
 	return se, err
@@ -77,10 +77,10 @@ func (s *Store) AdminCreateSeason(ctx context.Context, in SeasonInput) (Season, 
 
 	var id string
 	err = tx.QueryRow(ctx, `
-		insert into seasons (slug, name, tagline, starts_at, ends_at, early_access_days, is_active)
-		values ($1, $2, $3, $4, $5, $6, $7)
+		insert into seasons (slug, name, tagline, thumbnail_url, starts_at, ends_at, early_access_days, is_active)
+		values ($1, $2, $3, $4, $5, $6, $7, $8)
 		returning id::text`,
-		in.Slug, in.Name, in.Tagline, in.StartsAt, in.EndsAt, in.EarlyAccessDays, in.IsActive,
+		in.Slug, in.Name, in.Tagline, in.Thumbnail, in.StartsAt, in.EndsAt, in.EarlyAccessDays, in.IsActive,
 	).Scan(&id)
 	if err != nil {
 		return Season{}, wrapSeasonErr(err, "insert season")
@@ -109,10 +109,10 @@ func (s *Store) AdminUpdateSeason(ctx context.Context, id string, in SeasonInput
 
 	tag, err := tx.Exec(ctx, `
 		update seasons set
-			slug = $2, name = $3, tagline = $4, starts_at = $5, ends_at = $6,
-			early_access_days = $7, is_active = $8, updated_at = now()
+			slug = $2, name = $3, tagline = $4, thumbnail_url = $5, starts_at = $6, ends_at = $7,
+			early_access_days = $8, is_active = $9, updated_at = now()
 		where id::text = $1`,
-		id, in.Slug, in.Name, in.Tagline, in.StartsAt, in.EndsAt, in.EarlyAccessDays, in.IsActive,
+		id, in.Slug, in.Name, in.Tagline, in.Thumbnail, in.StartsAt, in.EndsAt, in.EarlyAccessDays, in.IsActive,
 	)
 	if err != nil {
 		return Season{}, wrapSeasonErr(err, "update season")

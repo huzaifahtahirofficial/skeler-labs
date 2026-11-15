@@ -44,6 +44,7 @@ type Season struct {
 	Slug            string     `json:"slug"`
 	Name            string     `json:"name"`
 	Tagline         string     `json:"tagline"`
+	Thumbnail       string     `json:"thumbnail,omitempty"`
 	StartsAt        *time.Time `json:"startsAt,omitempty"`
 	EndsAt          *time.Time `json:"endsAt,omitempty"`
 	EarlyAccessDays int        `json:"earlyAccessDays"`
@@ -56,10 +57,33 @@ type SeasonInput struct {
 	Slug            string
 	Name            string
 	Tagline         string
+	Thumbnail       string
 	StartsAt        *time.Time
 	EndsAt          *time.Time
 	EarlyAccessDays int
 	IsActive        bool
+}
+
+// Plan is a purchasable subscription tier. Billing stays manual; the plan row
+// only carries the public price, period and benefits.
+type Plan struct {
+	Slug       string   `json:"slug"`
+	Name       string   `json:"name"`
+	Tagline    string   `json:"tagline"`
+	PricePKR   int      `json:"pricePkr"`
+	PeriodDays int      `json:"periodDays"`
+	Features   []string `json:"features"`
+	IsActive   bool     `json:"isActive"`
+}
+
+// PlanInput is the validated payload for editing a plan.
+type PlanInput struct {
+	Name       string
+	Tagline    string
+	PricePKR   int
+	PeriodDays int
+	Features   []string
+	IsActive   bool
 }
 
 // LabAccess is the viewer-specific access verdict for one lab.

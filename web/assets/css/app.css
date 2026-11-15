@@ -3116,6 +3116,32 @@ kbd {
   text-transform: uppercase;
 }
 
+.membership-price {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--red-line);
+  border-radius: var(--radius);
+  background: var(--red-soft);
+}
+
+.membership-price strong {
+  color: var(--white);
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.membership-price span {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .membership-card .form-hint { margin: 0; }
 .membership-card .form-hint strong { color: var(--text); }
 
@@ -4222,4 +4248,492 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .dash-identity .avatar.lg { width: 52px; height: 52px; font-size: 15px; }
   .ops-grid { padding: 10px; }
   .dash-content { margin-top: 12px; }
+}
+
+/* --------------------------------------------------------- season archive */
+.season-archive {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.season-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 180ms var(--ease), transform 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+
+.season-card:hover {
+  border-color: var(--red-line);
+  transform: translateY(-3px);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.44);
+}
+
+.season-card.is-live { border-color: var(--red-line); }
+
+.season-art {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(-45deg, rgba(229, 27, 35, 0.07) 0 1px, transparent 1px 14px),
+    linear-gradient(160deg, #141418, #09090b);
+}
+
+.season-art-img {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  filter: saturate(0.92) contrast(1.04);
+  transition: transform 420ms var(--ease), filter 220ms var(--ease);
+}
+
+.season-card:hover .season-art-img { transform: scale(1.035); filter: saturate(1) contrast(1.06); }
+
+.season-art-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(5, 5, 5, 0.05) 32%, rgba(5, 5, 5, 0.62) 100%);
+  pointer-events: none;
+}
+
+.season-glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(229, 27, 35, 0.4);
+}
+
+.season-glyph svg { width: 64px; height: 64px; stroke-width: 1.2; }
+
+.season-index {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  z-index: 2;
+  color: rgba(255, 255, 255, 0.72);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+}
+
+.season-badge {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 3px;
+  background: rgba(5, 5, 5, 0.62);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  backdrop-filter: blur(4px);
+}
+
+.season-card.is-live .season-badge {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--white);
+}
+
+.season-card.is-scheduled .season-badge { border-color: rgba(255, 255, 255, 0.32); color: var(--muted); }
+
+.season-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 8px;
+  padding: 14px 15px 13px;
+}
+
+.season-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.season-body h3 { font-size: 16px; }
+.season-body h3 a:hover { color: var(--red-bright); }
+
+.season-tagline {
+  flex: 1;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.season-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.season-foot .meta-item { display: inline-flex; align-items: center; gap: 5px; }
+.season-foot .meta-item svg { width: 12px; height: 12px; }
+.season-foot .go { color: var(--muted-2); transition: color 140ms var(--ease), transform 140ms var(--ease); }
+.season-foot .go svg { width: 15px; height: 15px; }
+.season-card:hover .season-foot .go { color: var(--red-bright); transform: translateX(3px); }
+
+/* upgrade strip */
+.pro-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 0.7fr);
+  gap: 26px;
+  margin-top: 34px;
+  padding: 26px 28px;
+  border: 1px solid var(--red-line);
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(600px 220px at 8% 0%, rgba(229, 27, 35, 0.16), transparent 62%),
+    linear-gradient(120deg, #120709 0%, #0b0b0e 58%, #08080a 100%);
+}
+
+.pro-strip-copy .eyebrow { margin-bottom: 8px; }
+.pro-strip-copy h2 { font-size: clamp(20px, 2.2vw, 26px); }
+.pro-strip-copy > p { max-width: 60ch; margin-top: 8px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+
+.pro-features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 18px;
+  margin-top: 16px;
+  list-style: none;
+}
+
+.pro-features li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.pro-features svg { width: 13px; height: 13px; flex: 0 0 auto; margin-top: 1px; color: var(--red-bright); }
+
+.pro-strip-buy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  align-self: center;
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.pro-price {
+  color: var(--white);
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.pro-period {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.pro-strip-buy .btn { margin-top: 12px; }
+.pro-strip-buy .form-hint { margin-top: 9px; font-size: 10px; line-height: 1.5; color: var(--muted-2); }
+.pro-strip-buy .form-hint strong { color: var(--text); }
+
+@media (max-width: 1180px) {
+  .season-archive { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 860px) {
+  .pro-strip { grid-template-columns: 1fr; }
+  .pro-strip-buy {
+    align-items: stretch;
+    padding-left: 0;
+    padding-top: 20px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .pro-strip-buy .btn { width: 100%; }
+}
+
+@media (max-width: 620px) {
+  .season-archive { grid-template-columns: 1fr; }
+  .pro-features { grid-template-columns: 1fr; }
+  .pro-strip { padding: 20px 18px; }
+}
+
+/* ------------------------------------------------------------ admin tabs */
+.admin-tabs {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.admin-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms var(--ease), background 150ms var(--ease), transform 120ms var(--ease);
+}
+
+.admin-tab:hover { border-color: var(--red-line); background: var(--surface-2); }
+.admin-tab:active { transform: translateY(1px); }
+
+.admin-tab.is-active {
+  border-color: var(--red-line);
+  background:
+    linear-gradient(160deg, rgba(229, 27, 35, 0.1), transparent 62%),
+    var(--surface);
+  box-shadow: inset 0 -2px 0 var(--red);
+}
+
+.admin-tab-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.admin-tab-icon svg { width: 14px; height: 14px; }
+.admin-tab.is-active .admin-tab-icon { border-color: var(--red-line); color: var(--red-bright); }
+
+.admin-tab-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 26px; }
+.admin-tab-copy strong { color: var(--text); font-family: var(--font-sans); font-size: 11.5px; font-weight: 600; }
+.admin-tab-copy span { color: var(--muted-2); font-size: 9px; line-height: 1.35; }
+.admin-tab.is-active .admin-tab-copy strong { color: var(--white); }
+
+.admin-tab-count {
+  position: absolute;
+  top: 12px;
+  right: 10px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+}
+
+.admin-tab.is-active .admin-tab-count { color: var(--red-bright); }
+
+.admin-view { animation: view-in 180ms var(--ease); }
+@keyframes view-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+/* overview landing */
+.admin-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.overview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.overview-head { display: flex; align-items: flex-start; gap: 10px; }
+.overview-head > div { flex: 1; min-width: 0; }
+.overview-head h3 { margin-top: 2px; font-size: 15px; }
+.overview-head .tier-tag { margin-top: 2px; }
+
+.overview-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--red-bright);
+}
+
+.overview-icon svg { width: 15px; height: 15px; }
+.overview-card > p { min-height: 36px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+
+.overview-rows { border-top: 1px solid var(--line-soft); }
+
+.overview-rows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--muted-2);
+  font-size: 10.5px;
+}
+
+.overview-rows > div:last-child { border-bottom: 0; }
+.overview-rows strong { color: var(--text); font-family: var(--font-mono); font-size: 10px; font-weight: 500; }
+.overview-card > .btn { align-self: flex-start; margin-top: auto; }
+.overview-card > .btn svg { width: 13px; height: 13px; }
+
+/* plan catalogue */
+.plan-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+  padding: 4px 18px 18px;
+}
+
+.plan-admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+}
+
+.plan-admin-card.is-hidden { opacity: 0.62; }
+.plan-admin-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.plan-admin-top h3 { margin-top: 2px; font-size: 18px; }
+.plan-admin-tagline { color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+
+.plan-admin-price {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--red-line);
+  border-radius: var(--radius);
+  background: var(--red-soft);
+}
+
+.plan-admin-price strong {
+  color: var(--white);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.plan-admin-price span {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.plan-admin-features { display: flex; flex-direction: column; gap: 6px; list-style: none; }
+.plan-admin-features li { display: flex; align-items: flex-start; gap: 8px; color: var(--text); font-size: 11px; line-height: 1.45; }
+.plan-admin-features svg { width: 12px; height: 12px; flex: 0 0 auto; margin-top: 1px; color: var(--red-bright); }
+
+.plan-admin-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.plan-admin-foot .mono { color: var(--muted-2); font-size: 9px; }
+
+/* subscriptions */
+.admin-stats-subs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.subs-grant-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px auto;
+  align-items: end;
+  gap: 12px;
+  padding: 14px 18px 18px;
+}
+
+.subs-grant-form .field { margin: 0; }
+.subs-grant-form .form-hint { grid-column: 1 / -1; margin: 0; }
+.subs-grant-form .btn { min-height: 40px; }
+
+/* season artwork preview in the admin list */
+.admin-season-thumb {
+  width: 108px;
+  aspect-ratio: 16 / 9;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background-color: var(--bg);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.admin-season-thumb.is-empty {
+  display: grid;
+  place-items: center;
+  color: var(--muted-2);
+  background:
+    repeating-linear-gradient(-45deg, rgba(229, 27, 35, 0.07) 0 1px, transparent 1px 12px),
+    var(--bg);
+}
+
+.admin-season-thumb.is-empty svg { width: 18px; height: 18px; }
+
+@media (max-width: 1180px) {
+  .admin-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .admin-overview-grid { grid-template-columns: 1fr; }
+  .admin-stats-subs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 860px) {
+  .admin-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .subs-grant-form { grid-template-columns: 1fr; }
+  .subs-grant-form .btn { width: 100%; }
+}
+
+@media (max-width: 620px) {
+  .admin-tab-copy span { display: none; }
+  .admin-tab { flex-direction: row; align-items: center; gap: 8px; }
+  .admin-tab-copy { padding-right: 28px; }
+  .admin-tab-count { top: 50%; transform: translateY(-50%); }
+  .admin-season-thumb { width: 100%; }
+  .season-item { align-items: flex-start; }
 }
