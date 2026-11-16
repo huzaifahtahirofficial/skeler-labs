@@ -16,6 +16,7 @@
   const modulesEl = document.querySelector("[data-modules]");
   const lbEl = document.querySelector("[data-leaderboard]");
   const trackCountEl = document.querySelector("[data-track-count]");
+  const communityEl = document.querySelector("[data-dash-community]");
   const season = S.config.season || "Season 01";
 
   const EMPTY_STATS = { total: 0, downloads: 0, hosted: 0, challenges: 0, pointsAvailable: 0 };
@@ -23,6 +24,8 @@
   const state = {
     groups: { "for-you": [], "in-progress": [], completed: [] },
     tab: "for-you",
+    profile: null,
+    community: null,
   };
 
   function pct(part, total) {
@@ -311,6 +314,136 @@
     return rows;
   }
 
+  /* -------------------------------------------------------------- community */
+
+  function mediaMark(url, iconName) {
+    return url
+      ? '<img src="' + S.escape(url) + '" alt="" loading="lazy" decoding="async">'
+      : S.icon(iconName);
+  }
+
+  function invitePhrase(count) {
+    if (!count) return "Share your link and bring an operator in.";
+    return count === 1
+      ? "1 operator joined through your link."
+      : S.formatCount(count) + " operators joined through your link.";
+  }
+
+  function renderCommunity(settings, profile) {
+    if (!communityEl) return;
+    settings = settings || {};
+    const discordURL = settings.discordUrl || "";
+    const invites = Number(profile && profile.invites) || 0;
+
+    let discord;
+    if (discordURL) {
+      discord =
+        '<a class="dash-help dash-community-card" href="' + S.escape(discordURL) + '" ' +
+          'target="_blank" rel="noopener noreferrer">' +
+          '<span class="dash-help-media">' + mediaMark(settings.discordLogo, "chat") + "</span>" +
+          '<span class="dash-help-copy"><strong>Our Discord community</strong>' +
+            "<span>Ops chatter, write-ups and first access. Join the server.</span></span>" +
+          '<span class="dash-help-go" data-icon="arrowRight"></span>' +
+        "</a>";
+    } else {
+      discord =
+        '<div class="dash-help dash-community-card is-muted">' +
+          '<span class="dash-help-media">' + mediaMark(settings.discordLogo, "chat") + "</span>" +
+          '<span class="dash-help-copy"><strong>Our Discord community</strong>' +
+            "<span>Server address is being configured by an admin.</span></span>" +
+        "</div>";
+    }
+
+    const invite =
+      '<button class="dash-help dash-community-card dash-invite" type="button" data-invite-open>' +
+        '<span class="dash-help-media">' + mediaMark(settings.inviteIcon, "userPlus") + "</span>" +
+        '<span class="dash-help-copy"><strong>Invite a friend</strong>' +
+          "<span>" + S.escape(invitePhrase(invites)) + "</span></span>" +
+        '<span class="dash-help-go" data-icon="arrowRight"></span>' +
+      "</button>";
+
+    communityEl.innerHTML = discord + invite;
+    S.icons(communityEl);
+  }
+
+  function inviteLink(code) {
+    return location.origin + "/login.html?mode=register&invite=" + encodeURIComponent(code);
+  }
+
+  function openInviteDialog() {
+    const profile = state.profile;
+    const settings = state.community || {};
+    const code = profile && profile.inviteCode ? String(profile.inviteCode) : "";
+    const invites = Number(profile && profile.invites) || 0;
+    const link = code ? inviteLink(code) : "";
+
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim invite-scrim";
+    scrim.innerHTML =
+      '<div class="modal-card invite-card" role="dialog" aria-modal="true" aria-labelledby="invite-title">' +
+        '<button class="invite-close" type="button" data-invite-close aria-label="Close invite dialog">' +
+          S.icon("x") + "</button>" +
+        '<span class="invite-emblem">' + mediaMark(settings.invitePopupIcon, "userPlus") + "</span>" +
+        '<span class="eyebrow">Recruit</span>' +
+        '<h3 id="invite-title">Invite a friend</h3>' +
+        "<p>Send this link to another operator. When they register with it, they are linked to you " +
+          "and show up in your invite count on the admin directory.</p>" +
+        (link
+          ? '<div class="invite-link-row">' +
+              '<code class="invite-link">' + S.escape(link) + "</code>" +
+              '<button class="btn btn-sm" type="button" data-invite-copy>Copy link</button>' +
+            "</div>" +
+            '<div class="invite-code-row"><span>Invite code</span>' +
+              "<strong>" + S.escape(code) + "</strong>" +
+              '<button class="btn btn-sm btn-ghost" type="button" data-invite-copy-code>Copy code</button>' +
+            "</div>"
+          : '<div class="access-note">' + S.icon("alert") +
+              "<span>Your invite code has not loaded yet. Reload the dashboard and try again.</span></div>") +
+        '<div class="invite-stats"><strong>' + S.formatCount(invites) + "</strong>" +
+          "<span>" + S.plural(invites, "operator") + " joined through your link</span></div>" +
+        '<div class="modal-actions">' +
+          '<button class="btn btn-ghost" type="button" data-invite-close>Close</button>' +
+        "</div>" +
+      "</div>";
+    document.body.appendChild(scrim);
+    S.icons(scrim);
+    const firstAction = scrim.querySelector("[data-invite-copy]") || scrim.querySelector("[data-invite-close]");
+    if (firstAction) firstAction.focus();
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-invite-close]")) close();
+      if (event.target.closest("[data-invite-copy]") && link) {
+        S.copyText(link).then(function () {
+          S.toast("Invite link copied.", "ok");
+        }, function () {
+          S.toast("Could not copy — select the link manually.", "warn");
+        });
+      }
+      if (event.target.closest("[data-invite-copy-code]") && code) {
+        S.copyText(code).then(function () {
+          S.toast("Invite code copied.", "ok");
+        }, function () {
+          S.toast("Could not copy — select the code manually.", "warn");
+        });
+      }
+    });
+  }
+
+  function wireCommunity() {
+    if (!communityEl) return;
+    communityEl.addEventListener("click", function (event) {
+      if (event.target.closest("[data-invite-open]")) openInviteDialog();
+    });
+  }
+
   /* --------------------------------------------------------------- fallback */
 
   function nextTarget(tracks, labs) {
@@ -351,6 +484,7 @@
       S.api("/api/labs?limit=24&sort=rating"),
       S.api("/api/leaderboard"),
       S.api("/api/tracks"),
+      S.api("/api/community"),
     ]);
 
     const profile = results[0].status === "fulfilled" ? results[0].value : null;
@@ -358,11 +492,17 @@
     const labs = results[2].status === "fulfilled" ? (results[2].value.items || []) : [];
     const lb = results[3].status === "fulfilled" ? results[3].value : null;
     const tracks = results[4].status === "fulfilled" ? (results[4].value.items || []) : [];
+    const community = results[5].status === "fulfilled" ? results[5].value : null;
 
     if (!profile) {
       renderUnavailable("Your operator profile could not be loaded. Check the uplink and reload.");
       return;
     }
+
+    state.profile = profile;
+    state.community = community;
+    renderCommunity(community, profile);
+    wireCommunity();
 
     const target = nextTarget(tracks, labs);
     headEl.innerHTML = renderHead(profile, stats, target);

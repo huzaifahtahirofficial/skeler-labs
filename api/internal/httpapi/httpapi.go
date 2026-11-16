@@ -84,11 +84,13 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/labs/{slug}/download-ticket", a.requireAuth(a.handleDownloadTicket))
 	mux.HandleFunc("POST /api/labs/{slug}/submit", a.requireAuth(a.handleSubmit))
 	mux.HandleFunc("POST /api/labs/{slug}/complete", a.requireAuth(a.handleComplete))
+	mux.HandleFunc("POST /api/labs/{slug}/rate", a.requireAuth(a.handleRateLab))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
 	mux.HandleFunc("GET /api/avatars", a.handleAvatars)
 	mux.HandleFunc("GET /api/onboarding", a.handleOnboarding)
+	mux.HandleFunc("GET /api/community", a.handleCommunity)
 	mux.HandleFunc("POST /api/upgrade/voucher", a.requireAuth(a.handleRedeemVoucher))
 	mux.HandleFunc("POST /api/upgrade/payment", a.requireAuth(a.handleCreatePayment))
 	mux.HandleFunc("GET /api/upgrade/payments", a.requireAuth(a.handleUserPayments))
@@ -155,6 +157,9 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/onboarding/{id}", a.requireAdmin(a.handleAdminDeleteOnboarding))
 	mux.HandleFunc("POST /api/admin/onboarding/{id}/move", a.requireAdmin(a.handleAdminMoveOnboarding))
 
+	mux.HandleFunc("GET /api/admin/community", a.requireAdmin(a.handleAdminCommunity))
+	mux.HandleFunc("PUT /api/admin/community", a.requireAdmin(a.handleAdminCommunityUpdate))
+
 	// Flush payment mail left over from a previous process before new requests
 	// arrive; the worker is a no-op when the outbox is empty.
 	go a.drainMailQueue(context.Background())
@@ -212,6 +217,8 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/leaderboard",
 			"POST /api/labs/{slug}/submit (bearer)",
 			"POST /api/labs/{slug}/complete (bearer)",
+			"POST /api/labs/{slug}/rate (bearer)",
+			"GET /api/community",
 			"GET /api/admin/users (admin)",
 			"PATCH /api/admin/users/{id} (admin)",
 			"GET /api/admin/session (bearer)",
@@ -253,6 +260,8 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"PUT /api/admin/onboarding/{id} (bearer)",
 			"DELETE /api/admin/onboarding/{id} (bearer)",
 			"POST /api/admin/onboarding/{id}/move (bearer)",
+			"GET /api/admin/community (bearer)",
+			"PUT /api/admin/community (bearer)",
 		},
 	})
 }
@@ -627,6 +636,12 @@ func (a *API) handleProfile(w http.ResponseWriter, r *http.Request) {
 		profile.AvatarID = user.AvatarID
 		profile.AvatarName = user.AvatarName
 		profile.AvatarURL = user.AvatarURL
+		if code, invites, err := a.store.InviteInfo(ctx, user.ClientID); err != nil {
+			slog.Error("profile invite info", "user", user.ID, "err", err)
+		} else {
+			profile.InviteCode = code
+			profile.Invites = invites
+		}
 	}
 	writeJSON(w, http.StatusOK, profile)
 }

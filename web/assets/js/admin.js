@@ -98,11 +98,13 @@
     vouchers: [],
     payments: [],
     overview: null,
+    community: null,
     plansLoaded: false,
     subsLoaded: false,
     billingLoaded: false,
     ranksLoaded: false,
     onboardingLoaded: false,
+    communityLoaded: false,
     view: "overview",
     filter: "all",
     q: "",
@@ -194,7 +196,7 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks", "onboarding"];
+  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks", "onboarding", "community"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
@@ -206,6 +208,7 @@
     avatars: "fingerprint",
     ranks: "shield",
     onboarding: "server",
+    community: "chat",
   };
   const TAB_TITLES = {
     overview: "Overview",
@@ -218,6 +221,7 @@
     avatars: "Avatars",
     ranks: "Ranks",
     onboarding: "Guide",
+    community: "Community",
   };
 
   document.querySelectorAll("[data-tab-icon]").forEach(function (el) {
@@ -254,6 +258,7 @@
     if (name === "billing" && !state.billingLoaded) loadBilling();
     if (name === "ranks" && !state.ranksLoaded) loadRanks();
     if (name === "onboarding" && !state.onboardingLoaded) loadOnboarding();
+    if (name === "community" && !state.communityLoaded) loadCommunity();
     if (name === "overview") renderOverview();
   }
 
@@ -289,7 +294,7 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadCommunity()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";
@@ -362,6 +367,9 @@
     setTabCount("ranks", customRanks + "/" + state.ranks.length);
     const liveCards = state.onboarding.filter(function (card) { return card.isActive; }).length;
     setTabCount("onboarding", state.onboarding.length ? liveCards + "/" + state.onboarding.length : "0");
+    setTabCount("community", state.community
+      ? (state.community.discordUrl ? "Live" : "Setup")
+      : "—");
   }
 
   function overviewMeta(rows) {
@@ -1594,7 +1602,7 @@
   refreshBtn.addEventListener("click", async function () {
     refreshBtn.disabled = true;
     try {
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadCommunity()]);
       S.toast("Admin data reloaded.", "ok");
     } finally {
       refreshBtn.disabled = false;
@@ -3127,6 +3135,122 @@
     });
   }
 
+  /* --------------------------------------------------------------- community */
+
+  const communityForm = document.querySelector("[data-community-form]");
+  const communityStatusEl = document.querySelector("[data-community-status]");
+  const communityMsgEl = document.querySelector("[data-community-msg]");
+  const communitySaveBtn = document.querySelector("[data-community-save]");
+
+  function communityPreviewMarkup(which) {
+    const isDiscord = which === "discord";
+    const logo = fieldValue(communityForm, isDiscord ? "discordLogo" : "inviteIcon").trim();
+    const hasAddress = isDiscord && fieldValue(communityForm, "discordUrl").trim() !== "";
+    const media = logo
+      ? '<img src="' + S.escape(logo) + '" alt="">'
+      : S.icon(isDiscord ? "chat" : "userPlus");
+    const note = isDiscord
+      ? (hasAddress ? "Join the server." : "Server address is being configured by an admin.")
+      : "Share your link and bring an operator in.";
+    return (
+      '<div class="dash-help dash-community-card' + (isDiscord && !hasAddress ? " is-muted" : "") + '">' +
+        '<span class="dash-help-media">' + media + "</span>" +
+        '<span class="dash-help-copy"><strong>' +
+          (isDiscord ? "Our Discord community" : "Invite a friend") +
+          "</strong><span>" + S.escape(note) + "</span></span>" +
+        (isDiscord && !hasAddress ? "" : '<span class="dash-help-go">' + S.icon("arrowRight") + "</span>") +
+      "</div>"
+    );
+  }
+
+  function paintCommunityPreviews() {
+    if (!communityForm) return;
+    document.querySelectorAll("[data-community-preview]").forEach(function (box) {
+      const body = box.querySelector(".community-preview-body");
+      if (body) body.innerHTML = communityPreviewMarkup(box.getAttribute("data-community-preview"));
+    });
+  }
+
+  function renderCommunity() {
+    if (!communityForm) return;
+    const settings = state.community || {};
+    communityForm.querySelector('[name="discordUrl"]').value = settings.discordUrl || "";
+    communityForm.querySelector('[name="discordLogo"]').value = settings.discordLogo || "";
+    communityForm.querySelector('[name="inviteIcon"]').value = settings.inviteIcon || "";
+    communityForm.querySelector('[name="invitePopupIcon"]').value = settings.invitePopupIcon || "";
+    if (communityStatusEl) {
+      communityStatusEl.textContent = settings.discordUrl ? "Discord live" : "Discord not set";
+    }
+    paintCommunityPreviews();
+  }
+
+  async function loadCommunity() {
+    if (!communityForm) return;
+    try {
+      state.community = await adminApi("/api/admin/community");
+      state.communityLoaded = true;
+      renderCommunity();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      if (communityStatusEl) communityStatusEl.textContent = "Unavailable";
+      S.toast(err.message || "Could not load community cards.", "warn");
+    }
+  }
+
+  if (communityForm) {
+    communityForm.addEventListener("input", paintCommunityPreviews);
+    communityForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = {
+        discordUrl: fieldValue(communityForm, "discordUrl").trim(),
+        discordLogo: fieldValue(communityForm, "discordLogo").trim(),
+        inviteIcon: fieldValue(communityForm, "inviteIcon").trim(),
+        invitePopupIcon: fieldValue(communityForm, "invitePopupIcon").trim(),
+      };
+
+      const address = payload.discordUrl;
+      if (address && !/^https?:\/\//i.test(address)) {
+        setMsg(communityMsgEl, "The Discord address must start with http:// or https://.", "bad");
+        communityForm.querySelector('[name="discordUrl"]').focus();
+        return;
+      }
+      const artwork = [
+        ["discordLogo", "Discord logo"],
+        ["inviteIcon", "invite card icon"],
+        ["invitePopupIcon", "invite pop-up icon"],
+      ];
+      for (let i = 0; i < artwork.length; i++) {
+        const value = payload[artwork[i][0]];
+        if (value && !/^(https?:\/\/|\/)/i.test(value)) {
+          setMsg(communityMsgEl,
+            "The " + artwork[i][1] + " must be an http(s) link or a path starting with /.", "bad");
+          communityForm.querySelector('[name="' + artwork[i][0] + '"]').focus();
+          return;
+        }
+      }
+
+      communitySaveBtn.disabled = true;
+      setMsg(communityMsgEl, "Saving…", "");
+      try {
+        state.community = await adminApi("/api/admin/community", {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        state.communityLoaded = true;
+        renderCommunity();
+        updateTabCounts();
+        setMsg(communityMsgEl, "Community cards saved. Dashboards pick this up on reload.", "ok");
+        S.toast("Community cards updated.", "ok");
+      } catch (err) {
+        if (authExpired(err)) return;
+        setMsg(communityMsgEl, err.message || "Could not save the community cards.", "bad");
+      } finally {
+        communitySaveBtn.disabled = false;
+      }
+    });
+  }
+
   /* ------------------------------------------------------------- user directory */
 
   const usersRowsEl = document.querySelector("[data-admin-users]");
@@ -3164,6 +3288,7 @@
         "<td>" + plan + "</td>" +
         '<td class="mono">' + S.formatCount(user.xp) + "</td>" +
         '<td class="mono">' + S.formatCount(user.solves) + "</td>" +
+        '<td class="mono">' + S.formatCount(user.invites) + "</td>" +
         '<td class="mono hide-sm">' + S.formatCount(user.sessions) + "</td>" +
         '<td class="admin-sub hide-sm">' + (user.lastLoginAt ? S.escape(S.timeAgo(user.lastLoginAt)) : "never") + "</td>" +
         '<td><div class="admin-row-actions">' +
@@ -3195,7 +3320,7 @@
       updateTabCounts();
     } catch (err) {
       if (authExpired(err)) return;
-      usersRowsEl.innerHTML = '<tr><td colspan="9" class="muted">Accounts unavailable.</td></tr>';
+      usersRowsEl.innerHTML = '<tr><td colspan="10" class="muted">Accounts unavailable.</td></tr>';
     }
   }
 
@@ -3694,7 +3819,7 @@
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadCommunity()]);
       setView(viewFromHash());
       return;
     }
@@ -3708,7 +3833,7 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadCommunity()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";

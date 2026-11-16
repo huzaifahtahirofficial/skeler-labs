@@ -54,7 +54,9 @@ type scanner interface {
 const labColumns = `
     l.id, l.slug, l.title, l.tagline, l.description, coalesce(l.thumbnail_url, ''),
     l.lab_type, l.difficulty,
-    l.os, l.category, l.points, l.rating::float8, l.solves_count, l.likes,
+    l.os, l.category, l.points, l.rating::float8,
+    (select count(*)::int from lab_ratings lr where lr.lab_id = l.id),
+    l.solves_count, l.likes,
     coalesce(l.badge, ''), l.release_date::text, l.release_at, l.featured, l.is_demo,
     coalesce(l.access_tier, 'free'),
     coalesce(s.slug, ''), coalesce(s.name, ''), coalesce(s.early_access_days, 7),
@@ -72,7 +74,7 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 	dest := []any{
 		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Thumbnail,
 		&l.LabType, &l.Difficulty,
-		&l.OS, &l.Category, &l.Points, &l.Rating, &l.Solves,
+		&l.OS, &l.Category, &l.Points, &l.Rating, &l.RatingCount, &l.Solves,
 		&l.Likes, &l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo,
 		&l.AccessTier, &seasonSlug, &seasonName, &l.earlyDays,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
@@ -209,14 +211,16 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) 
 			), '[]'::json),
 			exists(select 1 from lab_stages st where st.client_id = $2 and st.lab_id = l.id and st.stage = 'user'),
 			exists(select 1 from lab_stages st where st.client_id = $2 and st.lab_id = l.id and st.stage = 'root'),
-			exists(select 1 from solves s where s.client_id = $2 and s.lab_id = l.id)
+			exists(select 1 from solves s where s.client_id = $2 and s.lab_id = l.id),
+			coalesce((select r.stars from lab_ratings r where r.client_id = $2 and r.lab_id = l.id), 0)
 		from labs l
 		left join seasons s on s.id = l.season_id
 		where l.slug = $1 and l.is_active and l.release_at <= now()`, slug, clientID)
 
 	var hintsJSON, tracksJSON []byte
 	var userSolved, rootSolved, solved bool
-	lab, err := scanLab(row, &hintsJSON, &tracksJSON, &userSolved, &rootSolved, &solved)
+	var myRating int
+	lab, err := scanLab(row, &hintsJSON, &tracksJSON, &userSolved, &rootSolved, &solved, &myRating)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Lab{}, ErrNotFound
 	}
@@ -233,6 +237,7 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) 
 	lab.Solved = solved
 	lab.UserSolved = userSolved
 	lab.RootSolved = rootSolved
+	lab.MyRating = myRating
 
 	return lab, nil
 }

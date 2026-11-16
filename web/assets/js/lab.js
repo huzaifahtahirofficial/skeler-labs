@@ -61,6 +61,13 @@
     }).join("");
   }
 
+  function ratingLabel(lab) {
+    const rating = Number(lab.rating) || 0;
+    const count = Number(lab.ratingCount) || 0;
+    if (count) return rating.toFixed(1) + " · " + count + " " + S.plural(count, "rating");
+    return rating ? rating.toFixed(1) + " rating" : "Not rated";
+  }
+
   function chipRow(lab) {
     const os = S.osMeta(lab.os);
     const points = Number(lab.points) || 0;
@@ -71,7 +78,7 @@
       '<span class="chip">' + S.icon("target") + (points ? S.formatXP(points) : "No XP") + "</span>",
       '<span class="chip">' + S.icon(os.icon) + S.escape(os.label) + "</span>",
       '<span class="chip">' + S.icon("layers") + S.escape(lab.category) + "</span>",
-      '<span class="chip">' + S.icon("star") + (Number(lab.rating) || 0).toFixed(1) + " rating</span>",
+      '<span class="chip" data-rating-chip>' + S.icon("star") + S.escape(ratingLabel(lab)) + "</span>",
       '<span class="chip">' + S.icon("users") + S.formatCount(lab.solves) + " solves</span>",
     ];
     if (lab.season) {
@@ -127,6 +134,37 @@
     return '<a class="btn" href="labs.html">' + S.icon("layers") + "Catalog</a>";
   }
 
+  function rateCard(lab) {
+    const rating = Number(lab.rating) || 0;
+    const count = Number(lab.ratingCount) || 0;
+    const mine = Number(lab.myRating) || 0;
+    const buttons = [1, 2, 3, 4, 5].map(function (value) {
+      return (
+        '<button class="rate-star' + (value <= mine ? " is-on" : "") + '" type="button" ' +
+          'data-rate="' + value + '" aria-label="' + value + ' out of 5" ' +
+          'aria-pressed="' + (value === mine ? "true" : "false") + '">' + S.icon("star") + "</button>"
+      );
+    }).join("");
+    const interaction = S.session()
+      ? '<div class="rate-stars" role="group" aria-label="Rate this lab">' + buttons + "</div>" +
+        '<div class="form-msg" data-rate-msg role="status"></div>'
+      : '<p class="rate-signin"><a class="btn btn-ghost btn-sm" href="' + S.loginPath() + '">' +
+          S.icon("fingerprint") + "Sign in to rate this lab</a></p>";
+    return (
+      '<section class="card info-card rate-card" data-rate-card>' +
+        '<div class="rate-head">' +
+          "<div><h2>" + S.icon("star") + "Rate this lab</h2>" +
+            '<p class="form-hint">One rating per operator. You can change it at any time.</p></div>' +
+          '<div class="rate-score"><strong data-rate-average>' + (rating ? rating.toFixed(1) : "—") + "</strong>" +
+            '<span data-rate-count>' +
+              (count ? count + " " + S.plural(count, "rating") : "No ratings yet") +
+            "</span></div>" +
+        "</div>" +
+        interaction +
+      "</section>"
+    );
+  }
+
   function renderHero(lab) {
     return (
       '<div class="lab-hero-main">' +
@@ -155,6 +193,10 @@
         "<h2>" + S.icon("info") + "Briefing</h2>" +
         '<div class="prose">' + renderDescription(lab.description || lab.tagline) + "</div>" +
       "</section>";
+
+    if (lab.access && lab.access.state === "open") {
+      html += rateCard(lab);
+    }
 
     if (lab.hints && lab.hints.length) {
       html +=
@@ -513,6 +555,56 @@
     });
   }
 
+  function bindRating(root, lab) {
+    const card = root.querySelector("[data-rate-card]");
+    if (!card) return;
+    const buttons = Array.prototype.slice.call(card.querySelectorAll("[data-rate]"));
+    if (!buttons.length) return;
+    const averageEl = card.querySelector("[data-rate-average]");
+    const countEl = card.querySelector("[data-rate-count]");
+    const msg = card.querySelector("[data-rate-msg]");
+    let busy = false;
+
+    function paint(stars) {
+      buttons.forEach(function (button) {
+        const value = Number(button.getAttribute("data-rate"));
+        button.classList.toggle("is-on", value <= stars);
+        button.setAttribute("aria-pressed", value === stars ? "true" : "false");
+      });
+    }
+
+    buttons.forEach(function (button) {
+      button.addEventListener("click", async function () {
+        if (busy) return;
+        const stars = Number(button.getAttribute("data-rate")) || 0;
+        if (!stars) return;
+        busy = true;
+        buttons.forEach(function (item) { item.disabled = true; });
+        try {
+          const result = await S.api("/api/labs/" + encodeURIComponent(lab.slug) + "/rate", {
+            method: "POST",
+            body: JSON.stringify({ stars: stars }),
+          });
+          lab.rating = result.rating;
+          lab.ratingCount = result.count;
+          lab.myRating = result.myRating;
+          paint(result.myRating || stars);
+          if (averageEl) averageEl.textContent = (Number(result.rating) || 0).toFixed(1);
+          if (countEl) countEl.textContent = result.count + " " + S.plural(result.count, "rating");
+          const chip = document.querySelector("[data-rating-chip]");
+          if (chip) chip.innerHTML = S.icon("star") + S.escape(ratingLabel(lab));
+          showFlagMessage(msg, "ok", "Saved — you rated this lab " + (result.myRating || stars) + " of 5.");
+          S.toast("Rating saved.", "ok");
+        } catch (err) {
+          showFlagMessage(msg, "bad", err.message || "Could not save the rating.");
+        } finally {
+          busy = false;
+          buttons.forEach(function (item) { item.disabled = false; });
+        }
+      });
+    });
+  }
+
   function bindAside(lab) {
     bindDownload(asideEl, lab);
 
@@ -603,6 +695,7 @@
     S.icons(crumbsEl);
     S.icons(heroEl);
     S.icons(mainEl);
+    bindRating(mainEl, lab);
     bindDownload(heroEl, lab);
     bindAside(lab);
     loadRelated(lab);

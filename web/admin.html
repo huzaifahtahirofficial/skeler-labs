@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=17">
+  <link rel="stylesheet" href="assets/css/app.css?v=18">
 </head>
 <body>
   <main class="page" id="page">
@@ -113,6 +113,11 @@
           <span class="admin-tab-icon" data-tab-icon="onboarding"></span>
           <span class="admin-tab-copy"><strong>Guide</strong><span>Onboarding cards</span></span>
           <span class="admin-tab-count" data-tab-count="onboarding">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="community">
+          <span class="admin-tab-icon" data-tab-icon="community"></span>
+          <span class="admin-tab-copy"><strong>Community</strong><span>Discord and invites</span></span>
+          <span class="admin-tab-count" data-tab-count="community">—</span>
         </button>
       </nav>
 
@@ -370,13 +375,14 @@
                   <th scope="col">Plan</th>
                   <th scope="col">XP</th>
                   <th scope="col">Solves</th>
+                  <th scope="col">Invites</th>
                   <th scope="col" class="hide-sm">Sessions</th>
                   <th scope="col" class="hide-sm">Last login</th>
                   <th scope="col"><span class="muted">Actions</span></th>
                 </tr>
               </thead>
               <tbody data-admin-users>
-                <tr><td colspan="9" class="muted">Loading accounts…</td></tr>
+                <tr><td colspan="10" class="muted">Loading accounts…</td></tr>
               </tbody>
             </table>
           </div>
@@ -459,12 +465,67 @@
           </div>
         </div>
       </section>
+
+      <section class="admin-view" data-admin-view="community" role="tabpanel" aria-label="Community cards" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Dashboard</span>
+              <h2>Community cards</h2>
+            </div>
+            <span class="admin-count" data-community-status>Not loaded</span>
+          </div>
+          <p class="admin-note">
+            These two cards sit under “New here?” on every operator dashboard. Point the Discord
+            card at your server and swap the artwork for any of the three card images. Blank artwork
+            falls back to the built-in glyphs; a blank Discord address shows a muted
+            “being configured” card. Invite links are generated per account — every registration
+            through a link is credited to that operator in Accounts.
+          </p>
+          <form class="community-form" data-community-form novalidate>
+            <fieldset class="community-fieldset">
+              <legend>Discord community</legend>
+              <div class="field-row">
+                <label class="field"><span class="field-label">Server address</span>
+                  <input type="url" name="discordUrl" placeholder="https://discord.gg/..." autocomplete="off" spellcheck="false">
+                </label>
+                <label class="field"><span class="field-label">Card logo <span class="field-opt">optional</span></span>
+                  <input type="text" name="discordLogo" placeholder="https://... or /assets/img/..." autocomplete="off" spellcheck="false">
+                </label>
+              </div>
+              <div class="community-preview" data-community-preview="discord">
+                <span class="community-preview-label">Card preview</span>
+                <div class="community-preview-body"></div>
+              </div>
+            </fieldset>
+            <fieldset class="community-fieldset">
+              <legend>Invite a friend</legend>
+              <div class="field-row">
+                <label class="field"><span class="field-label">Card icon</span>
+                  <input type="text" name="inviteIcon" placeholder="https://... or /assets/img/..." autocomplete="off" spellcheck="false">
+                </label>
+                <label class="field"><span class="field-label">Pop-up icon</span>
+                  <input type="text" name="invitePopupIcon" placeholder="https://... or /assets/img/..." autocomplete="off" spellcheck="false">
+                </label>
+              </div>
+              <div class="community-preview" data-community-preview="invite">
+                <span class="community-preview-label">Card preview</span>
+                <div class="community-preview-body"></div>
+              </div>
+            </fieldset>
+            <div class="community-actions">
+              <p class="form-msg" data-community-msg role="status"></p>
+              <button class="btn btn-primary" type="submit" data-community-save>Save community cards</button>
+            </div>
+          </form>
+        </div>
+      </section>
     </div>
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=14"></script>
-  <script src="assets/js/shell.js?v=14"></script>
-  <script src="assets/js/admin.js?v=16"></script>
+  <script src="assets/js/core.js?v=15"></script>
+  <script src="assets/js/shell.js?v=15"></script>
+  <script src="assets/js/admin.js?v=17"></script>
 </body>
 </html>

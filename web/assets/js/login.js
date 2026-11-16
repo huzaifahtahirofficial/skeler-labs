@@ -20,7 +20,11 @@
   const switchBtn = document.querySelector("[data-auth-switch]");
   const tabs = Array.from(document.querySelectorAll("[data-auth-mode]"));
 
-  let mode = new URLSearchParams(window.location.search).get("mode") === "register"
+  const inviteCode = (new URLSearchParams(window.location.search).get("invite") || "")
+    .trim()
+    .toUpperCase()
+    .slice(0, 16);
+  let mode = new URLSearchParams(window.location.search).get("mode") === "register" || inviteCode
     ? "register"
     : "login";
   let busy = false;
@@ -42,8 +46,10 @@
 
     handleField.hidden = !registering;
     if (registering) {
-      titleEl.textContent = "Create your operator";
-      subEl.textContent = "One account, every lab, permanent progress.";
+      titleEl.textContent = inviteCode ? "Join through your invite" : "Create your operator";
+      subEl.textContent = inviteCode
+        ? "Create your account and it will be linked to the operator who invited you."
+        : "One account, every lab, permanent progress.";
       submitEl.textContent = "Create account";
       switchText.textContent = "Already registered?";
       switchBtn.textContent = "Sign in";
@@ -115,7 +121,7 @@
     setMessage("", "");
     try {
       if (mode === "register") {
-        await S.register(email, password, handle);
+        await S.register(email, password, handle, inviteCode);
       } else {
         await S.login(email, password);
       }

@@ -53,6 +53,7 @@ type AdminUser struct {
 	XP       int `json:"xp"`
 	Solves   int `json:"solves"`
 	Sessions int `json:"sessions"`
+	Invites  int `json:"invites"`
 }
 
 const userColumns = `
@@ -395,7 +396,8 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 		select `+userColumns+`,
 			coalesce((select sum(pts.points)::int from solves pts where pts.client_id = u.client_id), 0),
 			coalesce((select count(*)::int from solves pts where pts.client_id = u.client_id), 0),
-			(select count(*)::int from sessions ses where ses.user_id = u.id and ses.expires_at > now())
+			(select count(*)::int from sessions ses where ses.user_id = u.id and ses.expires_at > now()),
+			(select count(*)::int from users invited where invited.invited_by = u.id)
 		from users u
 		order by u.role = 'admin' desc, u.created_at asc`)
 	if err != nil {
@@ -409,7 +411,7 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 		if err := rows.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
 			&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
 			&u.AvatarID, &u.AvatarName, &u.AvatarURL,
-			&u.XP, &u.Solves, &u.Sessions,
+			&u.XP, &u.Solves, &u.Sessions, &u.Invites,
 		); err != nil {
 			return nil, fmt.Errorf("scan admin user: %w", err)
 		}
@@ -461,4 +463,45 @@ func HandleFromEmail(email string) string {
 		handle = strings.TrimRight(handle[:24], "._-")
 	}
 	return handle
+}
+
+// AttachInvite links a freshly created account to the operator whose code was
+// used at sign-up. An unknown or inactive code is ignored so a typo never
+// blocks registration.
+func (s *Store) AttachInvite(ctx context.Context, userID, code string) error {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" {
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, `
+		update users n
+		   set invited_by = u.id, updated_at = now()
+		  from users u
+		 where n.id::text = $1
+		   and u.invite_code = $2
+		   and u.status = 'active'
+		   and u.id <> n.id
+		   and n.invited_by is null`, userID, code); err != nil {
+		return fmt.Errorf("attach invite: %w", err)
+	}
+	return nil
+}
+
+// InviteInfo returns the account's share code and how many accounts joined
+// through it. A missing account reads as empty rather than an error.
+func (s *Store) InviteInfo(ctx context.Context, clientID string) (string, int, error) {
+	var code string
+	var invites int
+	err := s.pool.QueryRow(ctx, `
+		select u.invite_code,
+		       (select count(*)::int from users i where i.invited_by = u.id)
+		from users u where u.client_id = $1`, clientID,
+	).Scan(&code, &invites)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", 0, nil
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("invite info: %w", err)
+	}
+	return code, invites, nil
 }

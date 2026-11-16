@@ -64,6 +64,10 @@
       '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
     users:
       '<path d="M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="9" cy="7" r="3.5"/><path d="M22 20v-1.5a4 4 0 0 0-3-3.9M16 3.6a4 4 0 0 1 0 7"/>',
+    userPlus:
+      '<path d="M15 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="8.5" cy="7" r="3.5"/><path d="M19 8v6M16 11h6"/>',
+    chat:
+      '<path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.6L3 21l1.9-5.6A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8.5 12h7M8.5 9h4"/>',
     alert:
       '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5"/><circle cx="12" cy="17.3" r=".6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.7" r=".6"/>',
@@ -269,10 +273,13 @@
     }).then(applyAuthPayload);
   }
 
-  function register(email, password, handle) {
+  function register(email, password, handle, invite) {
+    const body = { email: email, password: password, handle: handle || "" };
+    const code = String(invite || "").trim().toUpperCase();
+    if (code) body.invite = code;
     return api("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email: email, password: password, handle: handle || "" }),
+      body: JSON.stringify(body),
     }).then(applyAuthPayload);
   }
 

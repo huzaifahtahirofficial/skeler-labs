@@ -141,6 +141,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 		Handle   string `json:"handle"`
+		Invite   string `json:"invite"`
 	}
 	if !decodeAuthBody(w, r, &body) {
 		return
@@ -185,6 +186,13 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, err)
 		return
+	}
+	// Invite attribution is best-effort: a wrong or stale code never blocks a
+	// registration. The code is validated and resolved inside the store.
+	if invite := normalizeInvite(body.Invite); invite != "" {
+		if err := a.store.AttachInvite(ctx, user.ID, invite); err != nil {
+			slog.Error("attach invite", "user", user.ID, "err", err)
+		}
 	}
 	a.store.TouchLogin(ctx, user.ID)
 	user.LastLoginAt = timePtr(time.Now().UTC())
@@ -558,6 +566,18 @@ func decodeAuthBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 
 func validEmail(email string) bool {
 	return len(email) <= 254 && emailPattern.MatchString(email)
+}
+
+var invitePattern = regexp.MustCompile(`^[A-Za-z0-9]{6,16}$`)
+
+// normalizeInvite accepts the share code shape and returns it uppercase.
+// Anything else is treated as no invite rather than an error.
+func normalizeInvite(raw string) string {
+	value := strings.ToUpper(strings.TrimSpace(raw))
+	if !invitePattern.MatchString(value) {
+		return ""
+	}
+	return value
 }
 
 func retrySeconds(d time.Duration) string {

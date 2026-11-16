@@ -113,6 +113,8 @@ type Lab struct {
 	Category    string     `json:"category"`
 	Points      int        `json:"points"`
 	Rating      float64    `json:"rating"`
+	RatingCount int        `json:"ratingCount"`
+	MyRating    int        `json:"myRating,omitempty"`
 	Solves      int        `json:"solves"`
 	Likes       int        `json:"likes"`
 	Badge       string     `json:"badge,omitempty"`
@@ -316,6 +318,8 @@ type Profile struct {
 	LevelStart   int     `json:"levelStart"`
 	LevelEnd     int     `json:"levelEnd"`
 	Solves       int     `json:"solves"`
+	InviteCode   string  `json:"inviteCode,omitempty"`
+	Invites      int     `json:"invites"`
 	StreakWeeks  int     `json:"streakWeeks"`
 	Downloads    int     `json:"downloads"`
 	Hosted       int     `json:"hosted"`
