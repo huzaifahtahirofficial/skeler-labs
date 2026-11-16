@@ -1330,7 +1330,7 @@ kbd {
 .lab-art {
   position: relative;
   display: block;
-  height: 132px;
+  aspect-ratio: 16 / 5;
   background:
     radial-gradient(240px 150px at 78% 32%, rgba(229, 27, 35, 0.2), transparent 68%),
     linear-gradient(145deg, #17171b, #0b0b0d);
@@ -3386,7 +3386,7 @@ kbd {
 /* Lab cards run a wider frame than season art. The preview mirrors that frame
    and shows the whole image, matching the uncropped catalog card. */
 .thumb-preview.is-lab .thumb-preview-img {
-  aspect-ratio: 10 / 3;
+  aspect-ratio: 16 / 5;
   background-size: contain;
 }
 
