@@ -147,6 +147,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 
 	mux.HandleFunc("GET /api/admin/storage", a.requireAdmin(a.handleAdminStorage))
 	mux.HandleFunc("POST /api/admin/storage/presign", a.requireAdmin(a.handleAdminPresignUpload))
+	mux.HandleFunc("GET /api/admin/labs/{slug}/payload", a.requireAdmin(a.handleAdminPayloadDownload))
 
 	mux.HandleFunc("GET /api/admin/onboarding", a.requireAdmin(a.handleAdminOnboarding))
 	mux.HandleFunc("POST /api/admin/onboarding", a.requireAdmin(a.handleAdminCreateOnboarding))
@@ -246,6 +247,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"DELETE /api/admin/ranks/{rank} (bearer)",
 			"GET /api/admin/storage (bearer)",
 			"POST /api/admin/storage/presign (bearer)",
+			"GET /api/admin/labs/{slug}/payload (bearer)",
 			"GET /api/admin/onboarding (bearer)",
 			"POST /api/admin/onboarding (bearer)",
 			"PUT /api/admin/onboarding/{id} (bearer)",

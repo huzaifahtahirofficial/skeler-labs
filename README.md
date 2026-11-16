@@ -239,6 +239,7 @@ session nor a configured token the routes return `401 unauthorized`; a suspended
 | `DELETE` | `/api/admin/labs/{id}` | Delete a lab and its hints, track links and solves (cascade) |
 | `GET` | `/api/admin/storage` | R2 status: `configured`, `bucket`, `maxBytes` |
 | `POST` | `/api/admin/storage/presign` | Presign a direct browser `PUT` for a payload; returns `key`, `uploadUrl`, `expiresAt` |
+| `GET` | `/api/admin/labs/{slug}/payload` | Presign a ten-minute `GET` for the lab's stored payload, bypassing the subscriber ticket |
 | `GET` | `/api/admin/onboarding` | Every card including retired ones |
 | `POST` | `/api/admin/onboarding` | Create a card; no `position` appends to the deck |
 | `PUT` | `/api/admin/onboarding/{id}` | Replace a card's copy, image, CTA and active state |

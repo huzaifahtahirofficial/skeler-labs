@@ -104,6 +104,49 @@ func (a *API) handleAdminPresignUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAdminPayloadDownload hands an administrator a short-lived GET for the
+// private payload already stored on a lab. It skips the subscriber ticket
+// flow on purpose: the caller passed requireAdmin, and the portal needs a way
+// to verify an upload without publishing the lab first.
+func (a *API) handleAdminPayloadDownload(w http.ResponseWriter, r *http.Request) {
+	slug := strings.ToLower(strings.TrimSpace(r.PathValue("slug")))
+	if !slugPattern.MatchString(slug) {
+		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid lab slug.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	lab, err := a.store.GetLab(ctx, slug, clientID(r))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	key := lab.StoredDownloadKey()
+	if key == "" {
+		writeError(w, http.StatusNotFound, "no_payload", "This lab has no private payload.")
+		return
+	}
+	if a.storage == nil {
+		writeError(w, http.StatusServiceUnavailable, "storage_unavailable", "Payload storage is not configured.")
+		return
+	}
+
+	target, expiresAt, err := a.presignDownload(key)
+	if err != nil {
+		slog.Error("presign admin payload", "slug", slug, "err", err)
+		writeError(w, http.StatusBadGateway, "storage_error", "Could not prepare the download. Try again.")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"url":       target,
+		"expiresAt": expiresAt,
+		"filename":  payloadDisplayName(key),
+	})
+}
+
 func defaultContentType(v string) string {
 	if v == "" {
 		return "application/octet-stream"

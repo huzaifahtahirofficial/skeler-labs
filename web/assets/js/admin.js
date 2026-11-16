@@ -1873,6 +1873,7 @@
             "<span>Private R2 object · " + S.escape(size) + "</span>" +
           "</div>" +
           '<div class="payload-actions">' +
+            '<button type="button" class="btn btn-sm btn-ghost" data-payload-download>Download</button>' +
             '<button type="button" class="btn btn-sm btn-ghost" data-payload-pick>Replace</button>' +
             '<button type="button" class="btn btn-sm btn-ghost is-danger" data-payload-remove>Remove</button>' +
           "</div>" +
@@ -2096,6 +2097,10 @@
         if (picker) picker.click();
         return;
       }
+      if (event.target.closest("[data-payload-download]")) {
+        downloadStoredPayload(event.target.closest("[data-payload-download]"));
+        return;
+      }
       if (event.target.closest("[data-payload-remove]")) {
         state.drawer.downloadKey = "";
         renderDelivery();
@@ -2240,6 +2245,42 @@
       S.toast(err.message || "Upload failed.", "warn");
       const picker = form.querySelector("[data-payload-file]");
       if (picker) picker.value = "";
+    }
+  }
+
+  // Admins can pull the stored payload back without the subscriber ticket
+  // flow. The URL is signed for ten minutes and points at the private bucket,
+  // so the response downloads as an attachment and never renders in the tab.
+  async function downloadStoredPayload(button) {
+    const saved = state.original;
+    if (!saved || !saved.slug) {
+      S.toast("Save the lab before downloading its payload.", "warn");
+      return;
+    }
+    if (state.drawer.downloadKey && state.drawer.downloadKey !== saved.downloadKey) {
+      S.toast("Save the lab before downloading the new payload.", "warn");
+      return;
+    }
+
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = "Signing…";
+    try {
+      const grant = await adminApi(
+        "/api/admin/labs/" + encodeURIComponent(saved.slug) + "/payload"
+      );
+      if (!grant || !grant.url) throw new Error("The API did not return a download link.");
+      S.toast(
+        "Signed download for " + (grant.filename || "the payload") + " · valid 10 minutes.",
+        "ok"
+      );
+      window.location.assign(grant.url);
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not prepare the download.", "warn");
+    } finally {
+      button.disabled = false;
+      button.textContent = originalText;
     }
   }
 
