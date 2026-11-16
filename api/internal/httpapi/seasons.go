@@ -204,9 +204,20 @@ func parseSeasonTime(raw string, endOfDay bool) (*time.Time, string) {
 //
 // Download links are plain browser navigations, so they cannot carry an
 // Authorization header. Locked and early labs therefore hand out a short-lived
-// signed ticket that binds the artifact to one slug and one client id.
+// signed ticket. It binds the artifact to one slug, one client id and the
+// plan/admin snapshot the ticket was issued under: without that snapshot the
+// download handler would re-evaluate the navigation as anonymous and lock
+// premium subscribers out of their own lab.
 
 const downloadTicketTTL = 5 * time.Minute
+
+type downloadClaim struct {
+	Slug     string
+	ClientID string
+	Plan     string
+	Admin    bool
+	Expires  time.Time
+}
 
 func newTicketKey() []byte {
 	buf := make([]byte, 32)
@@ -218,42 +229,65 @@ func newTicketKey() []byte {
 	return buf
 }
 
-func (a *API) signDownloadTicket(slug, clientID string, expires time.Time) string {
-	payload := slug + "|" + clientID + "|" + strconv.FormatInt(expires.Unix(), 10)
+func (a *API) signDownloadTicket(slug, clientID, plan string, admin bool, expires time.Time) string {
+	adminFlag := "0"
+	if admin {
+		adminFlag = "1"
+	}
+	payload := strings.Join([]string{
+		slug,
+		clientID,
+		normalizeTicketPlan(plan),
+		adminFlag,
+		strconv.FormatInt(expires.Unix(), 10),
+	}, "|")
 	mac := hmac.New(sha256.New, a.ticketKey)
 	_, _ = mac.Write([]byte(payload))
 	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." +
 		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (a *API) validDownloadTicket(slug, ticket string) bool {
+func (a *API) readDownloadTicket(slug, ticket string) (downloadClaim, bool) {
 	parts := strings.Split(ticket, ".")
 	if len(parts) != 2 {
-		return false
+		return downloadClaim{}, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return false
+		return downloadClaim{}, false
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return false
+		return downloadClaim{}, false
 	}
 	mac := hmac.New(sha256.New, a.ticketKey)
 	_, _ = mac.Write(raw)
 	if !hmac.Equal(sig, mac.Sum(nil)) {
-		return false
+		return downloadClaim{}, false
 	}
 
 	fields := strings.Split(string(raw), "|")
-	if len(fields) != 3 || fields[0] != slug {
-		return false
+	if len(fields) != 5 || fields[0] != slug {
+		return downloadClaim{}, false
 	}
-	expires, err := strconv.ParseInt(fields[2], 10, 64)
+	expires, err := strconv.ParseInt(fields[4], 10, 64)
 	if err != nil || time.Now().Unix() > expires {
-		return false
+		return downloadClaim{}, false
 	}
-	return true
+	return downloadClaim{
+		Slug:     fields[0],
+		ClientID: fields[1],
+		Plan:     normalizeTicketPlan(fields[2]),
+		Admin:    fields[3] == "1",
+		Expires:  time.Unix(expires, 0).UTC(),
+	}, true
+}
+
+func normalizeTicketPlan(plan string) string {
+	if plan == "premium" {
+		return "premium"
+	}
+	return "free"
 }
 
 func (a *API) handleDownloadTicket(w http.ResponseWriter, r *http.Request) {
@@ -287,7 +321,7 @@ func (a *API) handleDownloadTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ticket := a.signDownloadTicket(slug, user.ClientID, now.Add(downloadTicketTTL))
+	ticket := a.signDownloadTicket(slug, user.ClientID, planFor(user, now), user.Role == "admin", now.Add(downloadTicketTTL))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"url":       "/api/labs/" + slug + "/download?ticket=" + ticket,
 		"expiresAt": now.Add(downloadTicketTTL),

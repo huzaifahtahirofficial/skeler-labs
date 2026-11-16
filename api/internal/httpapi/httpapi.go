@@ -405,15 +405,19 @@ func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
 	// A lab that is not open to free viewers requires a signed ticket, because
 	// a plain link cannot carry credentials. Free labs that have left their
 	// early window stay directly downloadable and shareable.
+	plan, admin := viewerAccess(r)
 	if !lab.PubliclyOpen(now) {
-		if !a.validDownloadTicket(slug, r.URL.Query().Get("ticket")) {
+		claim, ok := a.readDownloadTicket(slug, r.URL.Query().Get("ticket"))
+		if !ok {
 			writeError(w, http.StatusForbidden, "ticket_required",
 				"This download is reserved for subscribers. Request a link from the lab page.")
 			return
 		}
+		// The navigation carries no bearer token. Trust the plan captured when
+		// the ticket was issued (it was checked against the account then), so
+		// premium subscribers are not mistaken for anonymous free visitors.
+		plan, admin = claim.Plan, claim.Admin
 	}
-
-	plan, admin := viewerAccess(r)
 	lab.ApplyAccess(now, plan, admin)
 	if lab.Access == nil || lab.Access.State != "open" {
 		writeError(w, http.StatusForbidden, "lab_locked", "This download is not available on your current plan.")
