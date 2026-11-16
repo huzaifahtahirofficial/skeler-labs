@@ -1428,19 +1428,19 @@ kbd {
 }
 
 /* Custom machine artwork. The link is rendered as a background so a broken or
-   blocked image degrades to the card gradient instead of a broken-image icon. */
+   blocked image degrades to the card gradient instead of a broken-image icon.
+   The art is never cropped: it fits inside the frame and the card background
+   fills any leftover space. */
 .lab-art-img {
   position: absolute;
   inset: 0;
   background-color: var(--bg);
   background-position: center;
   background-repeat: no-repeat;
-  background-size: cover;
+  background-size: contain;
   filter: saturate(0.88) contrast(1.04);
   transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-
-.lab-card:hover .lab-art-img { transform: scale(1.035); }
 
 .lab-art.has-thumb::before { display: none; }
 
@@ -1459,7 +1459,7 @@ kbd {
 
 .lab-cover {
   position: relative;
-  height: clamp(170px, 26vw, 260px);
+  aspect-ratio: 16 / 5;
   margin: 0 0 16px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -1480,7 +1480,7 @@ kbd {
   inset: 0;
   background-position: center;
   background-repeat: no-repeat;
-  background-size: cover;
+  background-size: contain;
 }
 
 .lab-body {
@@ -3381,6 +3381,13 @@ kbd {
   background-position: center;
   background-repeat: no-repeat;
   background-size: cover;
+}
+
+/* Lab cards run a wider frame than season art. The preview mirrors that frame
+   and shows the whole image, matching the uncropped catalog card. */
+.thumb-preview.is-lab .thumb-preview-img {
+  aspect-ratio: 10 / 3;
+  background-size: contain;
 }
 
 .admin-type { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10.5px; }

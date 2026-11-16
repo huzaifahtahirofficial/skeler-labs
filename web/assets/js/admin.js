@@ -2023,8 +2023,8 @@
           '<div class="field-group-title">Presentation</div>' +
           inputField("thumbnail", "Thumbnail image URL", d.thumbnail,
             'placeholder="https://… or /assets/img/machine.webp" spellcheck="false" maxlength="2048"') +
-          '<div class="thumb-preview" data-thumb-preview></div>' +
-          '<p class="form-hint">Wide (16:9) or square artwork works best. Cards crop to fit and the lab page shows it full width.</p>' +
+          '<div class="thumb-preview is-lab" data-thumb-preview></div>' +
+          '<p class="form-hint">Wide artwork (e.g. 1920×600) works best. The full image is shown — nothing is cropped.</p>' +
         "</div>" +
         '<div class="field-group">' +
           '<div class="field-group-title">Classification</div>' +
