@@ -104,6 +104,8 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("PATCH /api/auth/profile", a.requireAuth(a.handleUpdateProfile))
 	mux.HandleFunc("PATCH /api/auth/profile/avatar", a.requireAuth(a.handleUpdateAvatar))
 	mux.HandleFunc("POST /api/auth/password", a.requireAuth(a.handleChangePassword))
+	mux.HandleFunc("POST /api/auth/password/forgot", a.handleForgotPassword)
+	mux.HandleFunc("POST /api/auth/password/reset", a.handleResetPassword)
 	mux.HandleFunc("POST /api/auth/verify-email", a.handleVerifyEmail)
 	mux.HandleFunc("POST /api/auth/verification/resend", a.requireAuth(a.handleResendVerification))
 

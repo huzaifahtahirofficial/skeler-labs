@@ -210,6 +210,34 @@ const TEMPLATES = {
     },
   },
 
+  password_reset: {
+    audience: "customer",
+    subject: () => "Reset your Skeler Labs password",
+    render: function (d) {
+      const link = d.link || "";
+      const text =
+        "A password reset was requested for " + (d.email || "your account") + ".\n\n" +
+        "Choose a new password here:\n\n" +
+        link + "\n\n" +
+        "The link expires in 60 minutes and can only be used once. Every device is signed out when the password changes.\n" +
+        "If you did not request this, ignore this email — the password stays unchanged.\n\n" +
+        "— Skeler Labs\nhttps://skelerlabs.vercel.app\nSupport: +92 329 2244004";
+
+      const body =
+        '<p style="margin:0 0 16px;">A password reset was requested for <strong>' + esc(d.handle || "your account") + "</strong>.</p>" +
+        '<p style="margin:0 0 18px;">Choose a new password for <strong>' + esc(d.email) + "</strong>. " +
+        "Every signed-in device is pushed out when it changes.</p>" +
+        button(link, "Choose a new password") +
+        '<p style="margin:18px 0 6px;font-size:12px;color:#8a8a8a;">Button not working? Paste this link into your browser:</p>' +
+        '<p style="margin:0;font-size:12px;color:#8a8a8a;word-break:break-all;"><a href="' + esc(link) +
+        '" style="color:#e11d2e;">' + esc(link) + "</a></p>" +
+        '<p style="margin:18px 0 0;font-size:13px;color:#8a8a8a;">This link expires in 60 minutes and works once. ' +
+        "If you did not request it, ignore this email — the password is unchanged.</p>";
+
+      return { text: text, html: frame("Reset your password", "Choose a new password for Skeler Labs.", body) };
+    },
+  },
+
   payment_received: {
     audience: "customer",
     subject: (d) => "Receipt received — " + (d.plan || "Membership") + " · " + (d.months || ""),

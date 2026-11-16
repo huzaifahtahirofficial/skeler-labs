@@ -462,6 +462,129 @@ func (a *API) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleForgotPassword starts a reset without confirming whether the address
+// is registered. Unknown, suspended and rate-limited accounts all receive the
+// same 200 response, so the endpoint cannot be used to probe for members.
+func (a *API) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
+	if ok, retry := a.limiter.allow("password-forgot-ip:"+clientIP(r), 8, 15*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many reset requests from this network. Try again later.")
+		return
+	}
+
+	var body struct {
+		Email string `json:"email"`
+	}
+	if !decodeAuthBody(w, r, &body) {
+		return
+	}
+	body.Email = store.NormalizeEmail(body.Email)
+	if !validEmail(body.Email) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_email", "Enter a valid email address.")
+		return
+	}
+	if !a.mailer.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "email_unavailable",
+			"Email delivery is not configured yet. Contact support to reset access.")
+		return
+	}
+
+	accepted := map[string]any{
+		"ok":               true,
+		"expiresInMinutes": int(store.PasswordResetTTL.Minutes()),
+		"message":          "If that address belongs to an account, a reset link is on its way. Check your inbox and spam folder.",
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	user, _, err := a.store.UserByEmail(ctx, body.Email)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusOK, accepted)
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if user.Status != "active" {
+		writeJSON(w, http.StatusOK, accepted)
+		return
+	}
+	// One mailbox per account, three links per quarter hour. A caller who
+	// hammers the form for someone else's address gets the same generic answer
+	// instead of a 429 that would confirm the account exists.
+	if ok, _ := a.limiter.allow("password-forgot:"+user.ID, 3, 15*time.Minute); !ok {
+		writeJSON(w, http.StatusOK, accepted)
+		return
+	}
+
+	token, err := a.store.CreatePasswordResetToken(ctx, user.ID)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.sendPasswordResetEmail(user, token)
+	writeJSON(w, http.StatusOK, accepted)
+}
+
+// handleResetPassword consumes an emailed link and signs every device out. It
+// works signed in or signed out, so a link opened on another device still works.
+func (a *API) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	if ok, retry := a.limiter.allow("password-reset-ip:"+clientIP(r), 10, 15*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many reset attempts. Wait a few minutes.")
+		return
+	}
+
+	var body struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if !decodeAuthBody(w, r, &body) {
+		return
+	}
+	body.Token = strings.TrimSpace(body.Token)
+	switch {
+	case body.Token == "":
+		writeError(w, http.StatusUnprocessableEntity, "invalid_token",
+			"This reset link is incomplete. Request a new one from the sign-in page.")
+		return
+	case len(body.Password) < 8:
+		writeError(w, http.StatusUnprocessableEntity, "weak_password", "Use at least 8 characters for the new password.")
+		return
+	case len(body.Password) > 72:
+		writeError(w, http.StatusUnprocessableEntity, "weak_password", "Password must be 72 bytes or fewer.")
+		return
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	user, err := a.store.ResetPassword(ctx, body.Token, string(hash))
+	if errors.Is(err, store.ErrResetInvalid) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_token",
+			"This reset link is invalid, expired, or already used. Request a new one from the sign-in page.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"email":   user.Email,
+		"message": "Password updated. Every device was signed out — sign in with the new password.",
+	})
+}
+
 func (a *API) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()

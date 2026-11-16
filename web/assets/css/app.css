@@ -3930,6 +3930,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .pw-toggle:hover { color: var(--white); border-color: var(--red-line); }
 .auth-submit { min-height: 46px; margin-top: 2px; font-size: 13px; }
 .auth-switch { display: flex; align-items: center; justify-content: center; gap: 5px; color: var(--muted); font-size: 11.5px; }
+.auth-card > .auth-switch { margin-top: 14px; }
 .auth-legal { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); color: var(--muted-2); font-size: 9.5px; line-height: 1.6; }
 
 /* ------------------------------------------------------------------ footer */

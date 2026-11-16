@@ -366,6 +366,15 @@ func renderFallback(out Outbound) fallbackDoc {
 			link:    get("link"),
 			linkCap: "Verify email",
 		}
+	case "password_reset":
+		doc = fallbackDoc{
+			subject: "Reset your Skeler Labs password",
+			title:   "Choose a new password",
+			intro:   "A reset was requested for " + get("email") + ". Use the link below to set a new password.",
+			outro:   "The link expires in 60 minutes and works once. If you did not request this, ignore this email — the password is unchanged.",
+			link:    get("link"),
+			linkCap: "Choose a new password",
+		}
 	case "payment_received":
 		doc = fallbackDoc{
 			subject: "Receipt received — " + get("plan") + " · " + get("months"),

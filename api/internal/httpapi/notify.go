@@ -131,6 +131,19 @@ func (a *API) sendVerificationEmail(user store.User, token string) {
 	})
 }
 
+/* ----------------------------------------------------------- password reset */
+
+func (a *API) sendPasswordResetEmail(user store.User, token string) {
+	// The token rides in the fragment so it never reaches Vercel's request log.
+	// The page turns it into a POST only when the operator submits a new password.
+	link := a.cfg.PublicWebURL + "/reset-password#token=" + token
+	a.sendMail("password_reset", user.Email, map[string]string{
+		"handle": user.Handle,
+		"email":  user.Email,
+		"link":   link,
+	})
+}
+
 /* ----------------------------------------------------------------- payments */
 
 func (a *API) sendPaymentReceived(user store.User, plan store.Plan, proof store.PaymentProof) {

@@ -37,6 +37,7 @@ not inflate the XP ladder.
 │   └── .env.example
 ├── web/                      static frontend (deploy this directory)
 │   ├── login.html            sign in / create account
+│   ├── reset-password.html   request a reset link / set a new password
 │   ├── index.html            dashboard
 │   ├── labs.html             catalog (grid/table, filters, URL sync)
 │   ├── lab.html              lab detail
@@ -214,6 +215,8 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 | `POST` | `/api/auth/password` | **bearer** | Rotate password, revoke other sessions |
 | `POST` | `/api/auth/verify-email` | — | Consume a one-time verification token |
 | `POST` | `/api/auth/verification/resend` | **bearer** | Send a fresh verification link (3 per 15 min) |
+| `POST` | `/api/auth/password/forgot` | — | Email a single-use reset link (generic answer; 8 per 15 min per IP) |
+| `POST` | `/api/auth/password/reset` | — | Consume a reset link, set a new password and revoke every session |
 | `POST` | `/api/labs/{slug}/submit` | **bearer** | Submit a challenge flag |
 | `POST` | `/api/labs/{slug}/complete` | **bearer** | Mark a download/hosted lab complete |
 | `GET` | `/api/tracks` | optional | Tracks with per-lab solve state |
@@ -718,6 +721,12 @@ scanners and prefetchers would burn it — instead it shows a **Confirm email** 
 Submitted payments require a verified address (`403 email_unverified`); browsing and solving labs do
 not. The upgrade page reacts to that code by showing the verification panel with a resend button
 instead of the upload form.
+
+Forgotten-password links use the same fragment pattern (`/reset-password#token=…`) and are stored in
+`password_reset_tokens` (migration `018`). They expire after 60 minutes, issuing a new one invalidates
+the previous link, and a completed reset revokes every session. `POST /api/auth/password/forgot`
+answers identically for known, unknown and suspended addresses, so it cannot be used to enumerate
+members; deliveries are capped at 3 per 15 minutes per account and 8 per 15 minutes per IP.
 
 Payment mail goes through an outbox table (`email_outbox`, migration `012`) so a relay outage does not
 lose an order. Writes are non-blocking: the API inserts the job, returns, and drains the queue in the

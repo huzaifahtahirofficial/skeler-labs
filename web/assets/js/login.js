@@ -18,6 +18,7 @@
   const handleField = document.querySelector("[data-handle-field]");
   const switchText = document.querySelector("[data-auth-switch-text]");
   const switchBtn = document.querySelector("[data-auth-switch]");
+  const forgotRow = document.querySelector("[data-forgot-row]");
   const tabs = Array.from(document.querySelectorAll("[data-auth-mode]"));
 
   const inviteCode = (new URLSearchParams(window.location.search).get("invite") || "")
@@ -45,6 +46,8 @@
     });
 
     handleField.hidden = !registering;
+    // Recovery only makes sense for an existing account.
+    if (forgotRow) forgotRow.hidden = registering;
     if (registering) {
       titleEl.textContent = inviteCode ? "Join through your invite" : "Create your operator";
       subEl.textContent = inviteCode
