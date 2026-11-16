@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=18">
+  <link rel="stylesheet" href="assets/css/app.css?v=19">
 </head>
 <body>
   <main class="page" id="page">
@@ -477,7 +477,8 @@
           </div>
           <p class="admin-note">
             These two cards sit under “New here?” on every operator dashboard. Point the Discord
-            card at your server and swap the artwork for any of the three card images. Blank artwork
+            card at your server and swap the artwork for any of the three card images. Artwork must
+            be a direct image link (ending in .png, .webp, .svg …), not the server page. Blank artwork
             falls back to the built-in glyphs; a blank Discord address shows a muted
             “being configured” card. Invite links are generated per account — every registration
             through a link is credited to that operator in Accounts.
@@ -490,7 +491,7 @@
                   <input type="url" name="discordUrl" placeholder="https://discord.gg/..." autocomplete="off" spellcheck="false">
                 </label>
                 <label class="field"><span class="field-label">Card logo <span class="field-opt">optional</span></span>
-                  <input type="text" name="discordLogo" placeholder="https://... or /assets/img/..." autocomplete="off" spellcheck="false">
+                  <input type="text" name="discordLogo" placeholder="https://.../discord-logo.webp" autocomplete="off" spellcheck="false">
                 </label>
               </div>
               <div class="community-preview" data-community-preview="discord">
@@ -502,12 +503,13 @@
               <legend>Invite a friend</legend>
               <div class="field-row">
                 <label class="field"><span class="field-label">Card icon</span>
-                  <input type="text" name="inviteIcon" placeholder="https://... or /assets/img/..." autocomplete="off" spellcheck="false">
+                  <input type="text" name="inviteIcon" placeholder="https://.../invite-icon.webp" autocomplete="off" spellcheck="false">
                 </label>
                 <label class="field"><span class="field-label">Pop-up icon</span>
-                  <input type="text" name="invitePopupIcon" placeholder="https://... or /assets/img/..." autocomplete="off" spellcheck="false">
+                  <input type="text" name="invitePopupIcon" placeholder="https://.../invite-icon.webp" autocomplete="off" spellcheck="false">
                 </label>
               </div>
+              <p class="form-hint">Direct image link only — the Discord invite URL is not an image.</p>
               <div class="community-preview" data-community-preview="invite">
                 <span class="community-preview-label">Card preview</span>
                 <div class="community-preview-body"></div>
@@ -526,6 +528,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=15"></script>
   <script src="assets/js/shell.js?v=15"></script>
-  <script src="assets/js/admin.js?v=17"></script>
+  <script src="assets/js/admin.js?v=18"></script>
 </body>
 </html>

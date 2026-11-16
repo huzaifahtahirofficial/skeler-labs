@@ -3167,7 +3167,18 @@
     if (!communityForm) return;
     document.querySelectorAll("[data-community-preview]").forEach(function (box) {
       const body = box.querySelector(".community-preview-body");
-      if (body) body.innerHTML = communityPreviewMarkup(box.getAttribute("data-community-preview"));
+      if (!body) return;
+      body.innerHTML = communityPreviewMarkup(box.getAttribute("data-community-preview"));
+      box.classList.remove("has-broken-media");
+      body.querySelectorAll("img").forEach(function (img) {
+        if (img.complete && img.naturalWidth === 0) {
+          box.classList.add("has-broken-media");
+          return;
+        }
+        img.addEventListener("error", function () {
+          box.classList.add("has-broken-media");
+        }, { once: true });
+      });
     });
   }
 
@@ -3222,9 +3233,11 @@
       ];
       for (let i = 0; i < artwork.length; i++) {
         const value = payload[artwork[i][0]];
-        if (value && !/^(https?:\/\/|\/)/i.test(value)) {
+        if (!value) continue;
+        if (!/^(https?:\/\/|\/)/i.test(value) || !/\.(png|jpe?g|webp|gif|svg|avif)([?#]|$)/i.test(value)) {
           setMsg(communityMsgEl,
-            "The " + artwork[i][1] + " must be an http(s) link or a path starting with /.", "bad");
+            "The " + artwork[i][1] + " must be a direct image link ending in .png, .jpg, .webp, " +
+            ".gif, .svg or .avif — not the server or a shortened page link.", "bad");
           communityForm.querySelector('[name="' + artwork[i][0] + '"]').focus();
           return;
         }

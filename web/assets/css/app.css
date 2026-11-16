@@ -4365,29 +4365,22 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  border: 1px solid var(--red-line);
-  border-radius: 8px;
-  background: radial-gradient(circle at 50% 30%, rgba(229, 27, 35, 0.18), rgba(229, 27, 35, 0.03) 70%);
+  width: 46px;
+  height: 46px;
   color: var(--red-bright);
 }
-.dash-community-card .dash-help-media svg { width: 19px; height: 19px; }
+.dash-community-card .dash-help-media svg { width: 24px; height: 24px; }
 .dash-community-card .dash-help-media img {
-  width: 30px;
-  height: 30px;
+  width: 46px;
+  height: 46px;
+  max-width: 46px;
   object-fit: contain;
   transform: none;
 }
-.dash-community-card:hover .dash-help-media { border-color: var(--red); }
 .dash-community-card:focus-visible { outline: 2px solid var(--red-bright); outline-offset: 2px; }
 .dash-community-card.is-muted { cursor: default; }
 .dash-community-card.is-muted:hover { border-color: var(--line-soft); }
-.dash-community-card.is-muted .dash-help-media {
-  border-color: var(--line);
-  background: var(--bg);
-  color: var(--muted-2);
-}
+.dash-community-card.is-muted .dash-help-media { color: var(--muted-2); }
 .dash-community-card.is-muted .dash-help-copy strong { color: var(--muted); }
 
 /* invite dialog */
@@ -4412,16 +4405,13 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .invite-emblem {
   display: grid;
   place-items: center;
-  width: 54px;
-  height: 54px;
-  margin-bottom: 14px;
-  border: 1px solid var(--red-line);
-  border-radius: 12px;
-  background: radial-gradient(circle at 50% 30%, rgba(229, 27, 35, 0.3), rgba(229, 27, 35, 0.04) 70%);
+  width: 56px;
+  height: 56px;
+  margin-bottom: 12px;
   color: var(--red-bright);
 }
-.invite-emblem svg { width: 26px; height: 26px; }
-.invite-emblem img { width: 38px; height: 38px; object-fit: contain; }
+.invite-emblem svg { width: 30px; height: 30px; }
+.invite-emblem img { width: 56px; height: 56px; max-width: 56px; object-fit: contain; }
 .invite-link-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 16px; }
 .invite-link {
   flex: 1 1 240px;
@@ -6138,6 +6128,10 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 }
 .community-preview-body .dash-help { cursor: default; }
 .community-preview-body .dash-help:hover { border-color: var(--line-soft); }
+.community-preview.has-broken-media .community-preview-label { color: var(--red-bright); }
+.community-preview.has-broken-media .community-preview-label::after {
+  content: " — image failed to load";
+}
 
 .community-actions {
   display: flex;

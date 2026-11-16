@@ -318,8 +318,21 @@
 
   function mediaMark(url, iconName) {
     return url
-      ? '<img src="' + S.escape(url) + '" alt="" loading="lazy" decoding="async">'
+      ? '<img src="' + S.escape(url) + '" alt="" loading="lazy" decoding="async" data-media-icon="' +
+          iconName + '">'
       : S.icon(iconName);
+  }
+
+  function wireMedia(root) {
+    root.querySelectorAll("img[data-media-icon]").forEach(function (img) {
+      function swap() {
+        const holder = document.createElement("span");
+        holder.innerHTML = S.icon(img.getAttribute("data-media-icon"));
+        if (holder.firstChild) img.replaceWith(holder.firstChild);
+      }
+      if (img.complete && img.naturalWidth === 0) swap();
+      else img.addEventListener("error", swap, { once: true });
+    });
   }
 
   function invitePhrase(count) {
@@ -364,6 +377,7 @@
 
     communityEl.innerHTML = discord + invite;
     S.icons(communityEl);
+    wireMedia(communityEl);
   }
 
   function inviteLink(code) {
@@ -407,6 +421,7 @@
       "</div>";
     document.body.appendChild(scrim);
     S.icons(scrim);
+    wireMedia(scrim);
     const firstAction = scrim.querySelector("[data-invite-copy]") || scrim.querySelector("[data-invite-close]");
     if (firstAction) firstAction.focus();
 
