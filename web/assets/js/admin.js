@@ -1723,7 +1723,9 @@
       tagline: "",
       description: "",
       thumbnail: "",
-      labType: "challenge",
+      // New labs open on the appliance flow so the payload upload is visible
+      // immediately. Challenge and hosted creators switch the Delivery select.
+      labType: "download",
       difficulty: "medium",
       os: "web",
       category: "General",
@@ -1917,14 +1919,32 @@
         dualFlagFields(d)
       );
     }
+
+    // Hosted and challenge labs do not take an appliance. Keep the upload
+    // affordance visible anyway and let one click switch the delivery type,
+    // since "where is the upload button" was the obvious first question.
+    const uploadSwitch =
+      '<div class="payload-current is-empty">' +
+        '<span class="payload-glyph">' + S.icon("download") + "</span>" +
+        '<div class="payload-meta">' +
+          "<strong>Attach an appliance payload</strong>" +
+          "<span>Uploads belong to Download labs. Switch the delivery type to add one.</span>" +
+        "</div>" +
+        '<div class="payload-actions">' +
+          '<button type="button" class="btn btn-sm btn-ghost" data-use-download>Switch to Download</button>' +
+        "</div>" +
+      "</div>";
+
     if (type === "hosted") {
       return (
+        uploadSwitch +
         inputField("hostedUrl", "Launch URL", d.hostedUrl, 'placeholder="https://target.example.com" spellcheck="false"') +
         inputField("hostedProvider", "Provider", d.hostedProvider, 'placeholder="Self-hosted, cloud range, …"') +
         dualFlagFields(d)
       );
     }
     return (
+      uploadSwitch +
       '<div class="field-row">' +
         '<label class="field"><span class="field-label">Flag ' + flagStateChip(d.flagSet) + "</span>" +
           '<input name="flag" type="text" autocomplete="off" spellcheck="false" value="" placeholder="' +
@@ -2092,6 +2112,13 @@
       }
     });
     form.addEventListener("click", function (event) {
+      if (event.target.closest("[data-use-download]")) {
+        state.drawer.labType = "download";
+        const typeSelect = form.querySelector('[name="labType"]');
+        if (typeSelect) typeSelect.value = "download";
+        renderDelivery();
+        return;
+      }
       if (event.target.closest("[data-payload-pick]")) {
         const picker = form.querySelector("[data-payload-file]");
         if (picker) picker.click();
