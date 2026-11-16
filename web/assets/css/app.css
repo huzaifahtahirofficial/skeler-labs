@@ -4121,7 +4121,35 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   text-transform: uppercase;
 }
 
-.rank-line { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.dash-rank { align-items: stretch; }
+.rank-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rank-head .rank-copy { min-width: 0; padding-top: 2px; }
+.rank-head .rank-name { margin-top: 7px; font-size: 22px; overflow-wrap: anywhere; }
+.rank-head .rank-level { margin-top: 4px; }
+.rank-crest {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 92px;
+  height: 92px;
+  margin: -2px -4px 0 0;
+  border: 1px solid var(--red-line);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 30%, rgba(229, 27, 35, 0.34), rgba(229, 27, 35, 0.05) 68%),
+    rgba(255, 255, 255, 0.012);
+  box-shadow:
+    0 0 0 6px rgba(229, 27, 35, 0.04),
+    inset 0 0 26px rgba(229, 27, 35, 0.16);
+  color: var(--red-bright);
+}
+.rank-crest svg { width: 46px; height: 46px; }
+.rank-crest img { width: 66px; height: 66px; object-fit: contain; }
 .rank-medal {
   display: grid;
   place-items: center;
@@ -4342,6 +4370,10 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 @media (max-width: 620px) {
   .dash-card { min-height: 0; }
+  .rank-head .rank-name { font-size: 20px; }
+  .rank-crest { width: 76px; height: 76px; }
+  .rank-crest svg { width: 40px; height: 40px; }
+  .rank-crest img { width: 54px; height: 54px; }
   .dash-identity .avatar.lg { width: 52px; height: 52px; font-size: 15px; }
   .ops-grid { padding: 10px; }
   .dash-content { margin-top: 12px; }

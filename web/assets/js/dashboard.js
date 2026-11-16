@@ -60,14 +60,14 @@
     const progress = S.percent(p.xpIntoLevel, p.xpForNext);
     const remaining = Math.max(0, (Number(p.xpForNext) || 0) - (Number(p.xpIntoLevel) || 0));
     return (
-      '<article class="dash-card rank-card">' +
-        '<span class="dash-label">Current rank</span>' +
-        '<div class="rank-line">' +
-          '<span class="rank-medal" aria-hidden="true">' + S.rankInsignia(p, "skull") + "</span>" +
+      '<article class="dash-card rank-card dash-rank">' +
+        '<div class="rank-head">' +
           '<div class="rank-copy">' +
+            '<span class="dash-label">Current rank</span>' +
             '<strong class="rank-name">' + S.escape(S.rankLabel(p)) + "</strong>" +
             '<span class="rank-level">Level <b>' + p.level + "</b></span>" +
           "</div>" +
+          '<span class="rank-crest" aria-hidden="true">' + S.rankInsignia(p, "skull") + "</span>" +
         "</div>" +
         '<div class="dash-meter-block">' +
           '<div class="dash-meter-label"><span>Next level</span>' +
