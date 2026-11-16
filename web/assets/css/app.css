@@ -1975,6 +1975,19 @@ kbd {
 
 .access-pill svg { width: 10px; height: 10px; }
 .access-pill.access-scheduled { border-color: var(--line); background: var(--bg); color: var(--muted); }
+.access-pill.is-open {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--white);
+}
+.access-pill.is-open::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--red-bright);
+  box-shadow: 0 0 6px var(--red-bright);
+}
 
 .table-action {
   display: inline-flex;

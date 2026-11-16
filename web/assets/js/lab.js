@@ -541,7 +541,7 @@
         button.disabled = true;
         button.textContent = "Preparing…";
         try {
-          await S.downloadLab(lab.slug);
+          await S.downloadLab(lab);
           button.disabled = false;
           button.innerHTML = original;
           S.icons(button);

@@ -76,6 +76,54 @@ func TestTicketPlanOpensEarlyLab(t *testing.T) {
 	}
 }
 
+// The "open now" override releases a lab ahead of schedule, but it never beats
+// the premium gate: free accounts stay locked until the lab is made free.
+func TestPublicOpenSkipsScheduleButNotPremium(t *testing.T) {
+	now := time.Now().UTC()
+
+	free := store.Lab{AccessTier: "free", ReleaseAt: now.Add(72 * time.Hour), PublicOpen: true}
+	free.ApplyAccess(now, "free", false)
+	if free.Access == nil || free.Access.State != "open" || free.Access.OpensAt != nil {
+		t.Fatalf("open-now free lab should be open, got %+v", free.Access)
+	}
+	if !free.PubliclyOpen(now) {
+		t.Fatal("open-now free lab should be downloadable")
+	}
+
+	premium := store.Lab{AccessTier: "premium", ReleaseAt: now.Add(72 * time.Hour), PublicOpen: true}
+	premium.ApplyAccess(now, "free", false)
+	if premium.Access == nil || premium.Access.State != "locked" {
+		t.Fatalf("open-now premium lab must stay locked for free accounts, got %+v", premium.Access)
+	}
+	premium.ApplyAccess(now, "premium", false)
+	if premium.Access == nil || premium.Access.State != "open" {
+		t.Fatalf("open-now premium lab should open for subscribers, got %+v", premium.Access)
+	}
+	premium.ApplyAccess(now, "admin", true)
+	if premium.Access == nil || premium.Access.State != "open" {
+		t.Fatalf("open-now premium lab should open for admins, got %+v", premium.Access)
+	}
+	if premium.PubliclyOpen(now) {
+		t.Fatal("premium payload must never be downloadable without a ticket")
+	}
+}
+
+// A premium lab with no override keeps its normal schedule for subscribers and
+// stays locked to free accounts forever.
+func TestPremiumStaysProOnly(t *testing.T) {
+	now := time.Now().UTC()
+	lab := store.Lab{AccessTier: "premium", ReleaseAt: now.Add(-time.Hour)}
+
+	lab.ApplyAccess(now, "free", false)
+	if lab.Access == nil || lab.Access.State != "locked" {
+		t.Fatalf("premium lab should stay locked for free accounts, got %+v", lab.Access)
+	}
+	lab.ApplyAccess(now, "premium", false)
+	if lab.Access == nil || lab.Access.State != "open" {
+		t.Fatalf("premium lab should open for subscribers, got %+v", lab.Access)
+	}
+}
+
 func TestDownloadTicketRejectsWrongSlugTamperAndExpiry(t *testing.T) {
 	a := ticketAPI()
 	ticket := a.signDownloadTicket("bone-vault", "c", "premium", false, time.Now().Add(time.Minute))
@@ -84,13 +132,16 @@ func TestDownloadTicketRejectsWrongSlugTamperAndExpiry(t *testing.T) {
 		t.Fatal("ticket for another slug should fail")
 	}
 
-	// Flip the last signature character; HMAC equality must reject it.
-	last := ticket[len(ticket)-1]
+	// Flip a middle signature character. (The final base64 character can carry
+	// unused low bits, so changing it does not always change the decoded MAC.)
+	parts := strings.Split(ticket, ".")
+	sig := parts[len(parts)-1]
+	at := len(sig) / 2
 	replacement := byte('A')
-	if last == 'A' {
+	if sig[at] == 'A' {
 		replacement = 'B'
 	}
-	tampered := ticket[:len(ticket)-1] + string(replacement)
+	tampered := strings.Join(parts[:len(parts)-1], ".") + "." + sig[:at] + string(replacement) + sig[at+1:]
 	if _, ok := a.readDownloadTicket("bone-vault", tampered); ok {
 		t.Fatal("tampered ticket should fail")
 	}

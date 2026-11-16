@@ -413,7 +413,8 @@ func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 	// A lab that is not open to free viewers requires a signed ticket, because
 	// a plain link cannot carry credentials. Free labs that have left their
-	// early window stay directly downloadable and shareable.
+	// early window stay directly downloadable and shareable. Premium labs always
+	// take this branch, so their payload is never handed to anonymous visitors.
 	plan, admin := viewerAccess(r)
 	if !lab.PubliclyOpen(now) {
 		claim, ok := a.readDownloadTicket(slug, r.URL.Query().Get("ticket"))

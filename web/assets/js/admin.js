@@ -1513,6 +1513,9 @@
     const status = lab.isActive
       ? '<span class="admin-status is-live">Live</span>'
       : '<span class="admin-status is-draft">Draft</span>';
+    const openPill = lab.publicOpen
+      ? '<span class="access-pill is-open" style="margin-left:6px">Open now</span>'
+      : "";
     const toggle = lab.isActive ? "Unpublish" : "Publish";
     const thumb = lab.thumbnail
       ? '<span class="admin-thumb" style="' + S.thumbStyle(lab.thumbnail) + '" aria-hidden="true"></span>'
@@ -1535,13 +1538,15 @@
           '<span class="admin-flag-state' + (flags.ready ? " is-set" : "") + '">' +
             S.escape(flags.text) + "</span></td>" +
         '<td class="hide-sm"><span class="' + diffCls + '">' + S.escape(S.diffLabel(diff)) + "</span></td>" +
-        "<td>" + status + "</td>" +
+        "<td>" + status + openPill + "</td>" +
         '<td class="mono hide-sm">' + S.formatCount(lab.points) + "</td>" +
         '<td class="mono hide-sm">' + S.formatCount(lab.solves) + "</td>" +
         '<td class="mono hide-sm">' + (lab.tracks || []).length + "</td>" +
         '<td class="admin-sub hide-sm">' + S.escape(S.timeAgo(lab.updatedAt)) + "</td>" +
         '<td><div class="admin-row-actions">' +
           '<button class="btn" type="button" data-action="edit" data-id="' + S.escape(lab.id) + '">Edit</button>' +
+          '<button class="btn" type="button" data-action="open" data-id="' + S.escape(lab.id) + '">' +
+            (lab.publicOpen ? "On schedule" : "Open now") + "</button>" +
           '<button class="btn" type="button" data-action="toggle" data-id="' + S.escape(lab.id) + '">' + toggle + "</button>" +
           '<button class="btn btn-danger" type="button" data-action="delete" data-id="' + S.escape(lab.id) + '">Delete</button>' +
         "</div></td>" +
@@ -1575,6 +1580,7 @@
     const action = btn.getAttribute("data-action");
     if (action === "edit") openDrawer(lab);
     else if (action === "toggle") toggleLab(lab);
+    else if (action === "open") toggleOpen(lab);
     else if (action === "delete") deleteLab(lab);
   });
 
@@ -1636,6 +1642,7 @@
       featured: !!lab.featured,
       isActive: !!lab.isActive,
       isDemo: !!lab.isDemo,
+      publicOpen: !!lab.publicOpen,
       downloadUrl: lab.downloadUrl || "",
       downloadFormat: lab.downloadFormat || "",
       downloadSizeMb: Number(lab.downloadSizeMb) || 0,
@@ -1660,6 +1667,30 @@
         body: JSON.stringify(payload),
       });
       S.toast(lab.isActive ? "Lab unpublished." : "Lab published.", "ok");
+      await load();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  async function toggleOpen(lab) {
+    const payload = toPayload(lab, { publicOpen: !lab.publicOpen });
+    try {
+      await adminApi("/api/admin/labs/" + lab.id, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      S.toast(
+        lab.publicOpen
+          ? "Lab returned to its release schedule."
+          : !lab.isActive
+            ? "Lab will open the moment it is published."
+            : lab.accessTier === "premium"
+              ? "Premium lab opened to Pro subscribers now."
+              : "Lab opened to every signed-in user.",
+        "ok"
+      );
       await load();
     } catch (err) {
       if (authExpired(err)) return;
@@ -1747,6 +1778,7 @@
       featured: false,
       isActive: true,
       isDemo: false,
+      publicOpen: false,
       downloadUrl: "",
       downloadFormat: "",
       downloadSizeMb: 0,
@@ -1786,6 +1818,7 @@
       featured: !!lab.featured,
       isActive: !!lab.isActive,
       isDemo: !!lab.isDemo,
+      publicOpen: !!lab.publicOpen,
       downloadUrl: lab.downloadUrl || "",
       downloadFormat: lab.downloadFormat || "",
       downloadSizeMb: Number(lab.downloadSizeMb) || 0,
@@ -2063,7 +2096,9 @@
             checkField("featured", "Featured", d.featured) +
             checkField("isActive", "Published", d.isActive) +
             checkField("isDemo", "Demo entry", d.isDemo) +
+            checkField("publicOpen", "Open now (skip schedule)", d.publicOpen) +
           "</div>" +
+          '<p class="form-hint">Open now releases the lab ahead of its release time and the season early-access window. Premium labs still open to Pro subscribers only — switch Access to Free to let everyone in. Untick to put it back on schedule.</p>' +
         "</div>" +
         '<div class="field-group">' +
           '<div class="field-group-title">Delivery payload</div>' +
@@ -2420,6 +2455,7 @@
       featured: isChecked(form, "featured"),
       isActive: isChecked(form, "isActive"),
       isDemo: isChecked(form, "isDemo"),
+      publicOpen: isChecked(form, "publicOpen"),
       downloadUrl: externalUrl,
       downloadFormat: fieldValue(form, "downloadFormat").trim(),
       downloadSizeMb: parseInt(fieldValue(form, "downloadSizeMb"), 10) || 0,

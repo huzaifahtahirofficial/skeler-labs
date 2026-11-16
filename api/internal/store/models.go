@@ -122,6 +122,7 @@ type Lab struct {
 	ReleaseAt   time.Time  `json:"releaseAt"`
 	Featured    bool       `json:"featured"`
 	IsDemo      bool       `json:"isDemo"`
+	PublicOpen  bool       `json:"publicOpen"`
 	Solved      bool       `json:"solved"`
 	UserSolved  bool       `json:"userSolved"`
 	RootSolved  bool       `json:"rootSolved"`
@@ -151,9 +152,14 @@ type Lab struct {
 }
 
 // PubliclyOpen reports whether the lab is downloadable without credentials.
+// Premium labs never are: they always need a signed ticket, even when the
+// operator has opened them early for subscribers.
 func (l *Lab) PubliclyOpen(now time.Time) bool {
 	if l.AccessTier == "premium" {
 		return false
+	}
+	if l.PublicOpen {
+		return true
 	}
 	if l.ReleaseAt.IsZero() {
 		return true
@@ -184,11 +190,16 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 	var opensAt *time.Time
 
 	switch {
+	// The premium gate is absolute: an "open now" override releases a premium
+	// lab to subscribers ahead of schedule, but free accounts stay locked until
+	// the operator switches the lab's access tier to free.
+	case tier == "premium" && !paid:
+		state = "locked"
+	case l.PublicOpen:
+		state = "open"
 	case !admin && !release.IsZero() && now.Before(release):
 		state = "scheduled"
 		opensAt = &release
-	case tier == "premium" && !paid:
-		state = "locked"
 	case tier == "free" && !paid && !release.IsZero():
 		publicAt := release.AddDate(0, 0, earlyDays)
 		if now.Before(publicAt) {
@@ -390,6 +401,7 @@ type AdminLab struct {
 	Featured    bool      `json:"featured"`
 	IsDemo      bool      `json:"isDemo"`
 	IsActive    bool      `json:"isActive"`
+	PublicOpen  bool      `json:"publicOpen"`
 
 	DownloadURL    string `json:"downloadUrl"`
 	DownloadFormat string `json:"downloadFormat"`
@@ -453,6 +465,7 @@ type AdminLabInput struct {
 	Featured    bool
 	IsActive    bool
 	IsDemo      bool
+	PublicOpen  bool
 
 	DownloadURL    string
 	DownloadFormat string

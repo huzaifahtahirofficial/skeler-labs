@@ -57,7 +57,7 @@ const labColumns = `
     l.os, l.category, l.points, l.rating::float8,
     (select count(*)::int from lab_ratings lr where lr.lab_id = l.id),
     l.solves_count, l.likes,
-    coalesce(l.badge, ''), l.release_date::text, l.release_at, l.featured, l.is_demo,
+    coalesce(l.badge, ''), l.release_date::text, l.release_at, l.featured, l.is_demo, l.public_open,
     coalesce(l.access_tier, 'free'),
     coalesce(s.slug, ''), coalesce(s.name, ''), coalesce(s.early_access_days, 7),
     coalesce(l.download_url, ''), coalesce(l.download_format, ''),
@@ -75,7 +75,7 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Thumbnail,
 		&l.LabType, &l.Difficulty,
 		&l.OS, &l.Category, &l.Points, &l.Rating, &l.RatingCount, &l.Solves,
-		&l.Likes, &l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo,
+		&l.Likes, &l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo, &l.PublicOpen,
 		&l.AccessTier, &seasonSlug, &seasonName, &l.earlyDays,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
 		&l.dlKey,
@@ -108,7 +108,7 @@ type LabFilter struct {
 }
 
 func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
-	where := []string{"l.is_active", "l.release_at <= now()"}
+	where := []string{"l.is_active", "(l.release_at <= now() or l.public_open)"}
 	args := make([]any, 0, 8)
 
 	if f.Type != "" {
@@ -215,7 +215,7 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string) (Lab, error) 
 			coalesce((select r.stars from lab_ratings r where r.client_id = $2 and r.lab_id = l.id), 0)
 		from labs l
 		left join seasons s on s.id = l.season_id
-		where l.slug = $1 and l.is_active and l.release_at <= now()`, slug, clientID)
+		where l.slug = $1 and l.is_active and (l.release_at <= now() or l.public_open)`, slug, clientID)
 
 	var hintsJSON, tracksJSON []byte
 	var userSolved, rootSolved, solved bool
@@ -251,7 +251,7 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 			count(*) filter (where lab_type = 'hosted')::int,
 			count(*) filter (where lab_type = 'challenge')::int,
 			coalesce(sum(points), 0)::int
-		from labs where is_active and release_at <= now()`,
+		from labs where is_active and (release_at <= now() or public_open)`,
 	).Scan(&st.Total, &st.Downloads, &st.Hosted, &st.Challenges, &st.PointsAvailable)
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats: %w", err)
@@ -297,7 +297,7 @@ func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 		from track_labs tl
 		join tracks t on t.id = tl.track_id
 		join labs l on l.id = tl.lab_id
-		where l.is_active and l.release_at <= now()
+		where l.is_active and (l.release_at <= now() or l.public_open)
 		order by t.sort_order, tl.position`)
 	if err != nil {
 		return nil, fmt.Errorf("track labs: %w", err)

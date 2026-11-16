@@ -790,11 +790,13 @@
   }
 
   // Downloads behind the paywall need a short-lived signed ticket because a
-  // browser navigation cannot carry the bearer token. Open labs fall back to
-  // the plain URL, which also works for signed-out visitors.
-  async function downloadLab(slug) {
-    const value = typeof slug === "string" ? slug : slug && slug.slug;
+  // browser navigation cannot carry the bearer token. Open free labs fall back
+  // to the plain URL, which also works for signed-out visitors. Premium labs
+  // always need a ticket, so a signed-out visitor is sent to sign in instead.
+  async function downloadLab(lab) {
+    const value = typeof lab === "string" ? lab : lab && lab.slug;
     if (!value) throw new Error("Unknown lab.");
+    const premium = typeof lab === "object" && lab && lab.accessTier === "premium";
     try {
       const data = await api("/api/labs/" + encodeURIComponent(value) + "/download-ticket", {
         method: "POST",
@@ -802,7 +804,7 @@
       window.location.href = API_BASE + data.url;
     } catch (err) {
       if (err && err.status === 401) {
-        window.location.href = downloadUrl(value);
+        window.location.href = premium ? loginPath() : downloadUrl(value);
         return;
       }
       throw err;

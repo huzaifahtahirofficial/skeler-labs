@@ -35,6 +35,7 @@ type adminLabPayload struct {
 	Featured    bool    `json:"featured"`
 	IsActive    bool    `json:"isActive"`
 	IsDemo      bool    `json:"isDemo"`
+	PublicOpen  bool    `json:"publicOpen"`
 
 	DownloadURL    string `json:"downloadUrl"`
 	DownloadFormat string `json:"downloadFormat"`
@@ -439,6 +440,7 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		Featured:       p.Featured,
 		IsActive:       p.IsActive,
 		IsDemo:         p.IsDemo,
+		PublicOpen:     p.PublicOpen,
 		DownloadURL:    p.DownloadURL,
 		DownloadFormat: p.DownloadFormat,
 		DownloadSizeMB: p.DownloadSizeMB,
