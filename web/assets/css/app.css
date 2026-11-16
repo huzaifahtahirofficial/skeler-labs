@@ -4402,17 +4402,23 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 }
 .invite-close:hover { border-color: var(--red-line); color: var(--white); }
 .invite-close svg { width: 14px; height: 14px; }
-.invite-emblem {
+.invite-hero {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: 12px;
-  color: var(--red-bright);
+  margin: 4px 0 16px;
 }
-.invite-emblem svg { width: 30px; height: 30px; }
-.invite-emblem img { width: 56px; height: 56px; max-width: 56px; object-fit: contain; }
-.invite-link-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 16px; }
+.invite-hero img { width: 108px; height: 108px; object-fit: contain; transform: rotate(-4deg); }
+.invite-hero svg { width: 68px; height: 68px; }
+.invite-eyebrow {
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.invite-card h3 { margin-top: 8px; font-size: 27px; letter-spacing: -0.02em; line-height: 1.1; }
+.invite-copy { margin-top: 10px; font-size: 12.5px; line-height: 1.65; }
+.invite-link-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 18px; }
+.invite-link-row .btn { flex: 0 0 auto; }
 .invite-link {
   flex: 1 1 240px;
   min-width: 0;

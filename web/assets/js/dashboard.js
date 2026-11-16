@@ -316,22 +316,36 @@
 
   /* -------------------------------------------------------------- community */
 
-  function mediaMark(url, iconName) {
-    return url
-      ? '<img src="' + S.escape(url) + '" alt="" loading="lazy" decoding="async" data-media-icon="' +
-          iconName + '">'
-      : S.icon(iconName);
+  const INVITE_STICKER = "https://i.ibb.co/RpS4YpDB/invite-skully-logo.webp";
+
+  function mediaMark(url, iconName, fallbackURL) {
+    if (!url) return S.icon(iconName);
+    return (
+      '<img src="' + S.escape(url) + '" alt="" loading="lazy" decoding="async" data-media-icon="' +
+      iconName + '"' +
+      (fallbackURL ? ' data-media-fallback="' + S.escape(fallbackURL) + '"' : "") + ">"
+    );
   }
 
   function wireMedia(root) {
     root.querySelectorAll("img[data-media-icon]").forEach(function (img) {
-      function swap() {
+      function glyph() {
         const holder = document.createElement("span");
         holder.innerHTML = S.icon(img.getAttribute("data-media-icon"));
         if (holder.firstChild) img.replaceWith(holder.firstChild);
       }
-      if (img.complete && img.naturalWidth === 0) swap();
-      else img.addEventListener("error", swap, { once: true });
+      function retry() {
+        const fb = img.getAttribute("data-media-fallback");
+        if (fb && !img.dataset.mediaRetried) {
+          img.dataset.mediaRetried = "1";
+          img.setAttribute("src", fb);
+          img.addEventListener("error", glyph, { once: true });
+          return;
+        }
+        glyph();
+      }
+      if (img.complete && img.naturalWidth === 0) retry();
+      else img.addEventListener("error", retry, { once: true });
     });
   }
 
@@ -369,7 +383,8 @@
 
     const invite =
       '<button class="dash-help dash-community-card dash-invite" type="button" data-invite-open>' +
-        '<span class="dash-help-media">' + mediaMark(settings.inviteIcon, "userPlus") + "</span>" +
+        '<span class="dash-help-media">' +
+          mediaMark(settings.inviteIcon || INVITE_STICKER, "userPlus", INVITE_STICKER) + "</span>" +
         '<span class="dash-help-copy"><strong>Invite a friend</strong>' +
           "<span>" + S.escape(invitePhrase(invites)) + "</span></span>" +
         '<span class="dash-help-go" data-icon="arrowRight"></span>' +
@@ -384,12 +399,36 @@
     return location.origin + "/login.html?mode=register&invite=" + encodeURIComponent(code);
   }
 
+  function copyInvite(link, message) {
+    S.copyText(link).then(function () {
+      S.toast(message || "Invite link copied — paste it to a friend.", "ok");
+    }, function () {
+      S.toast("Could not copy — select the link manually.", "warn");
+    });
+  }
+
+  function shareInvite(link) {
+    if (navigator.share) {
+      navigator.share({
+        title: "Skeler Labs",
+        text: "Join me in the vaults on Skeler Labs — hands-on security labs that feel like real operations.",
+        url: link,
+      }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        copyInvite(link, "Share sheet unavailable — invite link copied.");
+      });
+      return;
+    }
+    copyInvite(link, "Share is not supported here — invite link copied.");
+  }
+
   function openInviteDialog() {
     const profile = state.profile;
     const settings = state.community || {};
     const code = profile && profile.inviteCode ? String(profile.inviteCode) : "";
     const invites = Number(profile && profile.invites) || 0;
     const link = code ? inviteLink(code) : "";
+    const art = settings.invitePopupIcon || INVITE_STICKER;
 
     const scrim = document.createElement("div");
     scrim.className = "modal-scrim invite-scrim";
@@ -397,15 +436,16 @@
       '<div class="modal-card invite-card" role="dialog" aria-modal="true" aria-labelledby="invite-title">' +
         '<button class="invite-close" type="button" data-invite-close aria-label="Close invite dialog">' +
           S.icon("x") + "</button>" +
-        '<span class="invite-emblem">' + mediaMark(settings.invitePopupIcon, "userPlus") + "</span>" +
-        '<span class="eyebrow">Recruit</span>' +
-        '<h3 id="invite-title">Invite a friend</h3>' +
-        "<p>Send this link to another operator. When they register with it, they are linked to you " +
-          "and show up in your invite count on the admin directory.</p>" +
+        '<div class="invite-hero">' + mediaMark(art, "userPlus", INVITE_STICKER) + "</div>" +
+        '<span class="eyebrow invite-eyebrow">Squad up</span>' +
+        '<h3 id="invite-title">Bring a friend into the vault</h3>' +
+        '<p class="invite-copy">Good ops are better with backup. Send your link to someone you trust — ' +
+          "when they join through it, they are linked to you and counted on your record.</p>" +
         (link
           ? '<div class="invite-link-row">' +
               '<code class="invite-link">' + S.escape(link) + "</code>" +
-              '<button class="btn btn-sm" type="button" data-invite-copy>Copy link</button>' +
+              '<button class="btn btn-primary btn-sm" type="button" data-invite-share title="Open your share sheet or copy the link">' +
+                S.icon("share") + "Share invite</button>" +
             "</div>" +
             '<div class="invite-code-row"><span>Invite code</span>' +
               "<strong>" + S.escape(code) + "</strong>" +
@@ -422,7 +462,9 @@
     document.body.appendChild(scrim);
     S.icons(scrim);
     wireMedia(scrim);
-    const firstAction = scrim.querySelector("[data-invite-copy]") || scrim.querySelector("[data-invite-close]");
+    const firstAction =
+      scrim.querySelector("[data-invite-share]") ||
+      scrim.querySelector("[data-invite-close]");
     if (firstAction) firstAction.focus();
 
     function close() {
@@ -435,13 +477,7 @@
     document.addEventListener("keydown", onKey);
     scrim.addEventListener("click", function (event) {
       if (event.target === scrim || event.target.closest("[data-invite-close]")) close();
-      if (event.target.closest("[data-invite-copy]") && link) {
-        S.copyText(link).then(function () {
-          S.toast("Invite link copied.", "ok");
-        }, function () {
-          S.toast("Could not copy — select the link manually.", "warn");
-        });
-      }
+      if (event.target.closest("[data-invite-share]") && link) shareInvite(link);
       if (event.target.closest("[data-invite-copy-code]") && code) {
         S.copyText(code).then(function () {
           S.toast("Invite code copied.", "ok");

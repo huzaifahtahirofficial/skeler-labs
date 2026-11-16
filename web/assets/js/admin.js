@@ -3141,10 +3141,12 @@
   const communityStatusEl = document.querySelector("[data-community-status]");
   const communityMsgEl = document.querySelector("[data-community-msg]");
   const communitySaveBtn = document.querySelector("[data-community-save]");
+  const INVITE_STICKER = "https://i.ibb.co/RpS4YpDB/invite-skully-logo.webp";
 
   function communityPreviewMarkup(which) {
     const isDiscord = which === "discord";
-    const logo = fieldValue(communityForm, isDiscord ? "discordLogo" : "inviteIcon").trim();
+    const logo = fieldValue(communityForm, isDiscord ? "discordLogo" : "inviteIcon").trim() ||
+      (isDiscord ? "" : INVITE_STICKER);
     const hasAddress = isDiscord && fieldValue(communityForm, "discordUrl").trim() !== "";
     const media = logo
       ? '<img src="' + S.escape(logo) + '" alt="">'
