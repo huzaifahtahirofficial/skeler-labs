@@ -150,9 +150,9 @@ func (a *API) alertDeliveryFailure(job store.EmailJob, attempts int, cause error
 	})
 }
 
-// handleAdminMailDrain flushes due retries on demand. The keep-warm workflow
-// calls it on a schedule, and the admin portal triggers a pass whenever the
-// billing queue is opened.
+// handleAdminMailDrain flushes due retries on demand. The retention workflow
+// calls it daily, and the admin portal triggers a pass whenever the billing
+// queue is opened.
 func (a *API) handleAdminMailDrain(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()

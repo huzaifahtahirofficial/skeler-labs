@@ -371,8 +371,8 @@ func (a *API) handleAdminPayments(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAdminPurgePayments deletes every receipt past its retention window.
-// The keep-warm workflow calls it on a schedule so deletion does not depend on
-// anyone opening the portal.
+// The retention workflow calls it daily so deletion does not depend on anyone
+// opening the portal.
 func (a *API) handleAdminPurgePayments(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()

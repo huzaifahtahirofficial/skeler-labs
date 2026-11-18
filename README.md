@@ -599,17 +599,15 @@ The health check deliberately points at `/api/ping`, which answers without touch
 probes it every five seconds, and a DB-backed probe would keep the Neon compute awake around the
 clock (~182 CU-hours/month, almost the whole free allowance).
 
-`.github/workflows/keep-warm.yml` keeps the Render instance itself warm by pinging `/api/ping` every
-five minutes and sweeps payment receipts past their 3-business-day window once per run. The 6-hour
-loop is deliberate: each scheduled run bills its full wall-clock time against the private repo's
-2,000 monthly Actions minutes, so four ~5h50m runs a day (~1,400 min/month) costs far less than a
-`*/5` cron, which would be ~8,600 runs. The ping never touches Postgres, so Neon is still free to
-suspend and stay inside its compute quota.
+There is no keep-warm job. Holding a GitHub-hosted runner open around the clock costs far more than
+the private repo's monthly Actions allowance allows — the previous version spent ~1,400 billed
+minutes *per day* against a 2,000-minute *monthly* quota — and any heartbeat frequent enough to beat
+Render's 15-minute sleep timer costs at least as much. Accepting the cold start is the free option.
 
-Receipt deletion is a hard promise made in the receipt email, so it does not depend on the keep-warm
-loop. `.github/workflows/receipt-retention.yml` runs daily at **03:17 UTC** (and on demand): it calls
-`POST /api/admin/payments/purge`, retries three times, and fails the job if the purge does not return
-200. The same run flushes the mail outbox (`POST /api/admin/mail/drain`).
+Receipt deletion is a hard promise made in the receipt email, so it does not depend on the API
+staying awake. `.github/workflows/receipt-retention.yml` runs daily at **03:17 UTC** (and on
+demand): it calls `POST /api/admin/payments/purge`, retries three times, and fails the job if the
+purge does not return 200. The same run flushes the mail outbox (`POST /api/admin/mail/drain`).
 
 Both calls authenticate with `MAINTENANCE_TOKEN`, a credential the API accepts on those two endpoints
 only, so a leaked GitHub secret cannot reach the rest of the admin portal. Set `MAINTENANCE_TOKEN` in
@@ -618,18 +616,16 @@ only — the full `ADMIN_TOKEN` is not stored in Actions at all — and they fai
 missing instead of pretending to enforce retention.
 
 Failures do not rely on someone watching the Actions tab: a failed run opens (or comments on) a
-single `retention-failure` issue, and the next healthy run closes it. The keep-warm job also checks
-the last successful retention run on every start and opens the same issue if it is older than 48
-hours, which catches GitHub silently disabling the schedule. None of this can alert you if *both*
-scheduled workflows are disabled, so keep a free external cron (cron-job.org, UptimeRobot) posting to
-the purge endpoint as the outer safety net.
+single `retention-failure` issue, and the next healthy run closes it. Nothing can alert you if the
+schedule itself is disabled, so keep a free external cron (cron-job.org, UptimeRobot) posting to the
+purge endpoint as the outer safety net.
 
 Receipts are kept for three business days (Monday–Friday, Asia/Karachi); the payment row survives for
 accounting, and `purged_at` records when the screenshot was removed. Refunds are only possible within
 48 hours of the payment.
 
 > GitHub pauses scheduled workflows after 60 days without repository activity; push a commit or run
-> the workflow manually if the keep-warm job stops.
+> the retention workflow manually if it stops.
 
 ### 3. Vercel (frontend)
 
@@ -776,7 +772,7 @@ Checked 2026-11-15 against public DNS:
 ## Operations
 
 - **Health:** `GET /api/health` reports process status and database reachability; `GET /api/ping`
-  answers without a database call and is what Render and the keep-warm job probe.
+  answers without a database call and is what Render probes.
 - **Logs:** structured JSON via `log/slog` on stdout.
 - **Graceful shutdown:** SIGINT/SIGTERM with a 10-second drain.
 - **Connection pool:** max 6 connections, 5-minute idle timeout, 30-minute lifetime.
