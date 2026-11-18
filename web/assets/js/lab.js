@@ -192,6 +192,10 @@
       '<section class="card info-card">' +
         "<h2>" + S.icon("info") + "Briefing</h2>" +
         '<div class="prose">' + renderDescription(lab.description || lab.tagline) + "</div>" +
+        '<div class="access-note">' + S.icon("shield") +
+          "<span><strong>Training use only.</strong> These environments exist for authorised practice, not production targets. " +
+          "Flags are often embedded in the challenge file or artifact itself — inspect what the lab ships before pivoting to the network.</span>" +
+        "</div>" +
       "</section>";
 
     if (lab.access && lab.access.state === "open") {
