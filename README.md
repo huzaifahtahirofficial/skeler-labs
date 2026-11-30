@@ -18,7 +18,7 @@ not inflate the XP ladder.
 - **Frontend:** static HTML/CSS/JS, no build step
 - **Deploy:** Render (API) + Vercel (frontend)
 
-**Live:** https://skelerlabs.vercel.app · API https://skeler-labs-api.onrender.com (`/api/health`)
+**Live:** https://skelerlabs.vercel.app · API https://skeler-labs-api-skully.onrender.com (`/api/health`)
 
 ---
 
@@ -541,7 +541,7 @@ redeploy the frontend. The API is catalog-agnostic — no code changes are requi
 | Piece | Where | Notes |
 | --- | --- | --- |
 | Frontend | https://app.skelersecurity.space | Vercel project `skelerlabs`, Root Directory `web`; `lab.skelersecurity.space` and `skelerlabs.vercel.app` serve the same deployment |
-| API | https://skeler-labs-api.onrender.com | Render service `skeler-labs-api` (`srv-dbs88ulg1s2s73efs72g`), Singapore, free |
+| API | https://skeler-labs-api-skully.onrender.com | Render service `skeler-labs-api-skully` (`srv-dc6kkdu7bikc73eojtk0`), Skully workspace, Singapore, free. The old DarkNet service `skeler-labs-api` (`srv-dbs88ulg1s2s73efs72g`) is left running. |
 | Database | Neon `red-grass-29279469` / `skeler_labs` | pooled `?sslmode=require` string in `DATABASE_URL` |
 
 `ALLOWED_ORIGINS` on Render must list every custom frontend origin (`https://app.skelersecurity.space`
@@ -635,7 +635,7 @@ accounting, and `purged_at` records when the screenshot was removed. Refunds are
 4. Edit `web/config.js` before deploying, or immediately after:
 
    ```js
-   apiBase: "https://skeler-labs-api.onrender.com",
+   apiBase: "https://skeler-labs-api-skully.onrender.com",
    demo: true, // false once real labs are live
    season: "Season 01",
    ```
