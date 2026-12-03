@@ -1,0 +1,83 @@
+#!/bin/sh
+# Skeler Labs - openline
+#
+# Seeds the per-session proof into the telnet operator's home, removes it from
+# the environment, then starts the loopback telnet line, the loopback ttyd
+# terminal, and the public token gate under a hard TTL.
+set -eu
+
+if [ -z "${LAB_FLAG:-}" ]; then
+  echo "openline: LAB_FLAG is required" >&2
+  exit 1
+fi
+if ! printf '%s' "$LAB_FLAG" | grep -Eq '^SKLER\{[A-Za-z0-9_-]+\}$'; then
+  echo "openline: LAB_FLAG has an invalid format" >&2
+  exit 1
+fi
+if [ -z "${LAB_TOKEN:-}" ]; then
+  echo "openline: LAB_TOKEN is required" >&2
+  exit 1
+fi
+if ! printf '%s' "$LAB_TOKEN" | grep -Eq '^[0-9a-f]{32}$'; then
+  echo "openline: LAB_TOKEN has an invalid format" >&2
+  exit 1
+fi
+
+install -d -m 700 -o operator -g operator /home/operator
+printf '%s\n' "$LAB_FLAG" > /home/operator/flag.txt
+chown operator:operator /home/operator/flag.txt
+chmod 400 /home/operator/flag.txt
+unset LAB_FLAG
+
+wait_port() {
+  attempts=0
+  while ! node -e '
+    const net = require("node:net");
+    const socket = net.connect(Number(process.argv[1]), "127.0.0.1", () => {
+      socket.destroy();
+      process.exit(0);
+    });
+    socket.on("error", () => process.exit(1));
+  ' "$1" 2>/dev/null; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 50 ]; then
+      echo "openline: port $1 did not open" >&2
+      return 1
+    fi
+    sleep 0.2
+  done
+}
+
+TELNETD="$(command -v telnetd || true)"
+if [ -z "$TELNETD" ]; then
+  for candidate in /usr/sbin/telnetd /usr/libexec/telnetd; do
+    if [ -x "$candidate" ]; then
+      TELNETD="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "$TELNETD" ]; then
+  echo "openline: telnetd not found" >&2
+  exit 1
+fi
+
+# telnetd's standalone mode serves one connection and exits, so supervise it.
+# It listens on 2323; the platform only publishes 8080, and ttyd is the only
+# route to the line.
+(
+  while :; do
+    "$TELNETD" -debug 2323 >/tmp/telnetd.log 2>&1 || sleep 1
+  done
+) &
+
+(
+  setpriv --reuid=10001 --regid=10001 --init-groups \
+    ttyd -p 8081 -i 127.0.0.1 -W telnet 127.0.0.1 2323 >/tmp/ttyd.log 2>&1
+) &
+
+wait_port 2323 || { cat /tmp/telnetd.log >&2; exit 1; }
+wait_port 8081 || { cat /tmp/ttyd.log >&2; exit 1; }
+
+exec setpriv --reuid=10001 --regid=10001 --init-groups \
+  timeout "${LAB_TTL_SECONDS:-3600}" node server.js

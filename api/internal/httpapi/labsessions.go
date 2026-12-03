@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -338,6 +339,11 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 	if image == "" {
 		image = a.cfg.FlyLabImage
 	}
+	accessToken, err := a.sessionAccessToken(ctx, claimed)
+	if err != nil {
+		a.failLaunch(ctx, claimed, "could not prepare the session access token")
+		return claimed, err
+	}
 	// The slot is reserved in Postgres before this point, so any machine still
 	// running in the app is stale: a failed create whose response was lost, or
 	// a machine whose database update never landed. Removing it first prevents
@@ -362,7 +368,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		CPUs:         a.cfg.FlyLabCPUs,
 		InternalPort: 8080,
 		TTL:          a.cfg.FlyLabTTL,
-		Env:          labEnvironment(rawFlag, claimed, a.cfg.FlyLabTTL),
+		Env:          labEnvironment(rawFlag, accessToken, claimed, a.cfg.FlyLabTTL),
 	}
 
 	machine, err := a.fly.CreateMachine(ctx, spec)
@@ -383,7 +389,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, fmt.Errorf("wait for machine: %w", err)
 	}
 
-	publicURL := slotURL(claimed.SlotApp)
+	publicURL := withAccessToken(slotURL(claimed.SlotApp), accessToken)
 	running, err := a.store.MarkLabSessionRunning(ctx, claimed.ID, store.RunningLabSession{
 		Provider:  config.ProviderFly,
 		MachineID: machine.ID,
@@ -427,6 +433,12 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		image = a.cfg.NorthflankLabImage
 	}
 
+	accessToken, err := a.sessionAccessToken(ctx, claimed)
+	if err != nil {
+		a.failLaunch(ctx, claimed, "could not prepare the session access token")
+		return claimed, err
+	}
+
 	rawFlag, flagHash := newLabFlag(claimed.Slug)
 	if err := a.store.SetLabSessionFlag(ctx, claimed.ID, flagHash); err != nil {
 		a.failLaunch(ctx, claimed, "could not store the session flag")
@@ -442,7 +454,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		InternalPort: 8080,
 		PortName:     "web",
 		TTL:          config.NorthflankLabTTL,
-		Env:          labEnvironment(rawFlag, claimed, config.NorthflankLabTTL),
+		Env:          labEnvironment(rawFlag, accessToken, claimed, config.NorthflankLabTTL),
 	})
 	if err != nil {
 		a.failLaunch(ctx, claimed, "northflank create failed")
@@ -473,7 +485,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		Provider:  config.ProviderNorthflank,
 		ServiceID: serviceID,
 		ProjectID: a.cfg.NorthflankProjectID,
-		PublicURL: ready.URL,
+		PublicURL: withAccessToken(ready.URL, accessToken),
 	}, config.NorthflankLabTTL)
 	if err != nil {
 		a.destroyNorthflankService(context.WithoutCancel(ctx), a.cfg.NorthflankProjectID, serviceID)
@@ -811,14 +823,58 @@ func (a *API) destroyNorthflankService(ctx context.Context, projectID, serviceID
 	}
 }
 
-func labEnvironment(rawFlag string, session store.LabSession, ttl time.Duration) map[string]string {
-	return map[string]string{
+func labEnvironment(rawFlag, accessToken string, session store.LabSession, ttl time.Duration) map[string]string {
+	env := map[string]string{
 		"LAB_FLAG":        rawFlag,
 		"LAB_TTL_SECONDS": strconv.Itoa(int(ttl / time.Second)),
 		"LAB_SESSION":     session.ID,
 		"LAB_USER":        session.UserID,
 		"LAB_SLUG":        session.Slug,
 	}
+	if accessToken != "" {
+		env["LAB_TOKEN"] = accessToken
+	}
+	return env
+}
+
+// sessionAccessToken returns the per-session URL token for terminal wrapper
+// labs. The empty string means the lab is an ordinary HTTP lab with no gate.
+func (a *API) sessionAccessToken(ctx context.Context, session store.LabSession) (string, error) {
+	required, err := a.store.RuntimeTokenRequiredBySlug(ctx, session.Slug)
+	if err != nil {
+		return "", fmt.Errorf("access token requirement: %w", err)
+	}
+	if !required {
+		return "", nil
+	}
+	return newLabAccessToken()
+}
+
+// newLabAccessToken returns a 32-character hex token. It is handed to the
+// container as LAB_TOKEN and appended to the public URL; only the container
+// and the operator's own session URL ever see it.
+func newLabAccessToken() (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+// withAccessToken appends the wrapper token to a lab URL. The image's gate
+// rejects any request that does not carry it.
+func withAccessToken(rawURL, token string) string {
+	if token == "" {
+		return rawURL
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	query := parsed.Query()
+	query.Set("token", token)
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
 }
 
 func newLabFlag(slug string) (string, string) {

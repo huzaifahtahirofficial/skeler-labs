@@ -9,9 +9,11 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `web-exposed-backup` | nginx | exposed backup directory |
 | `authbypass` | Node/Express + SQLite | SQL injection login bypass |
 | `cookiehijack` | Node/Express + SQLite | unsigned `role` cookie escalation |
+| `openline` | ttyd + inetutils telnetd | passwordless-culture cleartext telnet line, token-gated terminal |
 
-Free sessions run any of them in Fly slot apps; paid sessions run the same
-image as a dedicated Northflank deployment service.
+Free sessions run the HTTP labs in Fly slot apps. `openline` holds a real
+shell, so it is Pro-tier and only ever runs on the paid Northflank path; see
+[Terminal wrapper labs](#terminal-wrapper-labs).
 
 ## Why a web lab first, not SSH
 
@@ -79,6 +81,44 @@ LAB_FLAG='SKLER{local_demo_only}' LAB_TTL_SECONDS=600 PORT=8080 sh entrypoint.sh
 Open `http://localhost:8080/`. AuthBypass is solved by submitting
 `admin'--` as the username; CookieHijack by changing the `role=user` cookie to
 `role=admin` and visiting `/admin`.
+
+### Terminal wrapper labs (openline)
+
+`openline` publishes an interactive terminal instead of a web page. The public
+listener is a small Node token gate on 8080; `ttyd` binds loopback `8081` and
+runs `telnet 127.0.0.1 2323`, and `inetutils-telnetd` listens on loopback port
+2323 with a weak `operator` / `operator` login.
+
+- `entrypoint.sh` validates `LAB_FLAG` and `LAB_TOKEN`, seeds the proof into
+  `/home/operator/flag.txt` (mode 400, owned by the unprivileged `operator`
+  account), unsets `LAB_FLAG`, then supervises telnetd in a loop because its
+  standalone mode serves one connection before exiting.
+- The gate rejects any request without `?token=<LAB_TOKEN>` (403), trades a
+  valid token for an HttpOnly `openline_access` cookie, and proxies both HTTP
+  and WebSocket upgrades to ttyd. `/healthz` is the only unauthenticated path.
+- The Go launchers read `labs.runtime_token_required`, generate a 32-hex token
+  per session, pass it as `LAB_TOKEN`, and append `?token=` to the stored
+  `public_url`. A copied slot URL therefore opens nothing.
+- The container runs ttyd and the gate as uid 10001; telnetd needs root to run
+  `login`, but the login shell is the unprivileged `operator` account, so the
+  flag is only readable there.
+
+`openline` is `access_tier = 'premium'` on purpose: a shell in a free Fly slot
+could be used as a pivot or spam source from the shared free-tier IPs. Do not
+move it to the free queue without egress controls.
+
+Local run (replace the token with any 32 lowercase hex characters):
+
+```sh
+cd labs/openline
+LAB_FLAG='SKLER{local_demo_only}' \
+LAB_TOKEN='0123456789abcdef0123456789abcdef' \
+LAB_TTL_SECONDS=600 sh entrypoint.sh
+```
+
+Open `http://localhost:8080/?token=0123456789abcdef0123456789abcdef` and sign
+in as `operator` / `operator`. Without the token, the URL returns 403.
+
 
 ## Run it locally
 

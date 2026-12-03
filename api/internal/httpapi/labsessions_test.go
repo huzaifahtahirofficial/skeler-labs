@@ -48,6 +48,39 @@ func TestLabFlagPrefix(t *testing.T) {
 	}
 }
 
+func TestNewLabAccessTokenIsUniqueAndHex(t *testing.T) {
+	pattern := regexp.MustCompile(`^[0-9a-f]{32}$`)
+	seen := map[string]bool{}
+	for i := 0; i < 100; i++ {
+		token, err := newLabAccessToken()
+		if err != nil {
+			t.Fatalf("token: %v", err)
+		}
+		if !pattern.MatchString(token) {
+			t.Fatalf("token %q does not match the expected format", token)
+		}
+		if seen[token] {
+			t.Fatalf("duplicate token %q", token)
+		}
+		seen[token] = true
+	}
+}
+
+func TestWithAccessToken(t *testing.T) {
+	cases := []struct{ rawURL, token, want string }{
+		{"https://skeler-lab-slot-1.fly.dev", "0123456789abcdef0123456789abcdef",
+			"https://skeler-lab-slot-1.fly.dev?token=0123456789abcdef0123456789abcdef"},
+		{"https://lab-x.code.run/", "abcdefabcdefabcdefabcdefabcdefab",
+			"https://lab-x.code.run/?token=abcdefabcdefabcdefabcdefabcdefab"},
+		{"https://skeler-lab-slot-1.fly.dev", "", "https://skeler-lab-slot-1.fly.dev"},
+	}
+	for _, tc := range cases {
+		if got := withAccessToken(tc.rawURL, tc.token); got != tc.want {
+			t.Fatalf("withAccessToken(%q, %q) = %q, want %q", tc.rawURL, tc.token, got, tc.want)
+		}
+	}
+}
+
 func TestMachineNameAndURL(t *testing.T) {
 	if got := machineName("12345678-90ab-cdef-1234-567890abcdef"); got != "lab-1234567890ab" {
 		t.Fatalf("machineName = %q", got)
