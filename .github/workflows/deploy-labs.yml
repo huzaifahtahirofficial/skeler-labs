@@ -135,37 +135,11 @@ jobs:
           docker push "${GHCR_IMAGE}:${IMAGE_LABEL}"
           docker push "${GHCR_IMAGE}:latest"
 
-      - name: Register the image release in each idle slot
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          set -euo pipefail
-
-          image="registry.fly.io/${BUILD_APP}:${IMAGE_LABEL}"
-          apps=("$SLOT_APP_1" "$SLOT_APP_2" "$SLOT_APP_3")
-
-          for app in "${apps[@]}"; do
-            machine_count="$(flyctl machines list -a "$app" --json | jq 'length')"
-            if [ "$machine_count" -gt 0 ]; then
-              echo "::notice::$app has $machine_count Machine(s); skipping the release-only deploy so an active session is not restarted."
-              continue
-            fi
-
-            # --update-only records the release without creating a Machine.
-            # The registry is organization-scoped, so every slot can pull the
-            # image that was pushed to BUILD_APP.
-            flyctl deploy \
-              --app "$app" \
-              --config "$LAB_DIR/fly.toml" \
-              --image "$image" \
-              --update-only \
-              --ha=false \
-              --no-public-ips \
-              --skip-release-command \
-              --smoke-checks=false \
-              --dns-checks=false \
-              --yes
-          done
+      # Do not run `flyctl deploy` against the slots. `--update-only` only stops
+      # new process groups, so it still created one Machine per slot and filled
+      # the Free plan's three-Machine allowance with smoke-test containers the
+      # session flow has to sweep. The Go API names the pushed image explicitly
+      # when it creates a session Machine, so the slots need no release.
 
       - name: Write summary
         if: always()
