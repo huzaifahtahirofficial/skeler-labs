@@ -1,0 +1,8 @@
+MemoryLeak - Meridian ops cache
+--------------------------------------------------------------
+The cache still answers on loopback with no AUTH and no
+protected mode. The ops key was left behind.
+
+  redis-cli -h 127.0.0.1
+  GET flag
+  KEYS *

@@ -1,0 +1,3 @@
+#!/bin/sh
+cat /etc/lab-banner
+exec bash -l

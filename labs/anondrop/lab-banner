@@ -1,0 +1,15 @@
+AnonDrop - Meridian field drop
+--------------------------------------------------------------
+The drop still accepts anonymous FTP. The ops key was left in
+the public directory.
+
+  ftp localhost 2121
+    Name: anonymous
+    Password: (any address)
+    cd pub
+    get flag.txt
+    quit
+  cat flag.txt
+
+The pub directory belongs to the ftp account, so read the file
+through the service rather than with cat.

@@ -1,0 +1,13 @@
+{
+  "name": "skeler-lab-anondrop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Token-gated ttyd wrapper for the AnonDrop anonymous FTP lab",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

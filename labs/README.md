@@ -10,10 +10,12 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `authbypass` | Node/Express + SQLite | SQL injection login bypass |
 | `cookiehijack` | Node/Express + SQLite | unsigned `role` cookie escalation |
 | `openline` | ttyd + xinetd + inetutils telnetd | passwordless-culture cleartext telnet line, token-gated terminal |
+| `anondrop` | ttyd + vsftpd | anonymous FTP, token-gated terminal |
+| `memoryleak` | ttyd + redis-server | unauthenticated Redis, token-gated terminal |
 
-Free sessions run the HTTP labs in Fly slot apps. `openline` holds a real
-shell, so it is Pro-tier and only ever runs on the paid Northflank path; see
-[Terminal wrapper labs](#terminal-wrapper-labs).
+Free sessions run the HTTP labs in Fly slot apps. The terminal labs hold a real
+shell, so they are Pro-tier and only ever run on the paid Northflank path; see
+[Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak).
 
 ## Why a web lab first, not SSH
 
@@ -82,31 +84,40 @@ Open `http://localhost:8080/`. AuthBypass is solved by submitting
 `admin'--` as the username; CookieHijack by changing the `role=user` cookie to
 `role=admin` and visiting `/admin`.
 
-### Terminal wrapper labs (openline)
+### Terminal wrapper labs (openline, anondrop, memoryleak)
 
-`openline` publishes an interactive terminal instead of a web page. The public
+These labs publish an interactive terminal instead of a web page. The public
 listener is a small Node token gate on 8080; `ttyd` binds loopback `8081` and
-runs `telnet 127.0.0.1 2323`, and `inetutils-telnetd` listens on loopback port
-2323 with a weak `operator` / `operator` login.
+runs the lab shell, and the vulnerable service binds loopback behind it.
 
-- `entrypoint.sh` validates `LAB_FLAG` and `LAB_TOKEN`, seeds the proof into
-  `/home/operator/flag.txt` (mode 400, owned by the unprivileged `operator`
-  account), unsets `LAB_FLAG`, then starts `xinetd` in the foreground. Debian's
-  `inetutils-telnetd` has no standalone mode, so xinetd owns loopback `2323`
-  and hands each connection to telnetd the way inetd would.
+- `openline` — `ttyd` → `telnet 127.0.0.1 2323` → `inetutils-telnetd` with the
+  weak `operator` / `operator` login. The proof is `/home/operator/flag.txt`.
+  Debian's `inetutils-telnetd` has no standalone mode, so `xinetd` owns
+  loopback `2323` and hands each connection to telnetd the way inetd would.
+- `anondrop` — `ttyd` → `bash` → `ftp localhost 2121` → `vsftpd` with
+  anonymous login. The proof is `/srv/ftp/pub/flag.txt`, owned by the `ftp`
+  account, so the operator shell can only read it through the service.
+- `memoryleak` — `ttyd` → `bash` → `redis-cli` → unauthenticated
+  `redis-server` on 6379. The proof is the `flag` key.
+
+Shared gate behaviour:
+
 - The gate rejects any request without `?token=<LAB_TOKEN>` (403), trades a
-  valid token for an HttpOnly `openline_access` cookie, and proxies both HTTP
-  and WebSocket upgrades to ttyd. `/healthz` is the only unauthenticated path.
+  valid token for an HttpOnly `<lab>_access` cookie, and proxies both HTTP and
+  WebSocket upgrades to ttyd. `/healthz` is the only unauthenticated path.
 - The Go launchers read `labs.runtime_token_required`, generate a 32-hex token
   per session, pass it as `LAB_TOKEN`, and append `?token=` to the stored
-  `public_url`. A copied slot URL therefore opens nothing.
-- The container runs ttyd and the gate as uid 10001; telnetd needs root to run
-  `login`, but the login shell is the unprivileged `operator` account, so the
-  flag is only readable there.
+  `public_url`. A copied slot URL therefore opens nothing. The Northflank
+  readiness probe uses `/healthz` for these images.
+- Each `entrypoint.sh` validates `LAB_FLAG` and `LAB_TOKEN`, seeds the proof
+  into its target, and unsets `LAB_FLAG` before ttyd starts, so the shell's
+  environment never holds it. `openline` seeds the operator home; `anondrop`
+  seeds `/srv/ftp/pub` as `ftp`; `memoryleak` seeds the Redis key with
+  `redis-cli -x` so the value never appears in argv.
 
-`openline` is `access_tier = 'premium'` on purpose: a shell in a free Fly slot
+All three are `access_tier = 'premium'` on purpose: a shell in a free Fly slot
 could be used as a pivot or spam source from the shared free-tier IPs. Do not
-move it to the free queue without egress controls.
+move them to the free queue without egress controls.
 
 Local run (replace the token with any 32 lowercase hex characters):
 
@@ -115,10 +126,22 @@ cd labs/openline
 LAB_FLAG='SKLER{local_demo_only}' \
 LAB_TOKEN='0123456789abcdef0123456789abcdef' \
 LAB_TTL_SECONDS=600 sh entrypoint.sh
+
+cd ../anondrop
+LAB_FLAG='SKLER{local_demo_only}' \
+LAB_TOKEN='0123456789abcdef0123456789abcdef' \
+LAB_TTL_SECONDS=600 sh entrypoint.sh
+
+cd ../memoryleak
+LAB_FLAG='SKLER{local_demo_only}' \
+LAB_TOKEN='0123456789abcdef0123456789abcdef' \
+LAB_TTL_SECONDS=600 sh entrypoint.sh
 ```
 
-Open `http://localhost:8080/?token=0123456789abcdef0123456789abcdef` and sign
-in as `operator` / `operator`. Without the token, the URL returns 403.
+Open `http://localhost:8080/?token=0123456789abcdef0123456789abcdef`; without
+the token the URL returns 403. At the terminal: `openline` takes
+`operator` / `operator`; `anondrop` takes `ftp localhost 2121` with any
+anonymous password; `memoryleak` takes `redis-cli` then `GET flag`.
 
 
 ## Run it locally
