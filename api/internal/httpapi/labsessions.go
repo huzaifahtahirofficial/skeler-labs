@@ -347,7 +347,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, err
 	}
 
-	rawFlag, flagHash := newLabFlag()
+	rawFlag, flagHash := newLabFlag(claimed.Slug)
 	if err := a.store.SetLabSessionFlag(ctx, claimed.ID, flagHash); err != nil {
 		a.failLaunch(ctx, claimed, "could not store the session flag")
 		return claimed, err
@@ -427,7 +427,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		image = a.cfg.NorthflankLabImage
 	}
 
-	rawFlag, flagHash := newLabFlag()
+	rawFlag, flagHash := newLabFlag(claimed.Slug)
 	if err := a.store.SetLabSessionFlag(ctx, claimed.ID, flagHash); err != nil {
 		a.failLaunch(ctx, claimed, "could not store the session flag")
 		return claimed, err
@@ -821,16 +821,36 @@ func labEnvironment(rawFlag string, session store.LabSession, ttl time.Duration)
 	}
 }
 
-func newLabFlag() (string, string) {
+func newLabFlag(slug string) (string, string) {
 	buf := make([]byte, 12)
 	if _, err := rand.Read(buf); err != nil {
 		// crypto/rand failure means the process cannot make safe per-session
 		// secrets. Panicking is safer than reusing a predictable flag.
 		panic("lab flag generation: " + err.Error())
 	}
-	flag := "SKLER{b4ckup5_" + hex.EncodeToString(buf) + "}"
+	flag := "SKLER{" + labFlagPrefix(slug) + "_" + hex.EncodeToString(buf) + "}"
 	sum := sha256.Sum256([]byte(flag))
 	return flag, hex.EncodeToString(sum[:])
+}
+
+// labFlagPrefix turns a slug into a short fragment so a leaked flag points at
+// the lab it came from. Generated flags only allow letters, digits, braces,
+// underscores and hyphens; dropping the slug's hyphens keeps the prefix tidy.
+func labFlagPrefix(slug string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(slug) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	prefix := b.String()
+	if prefix == "" {
+		prefix = "lab"
+	}
+	if len(prefix) > 12 {
+		prefix = prefix[:12]
+	}
+	return prefix
 }
 
 func machineName(sessionID string) string {

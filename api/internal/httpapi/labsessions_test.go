@@ -15,10 +15,10 @@ import (
 )
 
 func TestNewLabFlagIsUniqueAndFormatted(t *testing.T) {
-	pattern := regexp.MustCompile(`^SKLER\{b4ckup5_[0-9a-f]{24}\}$`)
+	pattern := regexp.MustCompile(`^SKLER\{authbypass_[0-9a-f]{24}\}$`)
 	seen := map[string]bool{}
 	for i := 0; i < 100; i++ {
-		raw, hash := newLabFlag()
+		raw, hash := newLabFlag("auth-bypass")
 		if !pattern.MatchString(raw) {
 			t.Fatalf("flag %q does not match the expected format", raw)
 		}
@@ -29,6 +29,22 @@ func TestNewLabFlagIsUniqueAndFormatted(t *testing.T) {
 			t.Fatalf("duplicate flag %q", raw)
 		}
 		seen[raw] = true
+	}
+}
+
+func TestLabFlagPrefix(t *testing.T) {
+	cases := map[string]string{
+		"auth-bypass":        "authbypass",
+		"cookiehijack":       "cookiehijack",
+		"web-exposed-backup": "webexposedba",
+		"HTB_Lab 01":         "htblab01",
+		"":                   "lab",
+		"!!!":                "lab",
+	}
+	for slug, want := range cases {
+		if got := labFlagPrefix(slug); got != want {
+			t.Fatalf("labFlagPrefix(%q) = %q, want %q", slug, got, want)
+		}
 	}
 }
 
