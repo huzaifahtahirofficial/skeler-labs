@@ -292,6 +292,10 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 		if finalFlag == "" {
 			return AdminLab{}, ErrFlagRequired
 		}
+	} else if in.LabType == "hosted" && (in.HostedProvider == "fly" || in.HostedProvider == "northflank") {
+		// Session-hosted labs prove the flag per container, so there is no
+		// static user/root pair to require here.
+		finalUser, finalRoot = existingUser, existingRoot
 	} else {
 		finalUser = in.UserFlagHash
 		if finalUser == "" {

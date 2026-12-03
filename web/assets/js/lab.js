@@ -93,7 +93,7 @@
     } else if (access.state === "scheduled") {
       chips.push('<span class="chip">' + S.icon("calendar") + "Scheduled</span>");
     }
-    if (lab.labType === "challenge") {
+    if (lab.runnable || lab.labType === "challenge") {
       chips.push('<span class="chip">' + S.icon("flag") + "Single flag</span>");
     } else if (lab.flagsReady) {
       chips.push('<span class="chip">' + S.icon("flag") + "User + root flags</span>");
@@ -125,7 +125,7 @@
       return '<button class="btn btn-primary" type="button" data-download>' +
         S.icon("download") + "Download</button>";
     }
-    if (lab.labType === "hosted" && lab.hosted) {
+    if (lab.labType === "hosted" && lab.hosted && !lab.runnable) {
       return '<a class="btn btn-primary" href="' + S.escape(lab.hosted.url) + '" target="_blank" rel="noopener noreferrer">' +
         S.icon("external") + "Launch</a>";
     }
@@ -360,6 +360,20 @@
         '<span class="stage-num">' + number + "</span>" +
         "<strong>" + S.escape(label) + "</strong>" + state +
       "</div>"
+    );
+  }
+
+  // Runnable labs prove a single per-session flag; there is no root stage.
+  function sessionFlagForm() {
+    return (
+      '<form class="flag-form" data-flag-form>' +
+        '<label for="flag">Submit flag</label>' +
+        '<input class="flag-input" id="flag" name="flag" type="text" placeholder="SKLER{...}" ' +
+          'autocomplete="off" spellcheck="false" required>' +
+        '<button class="btn btn-primary btn-block" type="submit">' + S.icon("flag") + "Submit flag</button>" +
+        '<p class="form-hint">Eight attempts per minute. One solve per account.</p>' +
+        '<div class="form-msg" data-flag-msg role="status"></div>' +
+      "</form>"
     );
   }
 
@@ -685,21 +699,30 @@
           "</figure>";
       }
     } else if (lab.labType === "hosted" && lab.hosted) {
+      const runnable = Boolean(lab.runnable);
       rows =
         row("Delivery", S.escape(type.label)) +
-        row("Provider", S.escape(lab.hosted.provider || "External")) +
+        (runnable
+          ? row("Provider", "Skeler") + row("Session", "Auto-expires")
+          : row("Provider", S.escape(lab.hosted.provider || "External"))) +
         row("Reward", points ? S.formatXP(points) : '<span class="muted">No XP</span>') +
         row("Released", S.escape(S.shortDate(lab.releaseDate))) +
         row("Solves", S.formatCount(lab.solves));
 
       if (open) {
-        action =
-          '<a class="btn btn-primary btn-block" href="' + S.escape(lab.hosted.url) + '" ' +
-            'target="_blank" rel="noopener noreferrer">' +
-            S.icon("external") + "Launch environment</a>" +
-          accessNote("globe",
-            "Runs on a third-party public instance. Nothing is hosted by Skeler and no data you enter is stored by us.") +
-          (lab.solved ? solvedPanel(lab) : flagPanel(lab));
+        if (lab.solved) {
+          action = solvedPanel(lab);
+        } else if (runnable) {
+          action = runtimePanel() + sessionFlagForm();
+        } else {
+          action =
+            '<a class="btn btn-primary btn-block" href="' + S.escape(lab.hosted.url) + '" ' +
+              'target="_blank" rel="noopener noreferrer">' +
+              S.icon("external") + "Launch environment</a>" +
+            accessNote("globe",
+              "Runs on a third-party public instance. Nothing is hosted by Skeler and no data you enter is stored by us.") +
+            flagPanel(lab);
+        }
       }
     } else if (lab.labType === "challenge") {
       rows =
@@ -720,19 +743,12 @@
         } else {
           action =
             (lab.runnable ? runtimePanel() : "") +
-            '<form class="flag-form" data-flag-form>' +
-              '<label for="flag">Submit flag</label>' +
-              '<input class="flag-input" id="flag" name="flag" type="text" placeholder="SKLER{...}" ' +
-                'autocomplete="off" spellcheck="false" required>' +
-              '<button class="btn btn-primary btn-block" type="submit">' + S.icon("flag") + "Submit flag</button>" +
-              '<p class="form-hint">Eight attempts per minute. One solve per account.</p>' +
-              '<div class="form-msg" data-flag-msg role="status"></div>' +
-            "</form>";
+            sessionFlagForm();
         }
       }
     }
 
-    if (lab.labType !== "challenge") {
+    if (lab.labType !== "challenge" && !lab.runnable) {
       rows += row("Flags",
         '<span class="flag-pair">' +
           '<span class="' + (lab.userSolved ? "is-done" : "") + '">User ' +

@@ -369,10 +369,12 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		p.HostedURL, p.HostedProvider = "", ""
 		p.Flag = ""
 	case "hosted":
-		if !isHTTPURL(p.HostedURL) {
-			return store.AdminLabInput{}, "Hosted labs need an http(s) launch URL."
+		// fly and northflank are session runtimes: the API builds a container
+		// per operator, so there is no fixed launch URL and no static flags.
+		if !sessionHosted(p.LabType, p.HostedProvider) && !isHTTPURL(p.HostedURL) {
+			return store.AdminLabInput{}, "Hosted labs need an http(s) launch URL unless the provider is fly or northflank."
 		}
-		if isCreate && (p.UserFlag == "" || p.RootFlag == "") {
+		if isCreate && !sessionHosted(p.LabType, p.HostedProvider) && (p.UserFlag == "" || p.RootFlag == "") {
 			return store.AdminLabInput{}, "Hosted labs need both a user flag and a root flag."
 		}
 		p.DownloadURL, p.DownloadFormat, p.DownloadSizeMB, p.DownloadSHA256 = "", "", 0, ""
@@ -465,6 +467,12 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 
 func isHTTPURL(raw string) bool {
 	return strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://")
+}
+
+// sessionHosted reports whether a hosted lab is served by the session
+// orchestrator rather than a fixed external URL.
+func sessionHosted(labType, provider string) bool {
+	return labType == "hosted" && (provider == "fly" || provider == "northflank")
 }
 
 // isThumbnailURL accepts an absolute http(s) image link or a site-relative

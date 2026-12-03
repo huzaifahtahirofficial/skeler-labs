@@ -1980,8 +1980,11 @@
       return (
         uploadSwitch +
         inputField("hostedUrl", "Launch URL", d.hostedUrl, 'placeholder="https://target.example.com" spellcheck="false"') +
-        inputField("hostedProvider", "Provider", d.hostedProvider, 'placeholder="Self-hosted, cloud range, …"') +
-        dualFlagFields(d)
+        inputField("hostedProvider", "Provider", d.hostedProvider, 'placeholder="Self-hosted, cloud range, fly, northflank"') +
+        (isSessionHosted(d)
+          ? '<p class="form-hint">Session runtimes (<code>fly</code>, <code>northflank</code>) build a disposable ' +
+            "container per operator, so the launch URL and static flags are optional.</p>"
+          : dualFlagFields(d))
       );
     }
     return (
@@ -2513,6 +2516,10 @@
     }
   }
 
+  function isSessionHosted(p) {
+    return p.labType === "hosted" && (p.hostedProvider === "fly" || p.hostedProvider === "northflank");
+  }
+
   function validatePayload(p, editing) {
     if (!SLUG_RE.test(p.slug)) {
       return "Slug must be 2–81 lowercase letters, digits or hyphens and start with a letter or digit.";
@@ -2524,13 +2531,13 @@
     if (p.labType === "download" && !p.downloadFormat) {
       return "Download labs need a format (for example OVA or Docker Compose).";
     }
-    if (p.labType === "hosted" && !/^https?:\/\//.test(p.hostedUrl)) {
-      return "Hosted labs need an http(s) launch URL.";
+    if (p.labType === "hosted" && !isSessionHosted(p) && !/^https?:\/\//.test(p.hostedUrl)) {
+      return "Hosted labs need an http(s) launch URL unless the provider is fly or northflank.";
     }
     if (p.labType === "challenge" && !editing && !p.flag) {
       return "A challenge needs a flag on creation.";
     }
-    if (p.labType !== "challenge" && !editing && (!p.userFlag || !p.rootFlag)) {
+    if (p.labType !== "challenge" && !isSessionHosted(p) && !editing && (!p.userFlag || !p.rootFlag)) {
       return "Download and hosted labs need a user flag and a root flag on creation.";
     }
     return "";
