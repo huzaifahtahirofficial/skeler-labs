@@ -90,10 +90,12 @@ These labs publish an interactive terminal instead of a web page. The public
 listener is a small Node token gate on 8080; `ttyd` binds loopback `8081` and
 runs the lab shell, and the vulnerable service binds loopback behind it.
 
-- `openline` — `ttyd` → `telnet 127.0.0.1 2323` → `inetutils-telnetd` with the
-  weak `operator` / `operator` login. The proof is `/home/operator/flag.txt`.
-  Debian's `inetutils-telnetd` has no standalone mode, so `xinetd` owns
-  loopback `2323` and hands each connection to telnetd the way inetd would.
+- `openline` — `ttyd` → `bash` as the unprivileged `analyst` account (nmap and
+  telnet installed) → `telnet 127.0.0.1 2323` → `inetutils-telnetd` with the
+  weak `operator` / `operator` login. The proof is `/home/operator/flag.txt`,
+  which the analyst shell cannot read. Debian's `inetutils-telnetd` has no
+  standalone mode, so `xinetd` owns loopback `2323` and hands each connection
+  to telnetd the way inetd would.
 - `anondrop` — `ttyd` → `bash` → `ftp localhost 2121` → `vsftpd` with
   anonymous login. The proof is `/srv/ftp/pub/flag.txt`, owned by the `ftp`
   account, so the operator shell can only read it through the service.
@@ -139,9 +141,10 @@ LAB_TTL_SECONDS=600 sh entrypoint.sh
 ```
 
 Open `http://localhost:8080/?token=0123456789abcdef0123456789abcdef`; without
-the token the URL returns 403. At the terminal: `openline` takes
-`operator` / `operator`; `anondrop` takes `ftp localhost 2121` with any
-anonymous password; `memoryleak` takes `redis-cli` then `GET flag`.
+the token the URL returns 403. At the terminal: `openline` drops into the
+analyst shell (run `nmap -sT -p- 127.0.0.1`, then `telnet 127.0.0.1 2323` and
+sign in as `operator` / `operator`); `anondrop` takes `ftp localhost 2121` with
+any anonymous password; `memoryleak` takes `redis-cli` then `GET flag`.
 
 
 ## Run it locally

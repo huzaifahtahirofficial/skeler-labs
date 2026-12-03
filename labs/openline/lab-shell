@@ -1,0 +1,10 @@
+#!/bin/sh
+# ttyd starts the child with the container's root-owned environment, so set the
+# analyst home explicitly before handing over to the shell.
+cd /home/analyst 2>/dev/null || cd /tmp
+HOME=/home/analyst
+USER=analyst
+LOGNAME=analyst
+export HOME USER LOGNAME
+cat /etc/lab-banner
+exec bash -l

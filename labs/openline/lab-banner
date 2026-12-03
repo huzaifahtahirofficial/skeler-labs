@@ -1,0 +1,16 @@
+OpenLine - Meridian maintenance host
+--------------------------------------------------------------
+This box still runs the old maintenance line on loopback. Scan
+for it, then sign in with the operator pair.
+
+  nmap -sT -p- 127.0.0.1
+
+The line is cleartext telnet:
+
+  telnet 127.0.0.1 2323
+    login: operator
+    password: operator
+
+Once you are on the operator account, the proof is in that home
+directory. This shell runs as a different account, so it cannot
+read it directly.
