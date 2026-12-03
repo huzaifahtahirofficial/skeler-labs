@@ -24,31 +24,73 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Render deploy
+      # The service is looked up by the blueprint name instead of trusting a
+      # pasted RENDER_SERVICE_ID. The ID is not part of the onrender.com
+      # hostname, and a wrong value shows up as "404 not found: service".
+      - name: Resolve the Render service and trigger a deploy
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+          # Optional repository variable, defaults to the render.yaml name.
+          RENDER_SERVICE_NAME: ${{ vars.RENDER_SERVICE_NAME }}
         run: |
-          if [ -z "$RENDER_API_KEY" ] || [ -z "$RENDER_SERVICE_ID" ]; then
-            echo "RENDER_API_KEY and RENDER_SERVICE_ID repository secrets are required." >&2
-            echo "To set them, go to: https://github.com/huzaifahtahirofficial/skeler-labs/settings/secrets/actions" >&2
-            echo "Get RENDER_API_KEY from Render dashboard (Account Settings → API Keys)" >&2
-            echo "Get RENDER_SERVICE_ID from Render service URL (e.g., https://api.skeler-labs.onrender.com → s123456789abcdef)" >&2
+          set -euo pipefail
+
+          if [ -z "${RENDER_API_KEY}" ]; then
+            echo "::error::RENDER_API_KEY is not set. Add it under Settings → Secrets and variables → Actions."
             exit 1
           fi
-          echo "Triggering Render deploy for service: ${RENDER_SERVICE_ID}"
+
+          service_name="${RENDER_SERVICE_NAME:-skeler-labs-api}"
+
+          lookup=$(curl -sS -w '\n%{http_code}' -G \
+            "https://api.render.com/v1/services" \
+            --data-urlencode "name=${service_name}" \
+            --data-urlencode "limit=100" \
+            -H "Authorization: Bearer ${RENDER_API_KEY}" \
+            -H "Accept: application/json")
+          lookup_status=$(printf '%s' "$lookup" | tail -n1)
+          lookup_body=$(printf '%s' "$lookup" | sed '$d')
+
+          if [ "$lookup_status" != "200" ]; then
+            echo "::error::Render rejected the service lookup (HTTP ${lookup_status})."
+            echo "$lookup_body"
+            if [ "$lookup_status" = "401" ]; then
+              echo "RENDER_API_KEY is invalid or was revoked; create a new one under Account Settings → API Keys."
+            fi
+            exit 1
+          fi
+
+          service_id=$(printf '%s' "$lookup_body" | jq -r --arg name "$service_name" \
+            '[.[]? | .service | select(.name == $name)][0].id // empty')
+
+          if [ -z "$service_id" ]; then
+            echo "::error::No Render service named '${service_name}' is visible to this API key."
+            echo "Services this key can see:"
+            printf '%s' "$lookup_body" | jq -r '.[]? | "  \(.service.name) (\(.service.id))"' || true
+            echo "If the service has a different name, set a repository variable RENDER_SERVICE_NAME."
+            exit 1
+          fi
+
+          echo "Resolved ${service_name} -> ${service_id}"
+
           response=$(curl -sS -w '\n%{http_code}' -X POST \
-            "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/deploys" \
+            "https://api.render.com/v1/services/${service_id}/deploys" \
             -H "Authorization: Bearer ${RENDER_API_KEY}" \
             -H "Content-Type: application/json" \
+            -H "Accept: application/json" \
             -d '{"clearCache":"do_not_clear"}')
           status=$(printf '%s' "$response" | tail -n1)
           body=$(printf '%s' "$response" | sed '$d')
+
           echo "HTTP ${status}"
           echo "$body"
+
           # Render answers 201 for a new deploy and 202 when one is already
           # queued for this service. Anything else means the trigger failed.
           case "$status" in
-            201|202) echo "Deploy triggered successfully"; ;;
-            *) echo "Failed to trigger deploy. Check Render API response above."; exit 1 ;;
+            201|202) echo "Deploy triggered." ;;
+            *)
+              echo "::error::Render refused the deploy (HTTP ${status})."
+              exit 1
+              ;;
           esac
