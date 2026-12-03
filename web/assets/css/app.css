@@ -2842,6 +2842,7 @@ kbd {
 }
 
 .method.post { border-color: var(--red-line); background: var(--red-soft); color: var(--red-bright); }
+.method.delete { border-color: var(--red-line); color: var(--red-bright); }
 .method.patch { border-color: var(--line); color: var(--white); }
 
 .api-group-note {

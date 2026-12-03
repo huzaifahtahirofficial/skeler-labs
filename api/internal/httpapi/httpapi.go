@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/skelersecurity/skeler-labs/internal/config"
+	"github.com/skelersecurity/skeler-labs/internal/fly"
 	"github.com/skelersecurity/skeler-labs/internal/mailer"
+	"github.com/skelersecurity/skeler-labs/internal/northflank"
 	"github.com/skelersecurity/skeler-labs/internal/storage"
 	"github.com/skelersecurity/skeler-labs/internal/store"
 )
@@ -32,6 +34,12 @@ type API struct {
 	// storage is nil when the R2 credentials are absent. Downloads then fall
 	// back to download_url entries only.
 	storage *storage.R2
+	// fly is the Machines API client. It may be disabled even when the image
+	// is configured; FlyLabsEnabled is the authoritative gate.
+	fly *fly.Client
+	// northflank is the paid deployment-service client. It may be disabled even
+	// when an image is configured; NorthflankLabsEnabled is the gate.
+	northflank *northflank.Client
 
 	// mailDrain is single-flight so concurrent payment submissions do not all
 	// run their own delivery pass; mailDrainAgain requests one more pass when a
@@ -62,6 +70,12 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 		limiter:   newLimiter(),
 		ticketKey: newTicketKey(),
 		storage:   payloads,
+		fly:       fly.New(fly.Options{Token: cfg.FlyAPIToken, BaseURL: cfg.FlyAPIBaseURL}),
+		northflank: northflank.New(northflank.Options{
+			APIKey:    cfg.NorthflankAPIKey,
+			BaseURL:   cfg.NorthflankAPIBaseURL,
+			ProjectID: cfg.NorthflankProjectID,
+		}),
 		mailer: mailer.New(mailer.Options{
 			From:        cfg.MailFrom,
 			RelayURL:    cfg.MailRelayURL,
@@ -85,6 +99,9 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/labs/{slug}/submit", a.requireAuth(a.handleSubmit))
 	mux.HandleFunc("POST /api/labs/{slug}/complete", a.requireAuth(a.handleComplete))
 	mux.HandleFunc("POST /api/labs/{slug}/rate", a.requireAuth(a.handleRateLab))
+	mux.HandleFunc("POST /api/labs/{slug}/session", a.requireAuth(a.handleCreateLabSession))
+	mux.HandleFunc("GET /api/labs/sessions/{id}", a.requireAuth(a.handleGetLabSession))
+	mux.HandleFunc("DELETE /api/labs/sessions/{id}", a.requireAuth(a.handleStopLabSession))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
@@ -166,6 +183,23 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	// arrive; the worker is a no-op when the outbox is empty.
 	go a.drainMailQueue(context.Background())
 
+	flyLabs := cfg.FlyLabsEnabled() && a.fly.Enabled()
+	northflankLabs := cfg.NorthflankLabsEnabled() && a.northflank.Enabled()
+	if flyLabs || northflankLabs {
+		slog.Info("lab hosting enabled",
+			"tier", cfg.AppTier,
+			"fly_slots", cfg.FlyLabSlots, "fly_region", cfg.FlyLabRegion,
+			"fly_ttl", cfg.FlyLabTTL.String(), "fly_image", cfg.FlyLabImage,
+			"northflank_project", cfg.NorthflankProjectID,
+			"northflank_plan", cfg.NorthflankDeploymentPlan,
+			"northflank_ttl", cfg.NorthflankLabTTL.String(),
+			"northflank_image", cfg.NorthflankLabImage)
+		go a.runLabWorkers(context.Background())
+	} else if cfg.FlyAPIToken != "" || cfg.FlyLabImage != "" || len(cfg.FlyLabSlots) > 0 ||
+		cfg.NorthflankAPIKey != "" || cfg.NorthflankProjectID != "" {
+		slog.Warn("lab hosting disabled: configure Fly (FLY_API_TOKEN, FLY_LAB_IMAGE, FLY_LAB_SLOTS) or Northflank (NORTHFLANK_API_KEY, NORTHFLANK_PROJECT_ID, NORTHFLANK_LAB_IMAGE)")
+	}
+
 	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, a.withAuth(mux))))
 }
 
@@ -220,6 +254,9 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/labs/{slug}/submit (bearer)",
 			"POST /api/labs/{slug}/complete (bearer)",
 			"POST /api/labs/{slug}/rate (bearer)",
+			"POST /api/labs/{slug}/session (bearer)",
+			"GET /api/labs/sessions/{id} (bearer)",
+			"DELETE /api/labs/sessions/{id} (bearer)",
 			"GET /api/community",
 			"GET /api/admin/users (admin)",
 			"PATCH /api/admin/users/{id} (admin)",
@@ -556,6 +593,11 @@ func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, store.ErrFlagsMissing) {
 		writeError(w, http.StatusConflict, "flags_missing", "This lab's flags have not been configured yet.")
+		return
+	}
+	if errors.Is(err, store.ErrSessionNotRunning) {
+		writeError(w, http.StatusConflict, "session_not_running",
+			"Start this lab before submitting its flag. The proof is generated per live session.")
 		return
 	}
 	if errors.Is(err, store.ErrUserFlagFirst) {

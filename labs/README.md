@@ -1,0 +1,284 @@
+# Skeler Labs - lab images (Fly.io free queue + Northflank paid containers)
+
+This directory holds the disposable lab images. The first one is
+`web-exposed-backup`, a static nginx lab that fits the Fly.io **Free plan**.
+Free sessions run it in Fly slot apps; paid sessions run the same image as a
+dedicated Northflank deployment service.
+
+## Why a web lab first, not SSH
+
+The $0 architecture in the original blueprint has three hard blockers for a
+raw SSH/Telnet/FTP lab:
+
+1. **Raw TCP needs a dedicated IPv4.** Fly's shared IPv4 only routes HTTP on
+   ports 80/443 (or TLS with SNI on another port). A raw `ssh host -p 30022`
+   connection needs a dedicated IPv4, which is **$2/month and not available on
+   the Free plan**.
+2. **`ports[].port: 10000` is not random.** The port is part of the app's
+   shared public endpoint; every machine in the same app on port 10000 is
+   load-balanced behind that one port. It does not give each user their own
+   port.
+3. **The Free plan allows 3 Machines.** It can serve hundreds of users
+   *sequentially* through a queue, but not hundreds *concurrently*.
+
+A web lab uses the free shared IPv4, free `*.fly.dev` TLS, and the Fly HTTP
+proxy. No port allocator, no dedicated IP, no collision. It also has no shell
+or RCE, so it cannot be used as a pivot.
+
+SSH/Telnet/FTP labs can come later, on Pay As You Go, or behind a single TCP
+gateway, or as a browser terminal over HTTPS. They are not a $0-first lab.
+
+## What is in this image
+
+```
+labs/web-exposed-backup/
+  Dockerfile          nginx:alpine, TTL timeout, healthcheck
+  entrypoint.sh       injects the per-session flag, then runs nginx
+  nginx.conf          autoindex on, dotfiles intentionally not denied
+  fly.toml            sin region, 256 MB, smoke-test config
+  site/
+    index.html        staging portal, links to /backup/
+    .env              fake staging credentials (intentionally exposed)
+    backup/
+      db.sql          fake pg_dump with the __LAB_FLAG__ placeholder
+      deploy-notes.txt
+```
+
+The image ships `__LAB_FLAG__`, not a live flag. At Machine start,
+`entrypoint.sh` rewrites `/usr/share/nginx/html/backup/db.sql` from the
+`LAB_FLAG` environment variable, then starts nginx under `timeout`. The Go API
+generates a fresh flag for every session, passes it to the Machine, and stores
+only its SHA-256 in `lab_sessions.flag_sha256`. The raw flag is never returned by
+the API or written to Postgres.
+
+For a local demo, supply a flag that matches `SKLER{...}` yourself.
+
+## Run it locally
+
+Docker is not installed on this machine, so these are the commands to run where
+Docker is available:
+
+```sh
+cd labs/web-exposed-backup
+docker build -t skeler-lab-web-exposed-backup:dev .
+docker run --rm -p 8080:8080 \
+  -e LAB_FLAG='SKLER{local_demo_only}' \
+  -e LAB_TTL_SECONDS=600 \
+  skeler-lab-web-exposed-backup:dev
+```
+
+Open:
+
+- `http://localhost:8080/` - staging portal
+- `http://localhost:8080/backup/` - directory listing (the bug)
+- `http://localhost:8080/backup/db.sql` - dump with the flag
+- `http://localhost:8080/.env` - fake credentials
+
+The container exits by itself after `LAB_TTL_SECONDS` (default 2100 seconds;
+the Go API sets this per Machine).
+
+## Build and push the image
+
+Production image builds run in GitHub Actions. See
+[`DEPLOYMENT.md`](../DEPLOYMENT.md),
+[`NORTHFLANK_DEPLOYMENT.md`](../NORTHFLANK_DEPLOYMENT.md), and
+`.github/workflows/deploy-labs.yml`. The workflow creates the slot apps,
+allocates their shared IPs, builds once on Fly's remote builder, pushes
+`registry.fly.io/skeler-lab-slot-1:web-exposed-backup`, and publishes the same
+image to GHCR as
+`ghcr.io/huzaifahtahirofficial/skeler-labs/web-exposed-backup:web-exposed-backup`
+without leaving a Machine running. The GHCR package must be public so
+Northflank can pull it for paid sessions.
+
+The manual commands below are only a fallback/smoke-test path. You do not need
+local Docker either way; Fly can build remotely and push to its registry:
+
+```sh
+cd labs/web-exposed-backup
+fly auth login
+fly apps create skeler-lab-exposed-backup
+fly ips allocate-v4 --shared -a skeler-lab-exposed-backup
+fly ips allocate-v6 -a skeler-lab-exposed-backup
+
+# Build in Fly's builder and push to registry.fly.io (no deploy yet).
+# Copy the image reference printed by the builder and use it as FLY_LAB_IMAGE.
+fly deploy --build-only --push -a skeler-lab-exposed-backup
+
+# Optional smoke test: one machine, then the URL https://skeler-lab-exposed-backup.fly.dev
+fly deploy --ha=false -a skeler-lab-exposed-backup
+fly machines list -a skeler-lab-exposed-backup
+# Destroy the smoke-test machine afterwards. The Free plan counts it against
+# the same 3-Machine limit as the production slots.
+fly machines destroy <machine-id> -a skeler-lab-exposed-backup --force
+```
+
+To push with local Docker instead:
+
+```sh
+fly auth docker
+docker build -t registry.fly.io/skeler-lab-exposed-backup:latest .
+docker push registry.fly.io/skeler-lab-exposed-backup:latest
+```
+
+## Production orchestration: slot apps
+
+Do not create one app per session and do not put every user in one app.
+
+Pre-create **3 apps** (the Free plan's machine limit), one per slot:
+
+```
+skeler-lab-slot-1
+skeler-lab-slot-2
+skeler-lab-slot-3
+```
+
+Allocate a shared IPv4 and IPv6 to each **once**:
+
+```sh
+for n in 1 2 3; do
+  fly ips allocate-v4 --shared -a "skeler-lab-slot-$n"
+  fly ips allocate-v6 -a "skeler-lab-slot-$n"
+done
+```
+
+Each active user gets one machine in a free slot, and the public URL is:
+
+```
+https://skeler-lab-slot-1.fly.dev
+```
+
+The slot lease is tracked in Postgres (`lab_sessions.slot_app`,
+`machine_id`, `id`, `expires_at`). When the machine exits and `auto_destroy`
+deletes it, the reaper closes the row and the slot is free again. No
+app/DNS/certificate churn per session.
+
+## Correct Machine create payload
+
+This replaces the blueprint's `port: 10000` payload:
+
+```json
+{
+  "name": "lab-<12 hex chars of session_id>",
+  "region": "sin",
+  "config": {
+    "image": "registry.fly.io/skeler-lab-slot-1:web-exposed-backup",
+    "guest": { "cpu_kind": "shared", "cpus": 1, "memory_mb": 256 },
+    "auto_destroy": true,
+    "restart": { "policy": "no" },
+    "env": {
+      "LAB_FLAG": "SKLER{b4ckup5_<per-session-random>}",
+      "LAB_TTL_SECONDS": "2100",
+      "LAB_SESSION": "<session_id>",
+      "LAB_USER": "<user_uuid>",
+      "LAB_SLUG": "web-exposed-backup"
+    },
+    "services": [
+      {
+        "protocol": "tcp",
+        "internal_port": 8080,
+        "autostart": true,
+        "autostop": "off",
+        "ports": [
+          { "port": 80, "handlers": ["http"], "force_https": true },
+          { "port": 443, "handlers": ["tls", "http"] }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Then poll `GET /v1/apps/skeler-lab-slot-1/machines/<id>` until `state` is
+`started` (the Go client does this every two seconds with a 90-second ceiling).
+Return `https://skeler-lab-slot-1.fly.dev` to the frontend. Do **not** return
+`private_ip`; that is the 6PN address and is not reachable from the user's
+machine. The user connects through the app's shared IP / hostname.
+
+The env-based flag injection keeps the image clean. `config.files` with a
+base64 `raw_value` is an alternative, but it duplicates the whole dump per
+session and makes it easier to accidentally log the proof. Environment values
+are only visible inside the Machine.
+
+For a paid 512 MB / 3-hour lab, use the same payload with:
+
+```json
+"guest": { "cpu_kind": "shared", "cpus": 1, "memory_mb": 512 },
+"env": { "LAB_TTL_SECONDS": "10800", ... }
+```
+
+## Free-plan guardrails (important)
+
+The $5 is a monthly **allowance**, not a hard cap. If usage crosses $5, Fly
+moves the organization to Pay As You Go and bills the whole month at standard
+rates from the first cent. There is no "stop at $5" switch.
+
+Add all of these:
+
+1. **Hard concurrency guard.** Max 3 active labs on Free. Queue or reject
+   beyond that. `user.ActiveLabs < 1` only limits one user; you also need a
+   global count.
+2. **Hard monthly minute budget.** Roughly 1,200 machine-hours is about
+   $4.30-4.60 at 256 MB in `sin`. Stop creating labs at the cap and show
+   "capacity full - upgrade".
+3. **Reaper every 10 minutes.** List machines in each slot app; delete any
+   machine older than `TTL + 300s` with `DELETE ...?force=true`. `created_at`
+   is the reliable clock, not `updated_at`.
+4. **Spend alert** in the Fly dashboard at $3 and $4.50.
+5. **Per-session flags.** Generate the flag server-side, inject it, store the
+   hash, and verify on submit.
+
+Cost sanity check for `sin` (256 MB shared): about **$2.60-2.80/month** of
+continuous runtime, so about **$0.0036/hour**. A 30-minute free lab is about
+**$0.0018**. Fifty 30-minute sessions are about **$0.09**, not $0.05, but the
+same order of magnitude. The 3-machine cap, not the $5, is the real Free-plan
+limit.
+
+## Use the existing email verification, not phone OTP
+
+SMS OTP is not free and adds a vendor plus per-message cost, especially for
+Pakistan. This repo already has email verification (`011_email_verification`,
+the mailer, and `verify-email.html`). Gate lab creation on the existing
+verified-email flag instead of building `PhoneVerified`. Add phone verification
+later only if a paid tier needs it.
+
+## Safety rules for future lab images
+
+The static web lab is safe by construction: no shell, no upload, no RCE, no
+outbound requests. Do not relax that for SSH/Telnet/FTP or RCE labs without:
+
+- blocking outbound traffic and the 6PN private network inside the machine;
+- blocking SMTP ports so the lab cannot send spam;
+- running the vulnerable service as an unprivileged user where possible;
+- per-session credentials, no shared persistent volumes;
+- `auto_destroy`, `restart: "no"`, a TTL, and the reaper;
+- a separate Fly organization if possible, because abuse from the lab IPs can
+  get the whole account banned.
+
+## Orchestration status
+
+The Go API now implements:
+
+1. verified-email gate and a per-account rate limit;
+2. atomic slot leasing and a Postgres-backed queue (`lab_sessions`), capped at
+   three slots and one live session per account;
+3. a fresh flag per session, with only the SHA-256 stored;
+4. stale-machine cleanup before launch, Machine create, poll to `started`, and
+   URL return;
+5. a 15-second queue promoter and a 10-minute reaper;
+6. `GET`/`DELETE /api/labs/sessions/{id}` for polling and early teardown;
+7. session-flag verification in `POST /api/labs/{slug}/submit`;
+8. start, queue, cancel, and open controls on the lab page (`web/assets/js/lab.js`);
+9. tier routing: free accounts stay on the Fly queue, while paying accounts and
+   admins get a dedicated Northflank deployment when it is configured.
+
+The GitHub Actions workflow (`.github/workflows/deploy-labs.yml`) now handles
+the first infrastructure step: it creates the three slot apps, allocates a
+shared IPv4 and IPv6 on each, and publishes the image without leaving a Machine
+running. Remaining deployment work:
+
+1. set `FLY_API_TOKEN`, `FLY_LAB_IMAGE`, and `FLY_LAB_SLOTS` on Render, then run
+   the workflow from the Actions tab;
+2. set `NORTHFLANK_API_KEY`, `NORTHFLANK_PROJECT_ID`, and
+   `NORTHFLANK_LAB_IMAGE` to enable paid sessions, following
+   [`NORTHFLANK_DEPLOYMENT.md`](../NORTHFLANK_DEPLOYMENT.md);
+3. add a monthly machine-hour budget guard before opening registration widely.

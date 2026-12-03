@@ -4,7 +4,9 @@ name: Deploy API
 # from GitHub Actions instead. Only API-affecting changes rebuild the service.
 on:
   push:
-    branches: [master]
+    # `master` is the current default branch; `main` is included so a future
+    # default-branch rename does not silently stop API deploys.
+    branches: [main, master]
     paths:
       - "api/**"
       - "render.yaml"

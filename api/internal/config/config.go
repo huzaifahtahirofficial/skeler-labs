@@ -4,7 +4,9 @@ package config
 import (
 	"bufio"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Config is the complete runtime configuration for the API.
@@ -57,12 +59,60 @@ type Config struct {
 	R2SecretAccessKey string
 	R2Bucket          string
 	R2Jurisdiction    string
+
+	// AppTier selects which hosting path this deployment serves. "free" (the
+	// default) keeps free accounts on the Fly slot queue and, when Northflank
+	// is configured, gives paying accounts a dedicated Northflank container.
+	// "paid" turns the deployment into a paid-only host: only premium accounts
+	// (and admins) may start sessions, and every session uses Northflank.
+	AppTier string
+
+	// Fly hosts the disposable lab Machines. Lab hosting is disabled unless
+	// both FlyAPIToken and FlyLabImage are set and at least one slot app is
+	// configured. Slots are pre-created apps with shared IPv4/IPv6, never apps
+	// created per session.
+	FlyAPIToken     string
+	FlyAPIBaseURL   string
+	FlyLabImage     string
+	FlyLabSlots     []string
+	FlyLabRegion    string
+	FlyLabMemoryMB  int
+	FlyLabCPUs      int
+	FlyLabTTL       time.Duration
+	FlyStartTimeout time.Duration
+	// FlyQueueEstimate is the advertised wait per queued session. It is only a
+	// hint; the allocator still hands out real slots as they free up.
+	FlyQueueEstimate time.Duration
+
+	// Northflank hosts dedicated paid labs. Each session becomes one short
+	// lived deployment service created from a public image. It is disabled
+	// unless the API key, project and image are all configured.
+	NorthflankAPIKey         string
+	NorthflankAPIBaseURL     string
+	NorthflankProjectID      string
+	NorthflankLabImage       string
+	NorthflankDeploymentPlan string
+	NorthflankLabInstances   int
+	NorthflankLabTTL         time.Duration
+	NorthflankStartTimeout   time.Duration
 }
 
-// Load reads configuration from the process environment, falling back to a
-// local .env file when one exists. Existing environment variables always win.
+// Hosting providers used by lab_sessions.provider and the routing helpers.
+const (
+	ProviderFly        = "fly"
+	ProviderNorthflank = "northflank"
+)
+
+// Load reads configuration from the process environment, falling back to
+// .env.local and then .env when they exist. Existing environment variables
+// always win, and .env.local takes precedence over .env. Parent-directory
+// candidates keep a repository-root .env.local working when the API is started
+// from the api directory.
 func Load() Config {
+	loadDotEnv(".env.local")
+	loadDotEnv("../.env.local")
 	loadDotEnv(".env")
+	loadDotEnv("../.env")
 
 	version := os.Getenv("APP_VERSION")
 	if version == "" {
@@ -101,7 +151,94 @@ func Load() Config {
 		R2SecretAccessKey: strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY")),
 		R2Bucket:          strings.TrimSpace(os.Getenv("R2_BUCKET")),
 		R2Jurisdiction:    strings.TrimSpace(os.Getenv("R2_JURISDICTION")),
+
+		FlyAPIToken:      strings.TrimSpace(os.Getenv("FLY_API_TOKEN")),
+		FlyAPIBaseURL:    env("FLY_API_BASE_URL", "https://api.machines.dev/v1"),
+		FlyLabImage:      strings.TrimSpace(os.Getenv("FLY_LAB_IMAGE")),
+		FlyLabSlots:      flyLabSlots(os.Getenv("FLY_LAB_SLOTS")),
+		FlyLabRegion:     env("FLY_LAB_REGION", "sin"),
+		FlyLabMemoryMB:   envInt("FLY_LAB_MEMORY_MB", 256),
+		FlyLabCPUs:       envInt("FLY_LAB_CPUS", 1),
+		FlyLabTTL:        time.Duration(envInt("FLY_LAB_TTL_SECONDS", 2100)) * time.Second,
+		FlyStartTimeout:  time.Duration(envInt("FLY_LAB_START_TIMEOUT_SECONDS", 90)) * time.Second,
+		FlyQueueEstimate: time.Duration(envInt("FLY_LAB_QUEUE_ESTIMATE_SECONDS", 300)) * time.Second,
+
+		AppTier:                  strings.ToLower(env("APP_TIER", "free")),
+		NorthflankAPIKey:         firstEnv("NORTHFLANK_API_KEY", "NPRTHFLANK_API", "NOTHFLANK_API"),
+		NorthflankAPIBaseURL:     env("NORTHFLANK_API_BASE_URL", "https://api.northflank.com/v1"),
+		NorthflankProjectID:      strings.TrimSpace(os.Getenv("NORTHFLANK_PROJECT_ID")),
+		NorthflankLabImage:       strings.TrimSpace(os.Getenv("NORTHFLANK_LAB_IMAGE")),
+		NorthflankDeploymentPlan: env("NORTHFLANK_DEPLOYMENT_PLAN", "nf-compute-20"),
+		NorthflankLabInstances:   envInt("NORTHFLANK_LAB_INSTANCES", 1),
+		NorthflankLabTTL:         time.Duration(envInt("NORTHFLANK_LAB_TTL_SECONDS", 2100)) * time.Second,
+		NorthflankStartTimeout:   time.Duration(envInt("NORTHFLANK_START_TIMEOUT_SECONDS", 120)) * time.Second,
 	}
+}
+
+// FlyLabsEnabled reports whether the API can create and manage lab machines.
+func (c Config) FlyLabsEnabled() bool {
+	return c.FlyAPIToken != "" && c.FlyLabImage != "" && len(c.FlyLabSlots) > 0
+}
+
+// NorthflankLabsEnabled reports whether paid, dedicated lab containers can be
+// created. An empty project or image keeps the paid path disabled instead of
+// failing every launch.
+func (c Config) NorthflankLabsEnabled() bool {
+	return c.NorthflankAPIKey != "" &&
+		c.NorthflankProjectID != "" &&
+		c.NorthflankLabImage != ""
+}
+
+// PaidTier reports whether this deployment is a paid-only host. Free accounts
+// are then rejected with an upgrade message instead of being placed on the Fly
+// queue.
+func (c Config) PaidTier() bool {
+	return c.AppTier == "paid"
+}
+
+// LabProviderFor chooses the hosting provider for one account. On the default
+// free tier, paying accounts bypass the Fly queue and get a dedicated
+// Northflank container when the paid path is configured; everyone else uses a
+// Fly slot. On a paid-only deployment, only premium accounts and admins are
+// routed, and always to Northflank.
+func (c Config) LabProviderFor(premium, admin bool) string {
+	paid := premium || admin
+	northflank := c.NorthflankLabsEnabled()
+
+	if c.PaidTier() {
+		if paid && northflank {
+			return ProviderNorthflank
+		}
+		return ""
+	}
+
+	if paid && northflank {
+		return ProviderNorthflank
+	}
+	if c.FlyLabsEnabled() {
+		return ProviderFly
+	}
+	return ""
+}
+
+// LabStartTimeout is the advertised launch window for the chosen provider.
+func (c Config) LabStartTimeout(provider string) time.Duration {
+	if provider == ProviderNorthflank {
+		return c.NorthflankStartTimeout
+	}
+	return c.FlyStartTimeout
+}
+
+func envInt(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
 }
 
 func env(key, fallback string) string {
@@ -109,6 +246,40 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// firstEnv returns the first non-empty environment variable among keys. This
+// keeps legacy/local aliases working without exposing their values.
+func firstEnv(keys ...string) string {
+	for _, key := range keys {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// maxFlyLabSlots is a hard safety cap, not just a default. The Fly Free plan
+// only includes three concurrent Machines; a fourth launch can start billing
+// the whole account. Keep the cap in code so a misconfigured environment
+// cannot exceed the free allowance.
+const maxFlyLabSlots = 3
+
+func flyLabSlots(raw string) []string {
+	parts := splitList(raw)
+	out := make([]string, 0, min(len(parts), maxFlyLabSlots))
+	seen := map[string]bool{}
+	for _, slot := range parts {
+		if seen[slot] {
+			continue
+		}
+		seen[slot] = true
+		out = append(out, slot)
+		if len(out) == maxFlyLabSlots {
+			break
+		}
+	}
+	return out
 }
 
 func splitList(raw string) []string {

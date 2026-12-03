@@ -18,7 +18,9 @@
   const relatedEl = document.querySelector("[data-related]");
 
   const slug = S.param("slug", "");
+  const RUNTIME_STORE_KEY = "skeler.labRuntime.v1";
   let lab = null;
+  let runtimeTimer = 0;
 
   function renderDescription(text) {
     const blocks = String(text || "").trim().split(/\n\s*\n/);
@@ -115,6 +117,9 @@
     const access = S.accessMeta(lab);
     if (access.state !== "open") {
       return '<a class="btn" href="#access">' + S.icon(access.icon) + S.escape(access.label) + "</a>";
+    }
+    if (lab.runnable && !lab.solved) {
+      return '<a class="btn btn-primary" href="#access">' + S.icon("terminal") + "Start lab</a>";
     }
     if (lab.labType === "download") {
       return '<button class="btn btn-primary" type="button" data-download>' +
@@ -389,6 +394,257 @@
     );
   }
 
+  // A runnable lab leases one container from the API. The browser only stores
+  // the opaque session id so a refresh can resume polling without keeping the
+  // flag or machine credentials anywhere.
+  function runtimeStore() {
+    try {
+      const raw = window.localStorage.getItem(RUNTIME_STORE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function runtimeSessionID(labSlug) {
+    return String(runtimeStore()[labSlug] || "");
+  }
+
+  function rememberRuntime(labSlug, id) {
+    const map = runtimeStore();
+    map[labSlug] = id;
+    try {
+      window.localStorage.setItem(RUNTIME_STORE_KEY, JSON.stringify(map));
+    } catch (err) {
+      /* storage can be unavailable; the current tab still works */
+    }
+  }
+
+  function forgetRuntime(labSlug) {
+    const map = runtimeStore();
+    delete map[labSlug];
+    try {
+      window.localStorage.setItem(RUNTIME_STORE_KEY, JSON.stringify(map));
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  function runtimeLabel(status) {
+    switch (status) {
+      case "queued": return "Queued";
+      case "starting": return "Starting";
+      case "running": return "Running";
+      case "stopped": return "Stopped";
+      case "failed": return "Failed";
+      case "expired": return "Expired";
+      default: return "Not started";
+    }
+  }
+
+  function runtimeClock(value) {
+    const date = value ? new Date(value) : null;
+    if (!date || isNaN(date.getTime())) return "—";
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function runtimeStartButton() {
+    return '<button class="btn btn-primary btn-block" type="button" data-start-lab">' +
+      S.icon("terminal") + "Start lab</button>";
+  }
+
+  function runtimePanel() {
+    return (
+      '<div class="gate-panel" data-runtime-panel>' +
+        '<div class="gate-head">' +
+          '<span class="gate-icon">' + S.icon("terminal") + "</span>" +
+          "<div><strong>Disposable environment</strong><span data-runtime-state>Not started</span></div>" +
+        "</div>" +
+        "<p>One isolated container per operator. The proof is rebuilt for every session, and the machine shuts down automatically when the timer ends.</p>" +
+        '<div class="access-rows" data-runtime-rows hidden></div>' +
+        '<div data-runtime-actions>' + runtimeStartButton() + "</div>" +
+        '<div class="form-msg" data-runtime-msg role="status"></div>' +
+      "</div>"
+    );
+  }
+
+  function runtimeMessage(panel, kind, text) {
+    const el = panel.querySelector("[data-runtime-msg]");
+    if (!el) return;
+    el.className = kind ? "form-msg show " + kind : "form-msg";
+    el.textContent = text || "";
+  }
+
+  function renderRuntime(panel, session, hint) {
+    const stateEl = panel.querySelector("[data-runtime-state]");
+    const rowsEl = panel.querySelector("[data-runtime-rows]");
+    const actionsEl = panel.querySelector("[data-runtime-actions]");
+    if (!stateEl || !rowsEl || !actionsEl || !session) return;
+
+    const status = String(session.status || "");
+    const cancel = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Cancel</button>';
+    let rows = "";
+    let actions = runtimeStartButton();
+    let message = "";
+    let kind = "";
+
+    stateEl.textContent = runtimeLabel(status);
+
+    if (status === "queued") {
+      rows = row("State", "Queued");
+      if (session.queuePosition) rows += row("Position", S.escape(session.queuePosition));
+      if (hint && hint.estimatedWaitSeconds) {
+        rows += row("Estimate", S.escape(Math.max(1, Math.ceil(hint.estimatedWaitSeconds / 60))) + " min");
+      }
+      actions =
+        '<button class="btn btn-primary btn-block" type="button" disabled>Waiting for a slot…</button>' + cancel;
+      message = "All slots are busy. This page checks again every few seconds; leave it open.";
+    } else if (status === "starting") {
+      rows = row("State", "Starting");
+      actions =
+        '<button class="btn btn-primary btn-block" type="button" disabled>Booting the container…</button>' + cancel;
+      message = "The machine is starting. This usually takes under a minute.";
+    } else if (status === "running") {
+      rows = row("State", "Running");
+      if (session.expiresAt) rows += row("Expires", S.escape(runtimeClock(session.expiresAt)));
+      actions =
+        '<a class="btn btn-primary btn-block" href="' + S.escape(session.url) + '" target="_blank" rel="noopener noreferrer">' +
+          S.icon("external") + "Open lab</a>" +
+        '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
+      message = "Use the environment in the new tab, then submit its flag in the form below.";
+      kind = "ok";
+    } else if (status === "failed") {
+      rows = row("State", "Failed");
+      if (session.error) rows += row("Reason", S.escape(session.error));
+      message = session.error || "The machine failed to start. Start a new session.";
+      kind = "bad";
+    } else if (status === "expired" || status === "stopped") {
+      rows = row("State", runtimeLabel(status));
+      message = status === "expired"
+        ? "This session expired. Start a fresh one for a new proof."
+        : "Session stopped.";
+    }
+
+    rowsEl.innerHTML = rows;
+    rowsEl.hidden = !rows;
+    actionsEl.innerHTML = actions;
+    runtimeMessage(panel, kind, message);
+    S.icons(panel);
+  }
+
+  function scheduleRuntimeRefresh(lab, panel, id, delay) {
+    if (runtimeTimer) window.clearTimeout(runtimeTimer);
+    runtimeTimer = window.setTimeout(function () {
+      runtimeTimer = 0;
+      refreshRuntime(lab, panel, id);
+    }, delay || 5000);
+  }
+
+  function applyRuntimePayload(lab, panel, payload) {
+    const session = payload && payload.session ? payload.session : payload;
+    if (!session || !session.id) {
+      renderRuntime(panel, { status: "stopped" });
+      return;
+    }
+    if (session.status === "running" || session.status === "queued" || session.status === "starting") {
+      rememberRuntime(lab.slug, session.id);
+    } else {
+      forgetRuntime(lab.slug);
+    }
+    renderRuntime(panel, session, payload);
+    if (session.status === "queued" || session.status === "starting") {
+      scheduleRuntimeRefresh(lab, panel, session.id, 5000);
+    }
+  }
+
+  async function startRuntime(lab, panel) {
+    const actionsEl = panel.querySelector("[data-runtime-actions]");
+    if (actionsEl) {
+      actionsEl.innerHTML =
+        '<button class="btn btn-primary btn-block" type="button" disabled>Reserving a slot…</button>';
+    }
+    runtimeMessage(panel, "", "");
+    try {
+      const payload = await S.api("/api/labs/" + encodeURIComponent(lab.slug) + "/session", { method: "POST" });
+      applyRuntimePayload(lab, panel, payload);
+    } catch (err) {
+      if (actionsEl) actionsEl.innerHTML = runtimeStartButton();
+      runtimeMessage(panel, "bad", err.message || "Could not start the lab.");
+      S.toast(err.message || "Could not start the lab.", "warn");
+      S.icons(panel);
+    }
+  }
+
+  async function refreshRuntime(lab, panel, id) {
+    if (!id) return;
+    try {
+      const payload = await S.api("/api/labs/sessions/" + encodeURIComponent(id));
+      applyRuntimePayload(lab, panel, payload);
+    } catch (err) {
+      if (err.status === 404) {
+        forgetRuntime(lab.slug);
+        renderRuntime(panel, { status: "stopped" });
+        runtimeMessage(panel, "bad", "That session is no longer available. Start a fresh one.");
+        return;
+      }
+      runtimeMessage(panel, "bad", err.message || "Could not refresh the lab session.");
+      scheduleRuntimeRefresh(lab, panel, id, 8000);
+      S.icons(panel);
+    }
+  }
+
+  async function stopRuntime(lab, panel) {
+    const id = runtimeSessionID(lab.slug);
+    if (!id) {
+      renderRuntime(panel, { status: "stopped" });
+      return;
+    }
+    const actionsEl = panel.querySelector("[data-runtime-actions]");
+    if (actionsEl) {
+      actionsEl.innerHTML = '<button class="btn btn-primary btn-block" type="button" disabled>Stopping…</button>';
+    }
+    try {
+      const payload = await S.api("/api/labs/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+      forgetRuntime(lab.slug);
+      renderRuntime(panel, payload && payload.session ? payload.session : { status: "stopped" });
+      S.toast("Lab session stopped.", "ok");
+    } catch (err) {
+      if (err.status === 404) {
+        forgetRuntime(lab.slug);
+        renderRuntime(panel, { status: "stopped" });
+        return;
+      }
+      runtimeMessage(panel, "bad", err.message || "Could not stop the session.");
+      scheduleRuntimeRefresh(lab, panel, id, 3000);
+      S.icons(panel);
+    }
+  }
+
+  function bindRuntime(lab) {
+    const panel = asideEl.querySelector("[data-runtime-panel]");
+    if (!panel) return;
+    if (runtimeTimer) {
+      window.clearTimeout(runtimeTimer);
+      runtimeTimer = 0;
+    }
+    panel.addEventListener("click", function (event) {
+      const start = event.target.closest("[data-start-lab]");
+      if (start && !start.disabled) {
+        event.preventDefault();
+        startRuntime(lab, panel);
+        return;
+      }
+      const stop = event.target.closest("[data-stop-lab]");
+      if (stop && !stop.disabled) {
+        event.preventDefault();
+        stopRuntime(lab, panel);
+      }
+    });
+    const id = runtimeSessionID(lab.slug);
+    if (id) refreshRuntime(lab, panel, id);
+  }
+
   function renderAside(lab) {
     const type = S.typeMeta(lab.labType);
     const points = Number(lab.points) || 0;
@@ -449,6 +705,7 @@
       rows =
         row("Delivery", S.escape(type.label)) +
         row("Flag format", "<code>SKLER{...}</code>") +
+        (lab.runnable ? row("Session", "Auto-expires") : "") +
         row("Hints", lab.challenge && lab.challenge.hints ? lab.challenge.hints + " available" : "None") +
         row("Reward", points ? S.formatXP(points) : '<span class="muted">No XP</span>') +
         row("Released", S.escape(S.shortDate(lab.releaseDate))) +
@@ -458,10 +715,11 @@
         if (lab.solved) {
           action = solvedPanel(lab);
         } else if (!lab.flagsReady) {
-          action = accessNote("alert",
-            "<strong>Flag pending.</strong> An administrator has not configured this challenge yet.");
+          action = (lab.runnable ? runtimePanel() : "") +
+            accessNote("alert", "<strong>Flag pending.</strong> An administrator has not configured this challenge yet.");
         } else {
           action =
+            (lab.runnable ? runtimePanel() : "") +
             '<form class="flag-form" data-flag-form>' +
               '<label for="flag">Submit flag</label>' +
               '<input class="flag-input" id="flag" name="flag" type="text" placeholder="SKLER{...}" ' +
@@ -644,6 +902,16 @@
               (result.message || "Flag accepted.") +
               (xp ? " +" + xp + " XP · " + S.formatCount(result.xp) + " XP total." : ""));
             S.toast(xp ? "Lab solved — " + S.formatXP(xp) + " awarded." : "Flag accepted — lab solved.", "ok");
+            if (lab.runnable) {
+              // A solved lab should not keep one of the three Fly slots busy.
+              // The reaper is the backstop if this best-effort stop is lost.
+              const sessionID = runtimeSessionID(lab.slug);
+              if (sessionID) {
+                S.api("/api/labs/sessions/" + encodeURIComponent(sessionID), { method: "DELETE" })
+                  .catch(function () { /* the reaper will clean it up */ });
+                forgetRuntime(lab.slug);
+              }
+            }
             S.emitProgress();
           } else {
             showFlagMessage(msg, "ok", result.message || "User flag accepted. Root flag next.");
@@ -702,6 +970,7 @@
     bindRating(mainEl, lab);
     bindDownload(heroEl, lab);
     bindAside(lab);
+    bindRuntime(lab);
     loadRelated(lab);
   }
 

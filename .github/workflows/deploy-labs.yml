@@ -1,0 +1,206 @@
+name: Deploy Labs
+
+# Build the lab image once on Fly's remote builder, push it to the Fly registry
+# and GHCR, and make sure the three pre-created slot apps and their shared IPs
+# exist. Fly serves the free queue; Northflank pulls the same image from GHCR
+# for paid, dedicated sessions.
+#
+# This workflow deliberately does NOT leave any Machines running. The Go API
+# creates one short-lived Machine per session in a slot app, and the Free plan
+# only allows three Machines in total.
+#
+# `master` is the current default branch; `main` is included so the workflow
+# keeps working if the repository is renamed to the conventional default.
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "labs/**"
+      - ".github/workflows/deploy-labs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Push the same lab image to GHCR for Northflank's public pull.
+  packages: write
+
+concurrency:
+  group: deploy-labs
+  cancel-in-progress: false
+
+env:
+  LAB_DIR: labs/web-exposed-backup
+  # Stable tag reused by every slot. The API points FLY_LAB_IMAGE at
+  # registry.fly.io/skeler-lab-slot-1:web-exposed-backup, so a new build is
+  # picked up by sessions started after this workflow finishes.
+  IMAGE_LABEL: web-exposed-backup
+  BUILD_APP: skeler-lab-slot-1
+  # Public image consumed by Northflank. Make the GHCR package public after its
+  # first push; see NORTHFLANK_DEPLOYMENT.md.
+  GHCR_IMAGE: ghcr.io/${{ github.repository }}/web-exposed-backup
+  SLOT_APP_1: skeler-lab-slot-1
+  SLOT_APP_2: skeler-lab-slot-2
+  SLOT_APP_3: skeler-lab-slot-3
+  # Optional repository variable. Set it when the token can see more than one
+  # organization; otherwise flyctl uses the token's default organization.
+  FLY_ORG: ${{ vars.FLY_ORG }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Ensure slot apps and shared IPs exist
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${FLY_API_TOKEN:-}" ]; then
+            echo "::error::FLY_API_TOKEN repository secret is missing. See DEPLOYMENT.md."
+            exit 1
+          fi
+
+          apps=("$SLOT_APP_1" "$SLOT_APP_2" "$SLOT_APP_3")
+          org_args=()
+          if [ -n "${FLY_ORG:-}" ]; then
+            org_args=(-o "$FLY_ORG")
+          fi
+
+          existing_json="$(flyctl apps list --json "${org_args[@]+"${org_args[@]}"}")"
+          for app in "${apps[@]}"; do
+            if jq -e --arg app "$app" 'any(.[]; .Name == $app)' \
+                >/dev/null <<<"$existing_json"; then
+              echo "$app already exists"
+            else
+              echo "Creating $app"
+              flyctl apps create "$app" "${org_args[@]+"${org_args[@]}"}" --yes
+            fi
+          done
+
+          for app in "${apps[@]}"; do
+            ips_json="$(flyctl ips list -a "$app" --json)"
+            if [ -z "$ips_json" ]; then
+              ips_json='[]'
+            fi
+
+            if jq -e 'any(.[]; .Type == "shared_v4")' >/dev/null <<<"$ips_json"; then
+              echo "$app: shared IPv4 present"
+            else
+              echo "$app: allocating shared IPv4"
+              flyctl ips allocate-v4 --shared -a "$app" --yes
+            fi
+
+            if jq -e 'any(.[]; .Type == "v6")' >/dev/null <<<"$ips_json"; then
+              echo "$app: IPv6 present"
+            else
+              echo "$app: allocating IPv6"
+              flyctl ips allocate-v6 -a "$app"
+            fi
+          done
+
+      - name: Build and push the lab image
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        working-directory: ${{ env.LAB_DIR }}
+        run: |
+          set -euo pipefail
+          flyctl deploy . \
+            --app "$BUILD_APP" \
+            --remote-only \
+            --build-only \
+            --push \
+            --image-label "$IMAGE_LABEL" \
+            --yes
+
+      - name: Publish the lab image to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            -t "${GHCR_IMAGE}:${IMAGE_LABEL}" \
+            -t "${GHCR_IMAGE}:latest" \
+            "$LAB_DIR"
+          docker push "${GHCR_IMAGE}:${IMAGE_LABEL}"
+          docker push "${GHCR_IMAGE}:latest"
+
+      - name: Register the image release in each idle slot
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          image="registry.fly.io/${BUILD_APP}:${IMAGE_LABEL}"
+          apps=("$SLOT_APP_1" "$SLOT_APP_2" "$SLOT_APP_3")
+
+          for app in "${apps[@]}"; do
+            machine_count="$(flyctl machines list -a "$app" --json | jq 'length')"
+            if [ "$machine_count" -gt 0 ]; then
+              echo "::notice::$app has $machine_count Machine(s); skipping the release-only deploy so an active session is not restarted."
+              continue
+            fi
+
+            # --update-only records the release without creating a Machine.
+            # The registry is organization-scoped, so every slot can pull the
+            # image that was pushed to BUILD_APP.
+            flyctl deploy \
+              --app "$app" \
+              --config "$LAB_DIR/fly.toml" \
+              --image "$image" \
+              --update-only \
+              --ha=false \
+              --no-public-ips \
+              --skip-release-command \
+              --smoke-checks=false \
+              --dns-checks=false \
+              --yes
+          done
+
+      - name: Write summary
+        if: always()
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="registry.fly.io/${BUILD_APP}:${IMAGE_LABEL}"
+
+          {
+            echo "### Skeler Labs image"
+            echo
+            echo "- Fly image: \`$image\`"
+            echo "- Northflank image: \`${GHCR_IMAGE}:${IMAGE_LABEL}\`"
+            echo "- Slot apps: \`$SLOT_APP_1\`, \`$SLOT_APP_2\`, \`$SLOT_APP_3\`"
+            echo
+            echo "| Slot | Machines | Shared IPv4 | IPv6 |"
+            echo "| --- | ---: | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for app in "$SLOT_APP_1" "$SLOT_APP_2" "$SLOT_APP_3"; do
+            machines="$(flyctl machines list -a "$app" --json 2>/dev/null | jq 'length' || echo '?')"
+            ips="$(flyctl ips list -a "$app" --json 2>/dev/null || echo '[]')"
+            v4="missing"
+            v6="missing"
+            if jq -e 'any(.[]; .Type == "shared_v4")' >/dev/null 2>&1 <<<"$ips"; then
+              v4="yes"
+            fi
+            if jq -e 'any(.[]; .Type == "v6")' >/dev/null 2>&1 <<<"$ips"; then
+              v6="yes"
+            fi
+            echo "| \`$app\` | $machines | $v4 | $v6 |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          echo
+          echo "Set \`FLY_LAB_IMAGE=$image\` on the Render API service." >> "$GITHUB_STEP_SUMMARY"
+          echo "Set \`NORTHFLANK_LAB_IMAGE=${GHCR_IMAGE}:${IMAGE_LABEL}\` on the Northflank API service." >> "$GITHUB_STEP_SUMMARY"
+          echo "If the GHCR package is new, set its visibility to public so Northflank can pull it." >> "$GITHUB_STEP_SUMMARY"

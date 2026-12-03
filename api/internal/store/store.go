@@ -27,6 +27,9 @@ var (
 	ErrUserFlagFirst = errors.New("user flag required first")
 	ErrInvalidStage  = errors.New("invalid flag stage")
 	ErrInvalidTrack  = errors.New("unknown track")
+	// ErrSessionNotRunning means the lab is runnable but the caller has no
+	// live session, so there is no proof hash to compare against.
+	ErrSessionNotRunning = errors.New("lab session is not running")
 )
 
 // Store owns every database query used by the API.
@@ -64,6 +67,7 @@ const labColumns = `
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
     coalesce(l.download_key, ''),
     coalesce(l.hosted_url, ''), coalesce(l.hosted_provider, ''),
+    coalesce(l.runtime_image, ''),
     (l.flag_sha256 is not null),
     (l.user_flag_sha256 is not null and l.root_flag_sha256 is not null),
     (select count(*)::int from lab_hints h where h.lab_id = l.id)`
@@ -79,7 +83,7 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 		&l.AccessTier, &seasonSlug, &seasonName, &l.earlyDays,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
 		&l.dlKey,
-		&l.hostedURL, &l.hostedProvider, &l.hasFlag, &l.flagsReady, &l.hintCount,
+		&l.hostedURL, &l.hostedProvider, &l.runtimeImage, &l.hasFlag, &l.flagsReady, &l.hintCount,
 	}
 	dest = append(dest, extra...)
 	err := row.Scan(dest...)
@@ -475,14 +479,15 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 // hosted and download labs require the user flag first, then the root flag.
 // Only the root stage records the solve and awards points.
 func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage string) (SubmitResult, error) {
-	var labID, labType, challengeHash, userHash, rootHash string
+	var labID, labType, challengeHash, userHash, rootHash, hostedProvider, runtimeImage string
 	var points int
 	err := s.pool.QueryRow(ctx, `
 		select id::text, lab_type, points,
-		       coalesce(flag_sha256, ''), coalesce(user_flag_sha256, ''), coalesce(root_flag_sha256, '')
+		       coalesce(flag_sha256, ''), coalesce(user_flag_sha256, ''), coalesce(root_flag_sha256, ''),
+		       coalesce(hosted_provider, ''), coalesce(runtime_image, '')
 		from labs
 		where slug = $1 and is_active`, slug,
-	).Scan(&labID, &labType, &points, &challengeHash, &userHash, &rootHash)
+	).Scan(&labID, &labType, &points, &challengeHash, &userHash, &rootHash, &hostedProvider, &runtimeImage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SubmitResult{}, ErrNotFound
 	}
@@ -508,6 +513,33 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage stri
 		sum := sha256.Sum256([]byte(strings.TrimSpace(flag)))
 		got := hex.EncodeToString(sum[:])
 		return subtle.ConstantTimeCompare([]byte(got), []byte(stored)) == 1
+	}
+
+	// Runnable labs have no fixed flag. The proof is generated per session and
+	// only the hash is stored, so compare against the caller's live session.
+	// Sharing a flag from another account therefore does not work.
+	if runtimeImage != "" || hostedProvider == "fly" || hostedProvider == "northflank" {
+		hash, err := s.SessionFlagHash(ctx, labID, clientID)
+		if err != nil {
+			return SubmitResult{}, err
+		}
+		if hash == "" {
+			return SubmitResult{}, ErrSessionNotRunning
+		}
+		if !matches(hash) {
+			return SubmitResult{Correct: false, Stage: "single"}, nil
+		}
+		if _, err := s.pool.Exec(ctx, `
+			insert into solves (client_id, lab_id, points)
+			values ($1, $2, $3)
+			on conflict (client_id, lab_id) do nothing`, clientID, labID, points); err != nil {
+			return SubmitResult{}, fmt.Errorf("record session solve: %w", err)
+		}
+		xp, err := s.totalXP(ctx, clientID)
+		if err != nil {
+			return SubmitResult{}, err
+		}
+		return SubmitResult{Correct: true, Stage: "single", Completed: true, PointsAwarded: points, XP: xp}, nil
 	}
 
 	if labType == "challenge" {

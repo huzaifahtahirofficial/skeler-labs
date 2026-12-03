@@ -1,0 +1,116 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/skelersecurity/skeler-labs/internal/config"
+	"github.com/skelersecurity/skeler-labs/internal/fly"
+	"github.com/skelersecurity/skeler-labs/internal/store"
+)
+
+func TestNewLabFlagIsUniqueAndFormatted(t *testing.T) {
+	pattern := regexp.MustCompile(`^SKLER\{b4ckup5_[0-9a-f]{24}\}$`)
+	seen := map[string]bool{}
+	for i := 0; i < 100; i++ {
+		raw, hash := newLabFlag()
+		if !pattern.MatchString(raw) {
+			t.Fatalf("flag %q does not match the expected format", raw)
+		}
+		if len(hash) != 64 {
+			t.Fatalf("hash length = %d", len(hash))
+		}
+		if seen[raw] {
+			t.Fatalf("duplicate flag %q", raw)
+		}
+		seen[raw] = true
+	}
+}
+
+func TestMachineNameAndURL(t *testing.T) {
+	if got := machineName("12345678-90ab-cdef-1234-567890abcdef"); got != "lab-1234567890ab" {
+		t.Fatalf("machineName = %q", got)
+	}
+	if got := slotURL("skeler-lab-slot-1"); got != "https://skeler-lab-slot-1.fly.dev" {
+		t.Fatalf("slotURL = %q", got)
+	}
+}
+
+func TestClearSlotDestroysStaleMachines(t *testing.T) {
+	var destroyed []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[{"id":"m-old","state":"started"}]`))
+		case http.MethodDelete:
+			destroyed = append(destroyed, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+		}
+	}))
+	defer srv.Close()
+
+	api := &API{fly: fly.New(fly.Options{Token: "test-token", BaseURL: srv.URL})}
+	if err := api.clearSlot(t.Context(), "slot-1"); err != nil {
+		t.Fatalf("clear slot: %v", err)
+	}
+	if len(destroyed) != 1 || !strings.Contains(destroyed[0], "/machines/m-old") {
+		t.Fatalf("destroyed = %v", destroyed)
+	}
+}
+
+func TestQueueEstimate(t *testing.T) {
+	if got := queueEstimate(0, 0); got != 0 {
+		t.Fatalf("zero position = %d", got)
+	}
+	if got := queueEstimate(2, 0); got != 600 {
+		t.Fatalf("default estimate = %d", got)
+	}
+}
+
+func TestFailedSessionIsTerminalForPolling(t *testing.T) {
+	api := &API{cfg: config.Config{FlyQueueEstimate: 5 * time.Minute}}
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{Status: "failed", Error: "machine create failed"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+}
+
+func TestQueuedSessionReturnsAccepted(t *testing.T) {
+	api := &API{cfg: config.Config{FlyQueueEstimate: 5 * time.Minute}}
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{Status: "queued", QueuePosition: 2})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusAccepted)
+	}
+}
+
+func TestStartingSessionUsesProviderTimeout(t *testing.T) {
+	api := &API{cfg: config.Config{
+		FlyStartTimeout:        90 * time.Second,
+		NorthflankStartTimeout: 120 * time.Second,
+	}}
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		Status:   "starting",
+		Provider: config.ProviderNorthflank,
+	})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusAccepted)
+	}
+	var payload labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if payload.EstimatedWaitSeconds != 120 {
+		t.Fatalf("estimated wait = %d, want 120", payload.EstimatedWaitSeconds)
+	}
+}

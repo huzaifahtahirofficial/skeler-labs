@@ -101,36 +101,39 @@ type LabAccess struct {
 
 // Lab is the public representation of a catalog entry.
 type Lab struct {
-	ID          string     `json:"-"`
-	Slug        string     `json:"slug"`
-	Title       string     `json:"title"`
-	Tagline     string     `json:"tagline"`
-	Description string     `json:"description,omitempty"`
-	Thumbnail   string     `json:"thumbnail,omitempty"`
-	LabType     string     `json:"labType"`
-	Difficulty  string     `json:"difficulty"`
-	OS          string     `json:"os"`
-	Category    string     `json:"category"`
-	Points      int        `json:"points"`
-	Rating      float64    `json:"rating"`
-	RatingCount int        `json:"ratingCount"`
-	MyRating    int        `json:"myRating,omitempty"`
-	Solves      int        `json:"solves"`
-	Likes       int        `json:"likes"`
-	Badge       string     `json:"badge,omitempty"`
-	ReleaseDate string     `json:"releaseDate"`
-	ReleaseAt   time.Time  `json:"releaseAt"`
-	Featured    bool       `json:"featured"`
-	IsDemo      bool       `json:"isDemo"`
-	PublicOpen  bool       `json:"publicOpen"`
-	Solved      bool       `json:"solved"`
-	UserSolved  bool       `json:"userSolved"`
-	RootSolved  bool       `json:"rootSolved"`
-	FlagMode    string     `json:"flagMode"`
-	FlagsReady  bool       `json:"flagsReady"`
-	AccessTier  string     `json:"accessTier"`
-	Season      *SeasonRef `json:"season,omitempty"`
-	Access      *LabAccess `json:"access,omitempty"`
+	ID          string    `json:"-"`
+	Slug        string    `json:"slug"`
+	Title       string    `json:"title"`
+	Tagline     string    `json:"tagline"`
+	Description string    `json:"description,omitempty"`
+	Thumbnail   string    `json:"thumbnail,omitempty"`
+	LabType     string    `json:"labType"`
+	Difficulty  string    `json:"difficulty"`
+	OS          string    `json:"os"`
+	Category    string    `json:"category"`
+	Points      int       `json:"points"`
+	Rating      float64   `json:"rating"`
+	RatingCount int       `json:"ratingCount"`
+	MyRating    int       `json:"myRating,omitempty"`
+	Solves      int       `json:"solves"`
+	Likes       int       `json:"likes"`
+	Badge       string    `json:"badge,omitempty"`
+	ReleaseDate string    `json:"releaseDate"`
+	ReleaseAt   time.Time `json:"releaseAt"`
+	Featured    bool      `json:"featured"`
+	IsDemo      bool      `json:"isDemo"`
+	PublicOpen  bool      `json:"publicOpen"`
+	Solved      bool      `json:"solved"`
+	UserSolved  bool      `json:"userSolved"`
+	RootSolved  bool      `json:"rootSolved"`
+	FlagMode    string    `json:"flagMode"`
+	FlagsReady  bool      `json:"flagsReady"`
+	// Runnable marks a lab that gets a disposable container per session. The
+	// frontend uses it to show the start/poll controls instead of a static link.
+	Runnable   bool       `json:"runnable,omitempty"`
+	AccessTier string     `json:"accessTier"`
+	Season     *SeasonRef `json:"season,omitempty"`
+	Access     *LabAccess `json:"access,omitempty"`
 
 	Download  *DownloadInfo  `json:"download,omitempty"`
 	Hosted    *HostedInfo    `json:"hosted,omitempty"`
@@ -145,6 +148,7 @@ type Lab struct {
 	dlKey          string
 	hostedURL      string
 	hostedProvider string
+	runtimeImage   string
 	hintCount      int
 	hasFlag        bool
 	flagsReady     bool
@@ -228,9 +232,30 @@ func (l *Lab) StoredDownloadKey() string {
 	return l.dlKey
 }
 
+// RuntimeImage is the container image used for a runnable lab. It is empty for
+// catalogue-only labs whose content is hosted elsewhere.
+func (l *Lab) RuntimeImage() string {
+	return l.runtimeImage
+}
+
+// RunsOnFly reports whether this lab is started through the Fly slot
+// orchestrator. hosted_provider="fly" is the seed marker; runtime_image lets a
+// specific lab override the deployment-wide image.
+func (l *Lab) RunsOnFly() bool {
+	return l.runtimeImage != "" || l.hostedProvider == "fly"
+}
+
+// SupportsSessions reports whether this lab can be launched as a disposable
+// container on any provider. The provider is chosen by the caller, not stored
+// on the lab, so the same catalogue entry works on Fly and Northflank.
+func (l *Lab) SupportsSessions() bool {
+	return l.runtimeImage != "" || l.hostedProvider == "fly" || l.hostedProvider == "northflank"
+}
+
 func (l *Lab) derive() {
 	l.FlagMode = "dual"
 	l.FlagsReady = l.flagsReady
+	l.Runnable = l.SupportsSessions()
 	switch l.LabType {
 	case "download":
 		l.Download = &DownloadInfo{

@@ -3,6 +3,10 @@ api/.env
 .env
 .env.local
 
+# Lab payloads intentionally contain fake secrets. Keep the training .env in
+# version control so the image builds the same way everywhere.
+!labs/**/site/.env
+
 # builds
 api/bin/
 api/tmp/

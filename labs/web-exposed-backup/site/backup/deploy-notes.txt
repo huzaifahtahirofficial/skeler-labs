@@ -1,0 +1,19 @@
+Skeler Internal Ops - backup notes
+==================================
+
+Retention : 30 days
+Schedule  : 02:14 UTC nightly
+Location  : /backup (same host as the portal)
+
+Restore procedure
+-----------------
+1. Stop api-staging and worker-staging.
+2. psql "$DATABASE_URL" < /backup/db.sql
+3. Start api-staging, then worker-staging.
+4. Confirm /healthz returns 200 on both services.
+
+Outstanding
+-----------
+- Rotate the staging DB password (ticket OPS-441).
+- Move this directory behind SSO before the audit.
+- Do not commit dumps to the web root. (Too late.)

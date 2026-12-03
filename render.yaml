@@ -58,6 +58,41 @@ services:
       # Optional: eu or fedramp for buckets in those jurisdictions.
       - key: R2_JURISDICTION
         sync: false
+      # Hosting tier: free keeps free accounts on the Fly queue and sends
+      # paying accounts to Northflank. Set paid only for a paid-only host.
+      - key: APP_TIER
+        value: free
+      # Disposable lab Machines. Leave the token, image, or slots empty to keep
+      # lab hosting disabled. Slots are pre-created Fly apps with shared IPv4
+      # and IPv6; the Free plan permits three concurrent Machines.
+      - key: FLY_API_TOKEN
+        sync: false
+      - key: FLY_LAB_IMAGE
+        sync: false
+      - key: FLY_LAB_SLOTS
+        value: skeler-lab-slot-1,skeler-lab-slot-2,skeler-lab-slot-3
+      - key: FLY_LAB_REGION
+        value: sin
+      - key: FLY_LAB_TTL_SECONDS
+        value: "2100"
+      - key: FLY_LAB_START_TIMEOUT_SECONDS
+        value: "90"
+      # Paid, dedicated lab containers. Leaving any of these unset disables
+      # the paid path and keeps the free Fly queue working.
+      - key: NORTHFLANK_API_KEY
+        sync: false
+      - key: NORTHFLANK_PROJECT_ID
+        sync: false
+      - key: NORTHFLANK_LAB_IMAGE
+        value: ghcr.io/huzaifahtahirofficial/skeler-labs/web-exposed-backup:web-exposed-backup
+      - key: NORTHFLANK_DEPLOYMENT_PLAN
+        value: nf-compute-20
+      - key: NORTHFLANK_LAB_INSTANCES
+        value: "1"
+      - key: NORTHFLANK_LAB_TTL_SECONDS
+        value: "2100"
+      - key: NORTHFLANK_START_TIMEOUT_SECONDS
+        value: "120"
       - key: APP_ENV
         value: production
       - key: APP_VERSION

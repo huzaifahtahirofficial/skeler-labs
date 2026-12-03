@@ -263,6 +263,9 @@
             <tbody>
               <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/submit</code></td><td><code>{"flag":"SKLER{...}"}</code> — challenges use one flag</td></tr>
               <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/submit</code></td><td><code>{"flag":"…","stage":"user"}</code> then <code>"stage":"root"</code></td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/session</code></td><td>Start a disposable lab. <code>202</code> while queued</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/sessions/{id}</code></td><td>Poll status, queue position and URL</td></tr>
+              <tr><td class="ep"><span class="method delete">DELETE</span><code>/api/labs/sessions/{id}</code></td><td>Stop a session and free its slot</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/profile</code></td><td>XP, level, streak and solves</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/leaderboard</code></td><td>Top operators and your rank</td></tr>
             </tbody>
