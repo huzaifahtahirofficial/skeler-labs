@@ -100,8 +100,11 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/labs/{slug}/complete", a.requireAuth(a.handleComplete))
 	mux.HandleFunc("POST /api/labs/{slug}/rate", a.requireAuth(a.handleRateLab))
 	mux.HandleFunc("POST /api/labs/{slug}/session", a.requireAuth(a.handleCreateLabSession))
-	mux.HandleFunc("GET /api/labs/sessions/{id}", a.requireAuth(a.handleGetLabSession))
-	mux.HandleFunc("DELETE /api/labs/sessions/{id}", a.requireAuth(a.handleStopLabSession))
+	// Lab sessions live under their own prefix. "/api/labs/sessions/{id}"
+	// overlaps "/api/labs/{slug}/download" (both match
+	// "/api/labs/sessions/download"), and net/http panics on ambiguous patterns.
+	mux.HandleFunc("GET /api/lab-sessions/{id}", a.requireAuth(a.handleGetLabSession))
+	mux.HandleFunc("DELETE /api/lab-sessions/{id}", a.requireAuth(a.handleStopLabSession))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
@@ -255,8 +258,8 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/labs/{slug}/complete (bearer)",
 			"POST /api/labs/{slug}/rate (bearer)",
 			"POST /api/labs/{slug}/session (bearer)",
-			"GET /api/labs/sessions/{id} (bearer)",
-			"DELETE /api/labs/sessions/{id} (bearer)",
+			"GET /api/lab-sessions/{id} (bearer)",
+			"DELETE /api/lab-sessions/{id} (bearer)",
 			"GET /api/community",
 			"GET /api/admin/users (admin)",
 			"PATCH /api/admin/users/{id} (admin)",

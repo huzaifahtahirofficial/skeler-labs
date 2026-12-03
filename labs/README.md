@@ -265,7 +265,7 @@ The Go API now implements:
 4. stale-machine cleanup before launch, Machine create, poll to `started`, and
    URL return;
 5. a 15-second queue promoter and a 10-minute reaper;
-6. `GET`/`DELETE /api/labs/sessions/{id}` for polling and early teardown;
+6. `GET`/`DELETE /api/lab-sessions/{id}` for polling and early teardown;
 7. session-flag verification in `POST /api/labs/{slug}/submit`;
 8. start, queue, cancel, and open controls on the lab page (`web/assets/js/lab.js`);
 9. tier routing: free accounts stay on the Fly queue, while paying accounts and

@@ -579,7 +579,7 @@
   async function refreshRuntime(lab, panel, id) {
     if (!id) return;
     try {
-      const payload = await S.api("/api/labs/sessions/" + encodeURIComponent(id));
+      const payload = await S.api("/api/lab-sessions/" + encodeURIComponent(id));
       applyRuntimePayload(lab, panel, payload);
     } catch (err) {
       if (err.status === 404) {
@@ -605,7 +605,7 @@
       actionsEl.innerHTML = '<button class="btn btn-primary btn-block" type="button" disabled>Stopping…</button>';
     }
     try {
-      const payload = await S.api("/api/labs/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+      const payload = await S.api("/api/lab-sessions/" + encodeURIComponent(id), { method: "DELETE" });
       forgetRuntime(lab.slug);
       renderRuntime(panel, payload && payload.session ? payload.session : { status: "stopped" });
       S.toast("Lab session stopped.", "ok");
@@ -907,7 +907,7 @@
               // The reaper is the backstop if this best-effort stop is lost.
               const sessionID = runtimeSessionID(lab.slug);
               if (sessionID) {
-                S.api("/api/labs/sessions/" + encodeURIComponent(sessionID), { method: "DELETE" })
+                S.api("/api/lab-sessions/" + encodeURIComponent(sessionID), { method: "DELETE" })
                   .catch(function () { /* the reaper will clean it up */ });
                 forgetRuntime(lab.slug);
               }
