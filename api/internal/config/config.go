@@ -93,9 +93,19 @@ type Config struct {
 	NorthflankLabImage       string
 	NorthflankDeploymentPlan string
 	NorthflankLabInstances   int
-	NorthflankLabTTL         time.Duration
 	NorthflankStartTimeout   time.Duration
+
+	// MonthlyLabQuotaSeconds is the fair-use ceiling for paid lab time in one
+	// calendar month. Accounts that reach it are refused new Northflank
+	// sessions until the counter resets, so a single account cannot drain the
+	// hosting credits.
+	MonthlyLabQuotaSeconds int
 }
+
+// NorthflankLabTTL is the hard lifetime of a paid lab container. It is fixed in
+// code rather than read from the environment: a fair-use cap only means
+// something if a misconfigured deployment cannot extend it.
+const NorthflankLabTTL = 2 * time.Hour
 
 // Hosting providers used by lab_sessions.provider and the routing helpers.
 const (
@@ -170,8 +180,9 @@ func Load() Config {
 		NorthflankLabImage:       strings.TrimSpace(os.Getenv("NORTHFLANK_LAB_IMAGE")),
 		NorthflankDeploymentPlan: env("NORTHFLANK_DEPLOYMENT_PLAN", "nf-compute-20"),
 		NorthflankLabInstances:   envInt("NORTHFLANK_LAB_INSTANCES", 1),
-		NorthflankLabTTL:         time.Duration(envInt("NORTHFLANK_LAB_TTL_SECONDS", 2100)) * time.Second,
 		NorthflankStartTimeout:   time.Duration(envInt("NORTHFLANK_START_TIMEOUT_SECONDS", 120)) * time.Second,
+
+		MonthlyLabQuotaSeconds: envInt("MONTHLY_LAB_QUOTA_SECONDS", 180000),
 	}
 }
 

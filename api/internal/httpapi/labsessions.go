@@ -124,9 +124,26 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	slots := a.cfg.FlyLabSlots
 	if provider == config.ProviderNorthflank {
 		// Northflank picks the project's region; no per-service region is set.
-		ttl = a.cfg.NorthflankLabTTL
+		ttl = config.NorthflankLabTTL
 		region = ""
 		slots = nil
+
+		// Fair-use ceiling for the paid path. Admins are exempt so the
+		// operator can always run a lab while debugging.
+		if !admin {
+			used, err := a.store.MonthlyLabSeconds(ctx, user.ID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				slog.Error("read monthly lab usage", "user", user.ID, "err", err)
+				writeError(w, http.StatusInternalServerError, "internal_error", "Could not check your lab usage.")
+				return
+			}
+			if used >= a.cfg.MonthlyLabQuotaSeconds {
+				writeError(w, http.StatusForbidden, "quota_exceeded", fmt.Sprintf(
+					"Monthly lab quota reached: %s of %s used. It resets on %s. Upgrade or wait for the reset to start another paid lab.",
+					hoursLabel(used), hoursLabel(a.cfg.MonthlyLabQuotaSeconds), quotaResetLabel(now)))
+				return
+			}
+		}
 	}
 
 	session, err := a.store.LeaseLabSession(ctx, store.LabSessionInput{
@@ -249,6 +266,22 @@ func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
 		status = http.StatusOK
 	}
 	writeJSON(w, status, payload)
+}
+
+// hoursLabel renders a duration in seconds as whole or one-decimal hours for
+// the quota message.
+func hoursLabel(seconds int) string {
+	if seconds%3600 == 0 {
+		return fmt.Sprintf("%d hours", seconds/3600)
+	}
+	return fmt.Sprintf("%.1f hours", float64(seconds)/3600)
+}
+
+// quotaResetLabel is the first day of the next calendar month, when the fair-use
+// counter starts over.
+func quotaResetLabel(now time.Time) string {
+	reset := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	return reset.Format("2 Jan 2006")
 }
 
 // launchSession dispatches to the provider recorded on the leased row. The
@@ -408,8 +441,8 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		Instances:    a.cfg.NorthflankLabInstances,
 		InternalPort: 8080,
 		PortName:     "web",
-		TTL:          a.cfg.NorthflankLabTTL,
-		Env:          labEnvironment(rawFlag, claimed, a.cfg.NorthflankLabTTL),
+		TTL:          config.NorthflankLabTTL,
+		Env:          labEnvironment(rawFlag, claimed, config.NorthflankLabTTL),
 	})
 	if err != nil {
 		a.failLaunch(ctx, claimed, "northflank create failed")
@@ -441,7 +474,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		ServiceID: serviceID,
 		ProjectID: a.cfg.NorthflankProjectID,
 		PublicURL: ready.URL,
-	}, a.cfg.NorthflankLabTTL)
+	}, config.NorthflankLabTTL)
 	if err != nil {
 		a.destroyNorthflankService(context.WithoutCancel(ctx), a.cfg.NorthflankProjectID, serviceID)
 		a.failLaunch(ctx, claimed, "could not record the northflank deployment")
@@ -544,6 +577,14 @@ func (a *API) promoteQueuedLabs(ctx context.Context) {
 // app; Northflank services are checked by service ID. Both providers also set a
 // hard expiry, so a lost database row cannot run forever.
 func (a *API) reapLabs(ctx context.Context) {
+	// Monthly reset job: accounts that never sign in still get a fresh
+	// fair-use allowance on the first sweep of a new calendar month.
+	if reset, err := a.store.ResetStaleMonthlyLabUsage(ctx); err != nil {
+		slog.Error("reaper reset monthly lab usage", "err", err)
+	} else if reset > 0 {
+		slog.Info("reset monthly lab usage", "accounts", reset)
+	}
+
 	flyOn := a.fly != nil && a.fly.Enabled()
 	northflankOn := a.northflank != nil && a.northflank.Enabled()
 	if !flyOn && !northflankOn {

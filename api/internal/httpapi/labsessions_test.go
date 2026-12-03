@@ -114,3 +114,16 @@ func TestStartingSessionUsesProviderTimeout(t *testing.T) {
 		t.Fatalf("estimated wait = %d, want 120", payload.EstimatedWaitSeconds)
 	}
 }
+
+func TestFairUseLabels(t *testing.T) {
+	if got := hoursLabel(180000); got != "50 hours" {
+		t.Fatalf("hoursLabel(180000) = %q, want %q", got, "50 hours")
+	}
+	if got := hoursLabel(5400); got != "1.5 hours" {
+		t.Fatalf("hoursLabel(5400) = %q, want %q", got, "1.5 hours")
+	}
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	if got := quotaResetLabel(now); got != "1 Jan 2027" {
+		t.Fatalf("quotaResetLabel = %q, want %q", got, "1 Jan 2027")
+	}
+}

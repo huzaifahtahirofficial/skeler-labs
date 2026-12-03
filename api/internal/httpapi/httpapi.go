@@ -195,8 +195,9 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 			"fly_ttl", cfg.FlyLabTTL.String(), "fly_image", cfg.FlyLabImage,
 			"northflank_project", cfg.NorthflankProjectID,
 			"northflank_plan", cfg.NorthflankDeploymentPlan,
-			"northflank_ttl", cfg.NorthflankLabTTL.String(),
-			"northflank_image", cfg.NorthflankLabImage)
+			"northflank_ttl", config.NorthflankLabTTL.String(),
+			"northflank_image", cfg.NorthflankLabImage,
+			"monthly_lab_quota", time.Duration(cfg.MonthlyLabQuotaSeconds)*time.Second)
 		go a.runLabWorkers(context.Background())
 	} else if cfg.FlyAPIToken != "" || cfg.FlyLabImage != "" || len(cfg.FlyLabSlots) > 0 ||
 		cfg.NorthflankAPIKey != "" || cfg.NorthflankProjectID != "" {

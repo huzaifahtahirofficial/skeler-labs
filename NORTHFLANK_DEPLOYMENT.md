@@ -131,9 +131,14 @@ NORTHFLANK_PROJECT_ID=<northflank-project-id>
 NORTHFLANK_LAB_IMAGE=ghcr.io/huzaifahtahirofficial/skeler-labs/web-exposed-backup:web-exposed-backup
 NORTHFLANK_DEPLOYMENT_PLAN=nf-compute-20
 NORTHFLANK_LAB_INSTANCES=1
-NORTHFLANK_LAB_TTL_SECONDS=2100
+MONTHLY_LAB_QUOTA_SECONDS=180000
 NORTHFLANK_START_TIMEOUT_SECONDS=120
 ```
+
+Paid sessions are hard-capped at 2 hours in code (`config.NorthflankLabTTL`).
+`MONTHLY_LAB_QUOTA_SECONDS` (default 180000 = 50 hours) is the per-account
+fair-use ceiling; usage is metered from actual container uptime and resets on
+the first of each calendar month.
 
 Use `APP_TIER=paid` only on an API deployment that should reject free lab
 sessions entirely. Paid-only mode still needs a verified email and either a

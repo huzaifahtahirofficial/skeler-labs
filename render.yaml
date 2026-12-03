@@ -89,8 +89,11 @@ services:
         value: nf-compute-20
       - key: NORTHFLANK_LAB_INSTANCES
         value: "1"
-      - key: NORTHFLANK_LAB_TTL_SECONDS
-        value: "2100"
+      # Paid sessions are hard-capped at 2h in code (config.NorthflankLabTTL),
+      # not from the environment. The fair-use ceiling is 50h per calendar
+      # month, metered from actual container uptime.
+      - key: MONTHLY_LAB_QUOTA_SECONDS
+        value: "180000"
       - key: NORTHFLANK_START_TIMEOUT_SECONDS
         value: "120"
       - key: APP_ENV

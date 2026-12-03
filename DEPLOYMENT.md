@@ -128,9 +128,14 @@ NORTHFLANK_PROJECT_ID=<project that owns lab services>
 NORTHFLANK_LAB_IMAGE=ghcr.io/huzaifahtahirofficial/skeler-labs/web-exposed-backup:web-exposed-backup
 NORTHFLANK_DEPLOYMENT_PLAN=nf-compute-20
 NORTHFLANK_LAB_INSTANCES=1
-NORTHFLANK_LAB_TTL_SECONDS=2100
+MONTHLY_LAB_QUOTA_SECONDS=180000
 NORTHFLANK_START_TIMEOUT_SECONDS=120
 ```
+
+Paid sessions are hard-capped at 2 hours in code (`config.NorthflankLabTTL`);
+there is no TTL environment variable. `MONTHLY_LAB_QUOTA_SECONDS` is the
+fair-use ceiling per account per calendar month (default 50 hours). Accounts at
+the ceiling get `403 quota_exceeded` until the counter resets.
 
 Leaving any of the key, project, or image unset keeps the paid path disabled;
 free Fly sessions continue to work. Follow

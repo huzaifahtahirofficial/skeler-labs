@@ -345,6 +345,9 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	a.store.TouchLogin(ctx, user.ID)
+	// A new calendar month gives every account a fresh paid-lab allowance even
+	// if the reaper has not swept yet.
+	_ = a.store.ResetMonthlyLabUsage(ctx, user.ID)
 	now := time.Now().UTC()
 	user.LastLoginAt = &now
 	a.issueSession(w, r, user, http.StatusOK)

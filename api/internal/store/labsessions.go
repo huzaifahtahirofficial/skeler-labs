@@ -327,36 +327,107 @@ func (s *Store) MarkLabSessionRunning(ctx context.Context, id string, run Runnin
 	return session, nil
 }
 
-// FailLabSession releases the slot and records a short operator-facing reason.
+// FailLabSession releases the slot, records a short operator-facing reason and
+// meters any paid time the session used.
 func (s *Store) FailLabSession(ctx context.Context, id, reason string) error {
 	if len(reason) > 500 {
 		reason = reason[:500]
 	}
-	_, err := s.pool.Exec(ctx, `
-		update lab_sessions
-		   set status = 'failed', error = $2, ended_at = now(),
-		       launch_claimed_at = null, updated_at = now()
-		 where id = $1::uuid and status in ('queued', 'starting', 'running')`, id, reason)
-	if err != nil {
+	if err := s.closeLabSession(ctx, id, "failed", reason); err != nil {
 		return fmt.Errorf("fail lab session: %w", err)
 	}
 	return nil
 }
 
-// CloseLabSession marks a session as stopped or expired.
+// CloseLabSession marks a session as stopped or expired and meters the paid
+// seconds it used.
 func (s *Store) CloseLabSession(ctx context.Context, id, status string) error {
 	if status != "stopped" && status != "expired" && status != "failed" {
 		status = "stopped"
 	}
+	return s.closeLabSession(ctx, id, status, "")
+}
+
+// closeLabSession changes the terminal status and credits the owner's monthly
+// counter in one statement, so a concurrent stop and reap can never bill the
+// same session twice. Only Northflank sessions are metered; the duration is
+// capped at the session's own expiry so a late reaper cannot overcharge an
+// account. An empty reason keeps the stored error message.
+func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) error {
+	var reasonArg any
+	if reason != "" {
+		reasonArg = reason
+	}
 	_, err := s.pool.Exec(ctx, `
-		update lab_sessions
-		   set status = $2, ended_at = coalesce(ended_at, now()),
-		       launch_claimed_at = null, updated_at = now()
-		 where id = $1::uuid and status in ('queued', 'starting', 'running')`, id, status)
+		with closed as (
+			update lab_sessions as s
+			   set status = $2, error = coalesce($3::text, s.error),
+			       ended_at = coalesce(s.ended_at, now()),
+			       launch_claimed_at = null, updated_at = now(), usage_recorded = true
+			 where s.id = $1::uuid and s.status in ('queued', 'starting', 'running')
+			   and not s.usage_recorded
+			returning s.user_id, s.provider, s.started_at, s.expires_at,
+			          least(s.ended_at, s.expires_at) as ended_at
+		)
+		update users u
+		   set lab_usage_month = date_trunc('month', now())::date,
+		       monthly_lab_seconds =
+		           case when u.lab_usage_month = date_trunc('month', now())::date
+		                then u.monthly_lab_seconds else 0 end
+		           + case when c.provider = 'northflank' and c.started_at is not null
+		                  then greatest(0, extract(epoch from (c.ended_at - c.started_at))::int)
+		                  else 0 end
+		  from closed c
+		 where u.id = c.user_id`, id, status, reasonArg)
 	if err != nil {
 		return fmt.Errorf("close lab session: %w", err)
 	}
 	return nil
+}
+
+// MonthlyLabSeconds returns the paid lab seconds the account has used in the
+// current calendar month. A counter left over from an older month reads as zero.
+func (s *Store) MonthlyLabSeconds(ctx context.Context, userID string) (int, error) {
+	var seconds int
+	err := s.pool.QueryRow(ctx, `
+		select case when lab_usage_month = date_trunc('month', now())::date
+		            then monthly_lab_seconds else 0 end
+		  from users
+		 where id = $1::uuid`, userID).Scan(&seconds)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("monthly lab seconds: %w", err)
+	}
+	return seconds, nil
+}
+
+// ResetMonthlyLabUsage clears the counter when the stored month is not the
+// current one. Sign-in calls it so a returning account starts the month fresh.
+func (s *Store) ResetMonthlyLabUsage(ctx context.Context, userID string) error {
+	_, err := s.pool.Exec(ctx, `
+		update users
+		   set monthly_lab_seconds = 0, lab_usage_month = date_trunc('month', now())::date
+		 where id = $1::uuid
+		   and lab_usage_month is distinct from date_trunc('month', now())::date`, userID)
+	if err != nil {
+		return fmt.Errorf("reset monthly lab usage: %w", err)
+	}
+	return nil
+}
+
+// ResetStaleMonthlyLabUsage clears every counter that belongs to an earlier
+// month. The reaper runs it so accounts that never sign in also start fresh.
+func (s *Store) ResetStaleMonthlyLabUsage(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		update users
+		   set monthly_lab_seconds = 0, lab_usage_month = date_trunc('month', now())::date
+		 where lab_usage_month is distinct from date_trunc('month', now())::date`)
+	if err != nil {
+		return 0, fmt.Errorf("reset stale monthly lab usage: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // LabSessionByID is scoped to the owner so one account cannot read or stop
@@ -467,7 +538,7 @@ func (s *Store) ExpireStaleQueuedSessions(ctx context.Context, olderThan time.Du
 	}
 	tag, err := s.pool.Exec(ctx, `
 		update lab_sessions
-		   set status = 'expired', ended_at = now(), updated_at = now()
+		   set status = 'expired', ended_at = now(), updated_at = now(), usage_recorded = true
 		 where status = 'queued'
 		   and created_at < now() - make_interval(secs => $1)`,
 		int(olderThan/time.Second))
