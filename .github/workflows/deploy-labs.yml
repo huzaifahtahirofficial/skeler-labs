@@ -1,9 +1,14 @@
 name: Deploy Labs
 
-# Build the lab image once on Fly's remote builder, push it to the Fly registry
-# and GHCR, and make sure the three pre-created slot apps and their shared IPs
-# exist. Fly serves the free queue; Northflank pulls the same image from GHCR
-# for paid, dedicated sessions.
+# Builds one image per lab under labs/ that contains a Dockerfile, on Fly's
+# remote builder, and publishes each to the Fly registry and GHCR. Fly serves
+# the free queue; Northflank pulls the same GHCR image for paid, dedicated
+# sessions.
+#
+# The lab list is discovered from the tree, so adding a lab directory is enough
+# to get it built. To add a lab: create labs/<slug>/ with a Dockerfile, then
+# insert the catalog row whose runtime_image points at
+# ghcr.io/<owner>/<repo>/<slug>:<slug>.
 #
 # This workflow deliberately does NOT leave any Machines running. The Go API
 # creates one short-lived Machine per session in a slot app, and the Free plan
@@ -21,7 +26,7 @@ on:
 
 permissions:
   contents: read
-  # Push the same lab image to GHCR for Northflank's public pull.
+  # Push each lab image to GHCR for Northflank's public pull.
   packages: write
 
 concurrency:
@@ -29,15 +34,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  LAB_DIR: labs/web-exposed-backup
-  # Stable tag reused by every slot. The API points FLY_LAB_IMAGE at
-  # registry.fly.io/skeler-lab-slot-1:web-exposed-backup, so a new build is
-  # picked up by sessions started after this workflow finishes.
-  IMAGE_LABEL: web-exposed-backup
+  # Registry app shared by every lab image. The API names the image explicitly
+  # when it creates a session Machine, so this app never needs a release.
   BUILD_APP: skeler-lab-slot-1
-  # Public image consumed by Northflank. Make the GHCR package public after its
-  # first push; see NORTHFLANK_DEPLOYMENT.md.
-  GHCR_IMAGE: ghcr.io/${{ github.repository }}/web-exposed-backup
   SLOT_APP_1: skeler-lab-slot-1
   SLOT_APP_2: skeler-lab-slot-2
   SLOT_APP_3: skeler-lab-slot-3
@@ -46,9 +45,39 @@ env:
   FLY_ORG: ${{ vars.FLY_ORG }}
 
 jobs:
-  deploy:
+  discover:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    outputs:
+      labs: ${{ steps.scan.outputs.labs }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Find lab images
+        id: scan
+        run: |
+          set -euo pipefail
+
+          mapfile -t names < <(
+            find labs -mindepth 2 -maxdepth 2 -type f -name Dockerfile -printf '%h\n' \
+              | sed 's#^labs/##' \
+              | sort -u
+          )
+
+          if [ "${#names[@]}" -eq 0 ]; then
+            echo "::error::No labs/<name>/Dockerfile found under labs/."
+            exit 1
+          fi
+
+          json="$(printf '%s\n' "${names[@]}" | jq -R . | jq -sc .)"
+          echo "labs=$json" >> "$GITHUB_OUTPUT"
+          echo "Lab images: $json"
+
+  prepare:
+    needs: discover
+    runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -107,10 +136,31 @@ jobs:
             fi
           done
 
-      - name: Build and push the lab image
+  build:
+    needs: [discover, prepare]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lab: ${{ fromJson(needs.discover.outputs.labs) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      # Build on Fly's remote builder and push to the Fly registry. The image
+      # label is the lab slug, so the API can reference
+      # registry.fly.io/skeler-lab-slot-1:<slug>.
+      - name: Build and push to the Fly registry
+        working-directory: labs/${{ matrix.lab }}
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        working-directory: ${{ env.LAB_DIR }}
+          IMAGE_LABEL: ${{ matrix.lab }}
         run: |
           set -euo pipefail
           flyctl deploy . \
@@ -121,19 +171,22 @@ jobs:
             --image-label "$IMAGE_LABEL" \
             --yes
 
+      # Publish the same Dockerfile to GHCR for Northflank's public pull. Each
+      # lab gets its own package path; :latest only ever points at this lab.
       - name: Publish the lab image to GHCR
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          image="ghcr.io/${{ github.repository }}/${{ matrix.lab }}"
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
-            -t "${GHCR_IMAGE}:${IMAGE_LABEL}" \
-            -t "${GHCR_IMAGE}:latest" \
-            "$LAB_DIR"
-          docker push "${GHCR_IMAGE}:${IMAGE_LABEL}"
-          docker push "${GHCR_IMAGE}:latest"
+            -t "${image}:${{ matrix.lab }}" \
+            -t "${image}:latest" \
+            "labs/${{ matrix.lab }}"
+          docker push "${image}:${{ matrix.lab }}"
+          docker push "${image}:latest"
 
       # Do not run `flyctl deploy` against the slots. `--update-only` only stops
       # new process groups, so it still created one Machine per slot and filled
@@ -141,20 +194,35 @@ jobs:
       # session flow has to sweep. The Go API names the pushed image explicitly
       # when it creates a session Machine, so the slots need no release.
 
+  summary:
+    needs: [discover, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
       - name: Write summary
         if: always()
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          LABS: ${{ needs.discover.outputs.labs }}
         run: |
           set -euo pipefail
-          image="registry.fly.io/${BUILD_APP}:${IMAGE_LABEL}"
 
           {
-            echo "### Skeler Labs image"
+            echo "### Skeler Labs images"
             echo
-            echo "- Fly image: \`$image\`"
-            echo "- Northflank image: \`${GHCR_IMAGE}:${IMAGE_LABEL}\`"
-            echo "- Slot apps: \`$SLOT_APP_1\`, \`$SLOT_APP_2\`, \`$SLOT_APP_3\`"
+            echo "| Lab | Fly image | Northflank image |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while IFS= read -r lab; do
+            [ -n "$lab" ] || continue
+            echo "| \`$lab\` | \`registry.fly.io/${BUILD_APP}:$lab\` | \`ghcr.io/${{ github.repository }}/$lab:$lab\` |" >> "$GITHUB_STEP_SUMMARY"
+          done < <(jq -r '.[]' <<<"${LABS:-[]}")
+
+          {
             echo
             echo "| Slot | Machines | Shared IPv4 | IPv6 |"
             echo "| --- | ---: | --- | --- |"
@@ -174,7 +242,6 @@ jobs:
             echo "| \`$app\` | $machines | $v4 | $v6 |" >> "$GITHUB_STEP_SUMMARY"
           done
 
-          echo
-          echo "Set \`FLY_LAB_IMAGE=$image\` on the Render API service." >> "$GITHUB_STEP_SUMMARY"
-          echo "Set \`NORTHFLANK_LAB_IMAGE=${GHCR_IMAGE}:${IMAGE_LABEL}\` on the Northflank API service." >> "$GITHUB_STEP_SUMMARY"
-          echo "If the GHCR package is new, set its visibility to public so Northflank can pull it." >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo 'Set each lab `runtime_image` to `ghcr.io/${{ github.repository }}/<lab>:<lab>`.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'If a GHCR package is new, set its visibility to public so Northflank can pull it.' >> "$GITHUB_STEP_SUMMARY"
