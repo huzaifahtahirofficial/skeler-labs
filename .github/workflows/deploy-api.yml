@@ -31,8 +31,12 @@ jobs:
         run: |
           if [ -z "$RENDER_API_KEY" ] || [ -z "$RENDER_SERVICE_ID" ]; then
             echo "RENDER_API_KEY and RENDER_SERVICE_ID repository secrets are required." >&2
+            echo "To set them, go to: https://github.com/huzaifahtahirofficial/skeler-labs/settings/secrets/actions" >&2
+            echo "Get RENDER_API_KEY from Render dashboard (Account Settings → API Keys)" >&2
+            echo "Get RENDER_SERVICE_ID from Render service URL (e.g., https://api.skeler-labs.onrender.com → s123456789abcdef)" >&2
             exit 1
           fi
+          echo "Triggering Render deploy for service: ${RENDER_SERVICE_ID}"
           response=$(curl -sS -w '\n%{http_code}' -X POST \
             "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/deploys" \
             -H "Authorization: Bearer ${RENDER_API_KEY}" \
@@ -45,6 +49,6 @@ jobs:
           # Render answers 201 for a new deploy and 202 when one is already
           # queued for this service. Anything else means the trigger failed.
           case "$status" in
-            201|202) ;;
-            *) exit 1 ;;
+            201|202) echo "Deploy triggered successfully"; ;;
+            *) echo "Failed to trigger deploy. Check Render API response above."; exit 1 ;;
           esac
