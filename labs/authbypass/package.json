@@ -1,0 +1,14 @@
+{
+  "name": "skeler-lab-authbypass",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Skeler Labs training lab: SQL injection login bypass",
+  "main": "server.js",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

@@ -1,9 +1,17 @@
 # Skeler Labs - lab images (Fly.io free queue + Northflank paid containers)
 
-This directory holds the disposable lab images. The first one is
-`web-exposed-backup`, a static nginx lab that fits the Fly.io **Free plan**.
-Free sessions run it in Fly slot apps; paid sessions run the same image as a
-dedicated Northflank deployment service.
+This directory holds the disposable lab images. Each lab is a self-contained
+directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
+`labs/<slug>/Dockerfile` and builds all of them. Current labs:
+
+| Lab | Stack | Vulnerability |
+| --- | --- | --- |
+| `web-exposed-backup` | nginx | exposed backup directory |
+| `authbypass` | Node/Express + SQLite | SQL injection login bypass |
+| `cookiehijack` | Node/Express + SQLite | unsigned `role` cookie escalation |
+
+Free sessions run any of them in Fly slot apps; paid sessions run the same
+image as a dedicated Northflank deployment service.
 
 ## Why a web lab first, not SSH
 
@@ -53,6 +61,25 @@ the API or written to Postgres.
 
 For a local demo, supply a flag that matches `SKLER{...}` yourself.
 
+### Node labs (authbypass, cookiehijack)
+
+These are tiny Express apps on port 8080. `entrypoint.sh` validates `LAB_FLAG`,
+writes it to a private `/tmp/lab-flag` file, unsets the variable, and starts
+`node server.js` under `timeout "${LAB_TTL_SECONDS:-3600}"`. The app reads the
+file, seeds its in-memory SQLite database with the proof, deletes the file, and
+drops `LAB_FLAG` from `process.env`. Without Docker, run the entrypoint
+directly:
+
+```sh
+cd labs/authbypass
+npm ci --omit=dev
+LAB_FLAG='SKLER{local_demo_only}' LAB_TTL_SECONDS=600 PORT=8080 sh entrypoint.sh
+```
+
+Open `http://localhost:8080/`. AuthBypass is solved by submitting
+`admin'--` as the username; CookieHijack by changing the `role=user` cookie to
+`role=admin` and visiting `/admin`.
+
 ## Run it locally
 
 Docker is not installed on this machine, so these are the commands to run where
@@ -82,13 +109,16 @@ the Go API sets this per Machine).
 Production image builds run in GitHub Actions. See
 [`DEPLOYMENT.md`](../DEPLOYMENT.md),
 [`NORTHFLANK_DEPLOYMENT.md`](../NORTHFLANK_DEPLOYMENT.md), and
-`.github/workflows/deploy-labs.yml`. The workflow creates the slot apps,
-allocates their shared IPs, builds once on Fly's remote builder, pushes
-`registry.fly.io/skeler-lab-slot-1:web-exposed-backup`, and publishes the same
-image to GHCR as
-`ghcr.io/huzaifahtahirofficial/skeler-labs/web-exposed-backup:web-exposed-backup`
-without leaving a Machine running. The GHCR package must be public so
-Northflank can pull it for paid sessions.
+`.github/workflows/deploy-labs.yml`. The workflow discovers every
+`labs/<slug>/Dockerfile`, creates the slot apps and their shared IPs once, then
+builds each lab on Fly's remote builder (matrix job) and pushes
+`registry.fly.io/skeler-lab-slot-1:<slug>` plus the matching GHCR package
+`ghcr.io/huzaifahtahirofficial/skeler-labs/<slug>:<slug>`, without leaving a
+Machine running. Every GHCR package must be public so Northflank can pull it
+for paid sessions.
+
+A lab's catalog row points `runtime_image` at its GHCR tag, for example
+`ghcr.io/huzaifahtahirofficial/skeler-labs/authbypass:authbypass`.
 
 The manual commands below are only a fallback/smoke-test path. You do not need
 local Docker either way; Fly can build remotely and push to its registry:
@@ -166,7 +196,7 @@ This replaces the blueprint's `port: 10000` payload:
     "auto_destroy": true,
     "restart": { "policy": "no" },
     "env": {
-      "LAB_FLAG": "SKLER{b4ckup5_<per-session-random>}",
+      "LAB_FLAG": "SKLER{webexposedba_<per-session-random>}",
       "LAB_TTL_SECONDS": "2100",
       "LAB_SESSION": "<session_id>",
       "LAB_USER": "<user_uuid>",
