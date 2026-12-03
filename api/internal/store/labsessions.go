@@ -176,7 +176,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	}
 
 	session, err := scanLabSession(tx.QueryRow(ctx, `
-		insert into lab_sessions
+		insert into lab_sessions as s
 			(user_id, lab_id, slug, status, provider, slot_app, region, queue_position, expires_at)
 		values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9)
 		returning `+labSessionColumns,
@@ -224,7 +224,7 @@ func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, slots []string, t
 	}
 
 	session, err := scanLabSession(tx.QueryRow(ctx, `
-		update lab_sessions
+		update lab_sessions as s
 		   set status = 'starting', slot_app = $2, queue_position = 0,
 		       expires_at = $3, updated_at = now()
 		 where id = (
@@ -255,7 +255,7 @@ func (s *Store) ClaimLabSessionLaunch(ctx context.Context, id string, maxAge tim
 		maxAge = 2 * time.Minute
 	}
 	session, err := scanLabSession(s.pool.QueryRow(ctx, `
-		update lab_sessions
+		update lab_sessions as s
 		   set launch_claimed_at = now(), updated_at = now()
 		 where id = $1::uuid
 		   and status = 'starting'
@@ -305,7 +305,7 @@ func (s *Store) MarkLabSessionRunning(ctx context.Context, id string, run Runnin
 		ttl = 35 * time.Minute
 	}
 	session, err := scanLabSession(s.pool.QueryRow(ctx, `
-		update lab_sessions
+		update lab_sessions as s
 		   set status = 'running',
 		       provider = case when $2 = '' then provider else $2 end,
 		       machine_id = nullif($3, ''),
