@@ -275,3 +275,27 @@ func TestDisabledClientRejectsCalls(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotConfigured", err)
 	}
 }
+
+func TestCreateDeploymentHealthPathOverride(t *testing.T) {
+	var got createServiceRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data": {"id": "lab-abc", "name": "lab-abc"}}`))
+	}))
+	defer srv.Close()
+
+	c := New(Options{APIKey: "test-token", BaseURL: srv.URL, ProjectID: "project-1"})
+	if _, err := c.CreateDeployment(context.Background(), DeploySpec{
+		Name:       "lab-abc",
+		Image:      "ghcr.io/example/lab:openline",
+		HealthPath: "/healthz",
+	}); err != nil {
+		t.Fatalf("create deployment: %v", err)
+	}
+	if len(got.HealthChecks) != 1 || got.HealthChecks[0].Path != "/healthz" {
+		t.Fatalf("health checks = %+v", got.HealthChecks)
+	}
+}

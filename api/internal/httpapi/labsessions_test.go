@@ -81,6 +81,15 @@ func TestWithAccessToken(t *testing.T) {
 	}
 }
 
+func TestReadinessPathFor(t *testing.T) {
+	if got := readinessPathFor(""); got != "" {
+		t.Fatalf("plain lab readiness path = %q, want empty", got)
+	}
+	if got := readinessPathFor("0123456789abcdef0123456789abcdef"); got != "/healthz" {
+		t.Fatalf("wrapper lab readiness path = %q, want /healthz", got)
+	}
+}
+
 func TestMachineNameAndURL(t *testing.T) {
 	if got := machineName("12345678-90ab-cdef-1234-567890abcdef"); got != "lab-1234567890ab" {
 		t.Fatalf("machineName = %q", got)

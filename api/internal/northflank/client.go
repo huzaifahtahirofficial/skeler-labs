@@ -101,6 +101,9 @@ type DeploySpec struct {
 	PortName     string
 	Env          map[string]string
 	TTL          time.Duration
+	// HealthPath is the readiness probe path. Wrapper labs gate "/" behind a
+	// per-session token, so they pass "/healthz" instead; empty means "/".
+	HealthPath string
 }
 
 // Deployment is the response shape used by the orchestrator. URL is the public
@@ -151,6 +154,10 @@ func (c *Client) CreateDeployment(ctx context.Context, spec DeploySpec) (Deploym
 	if instances <= 0 {
 		instances = 1
 	}
+	healthPath := strings.TrimSpace(spec.HealthPath)
+	if healthPath == "" {
+		healthPath = "/"
+	}
 
 	body := createServiceRequest{
 		Name:        spec.Name,
@@ -172,7 +179,7 @@ func (c *Client) CreateDeployment(ctx context.Context, spec DeploySpec) (Deploym
 		HealthChecks: []healthCheck{{
 			Protocol:           "HTTP",
 			Type:               "readinessProbe",
-			Path:               "/",
+			Path:               healthPath,
 			Port:               port,
 			InitialDelaySecond: 5,
 			PeriodSeconds:      10,

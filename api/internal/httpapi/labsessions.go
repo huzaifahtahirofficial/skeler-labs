@@ -455,6 +455,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		PortName:     "web",
 		TTL:          config.NorthflankLabTTL,
 		Env:          labEnvironment(rawFlag, accessToken, claimed, config.NorthflankLabTTL),
+		HealthPath:   readinessPathFor(accessToken),
 	})
 	if err != nil {
 		a.failLaunch(ctx, claimed, "northflank create failed")
@@ -875,6 +876,16 @@ func withAccessToken(rawURL, token string) string {
 	query.Set("token", token)
 	parsed.RawQuery = query.Encode()
 	return parsed.String()
+}
+
+// readinessPathFor picks the Northflank probe path. A wrapper lab answers 403
+// on "/" without the session token, so the probe must use the open /healthz
+// route or the deployment never reports ready.
+func readinessPathFor(accessToken string) string {
+	if accessToken == "" {
+		return ""
+	}
+	return "/healthz"
 }
 
 func newLabFlag(slug string) (string, string) {
