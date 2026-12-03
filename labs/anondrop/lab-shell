@@ -1,3 +1,11 @@
 #!/bin/sh
+# ttyd starts the child with the container's root-owned environment, so set the
+# operator's home explicitly: bash reads its profile there and tnftp downloads
+# into a directory the unprivileged user can write.
+cd /home/operator 2>/dev/null || cd /tmp
+HOME=/home/operator
+USER=operator
+LOGNAME=operator
+export HOME USER LOGNAME
 cat /etc/lab-banner
 exec bash -l
