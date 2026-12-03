@@ -33,8 +33,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Weak shared credentials are the point of the lab: the line was never moved
-# off the operator/operator pair.
-RUN useradd -m -u 10001 -s /bin/bash operator \
+# off the operator/operator pair. The `login` package already ships an
+# `operator` group, so the account joins it instead of creating a new one.
+RUN useradd -m -u 10001 -g operator -s /bin/bash operator \
  && usermod --password '$6$skeleropenline$vsixO/3MYAZU4QK1x.au8uDJVgNcGEFImeG.UZR6HRBDU4qYdRBHVbNUaE1GBlMWe2oleuE1Ugumk/iduF/XZ0' operator
 
 RUN printf '%s\n' \

@@ -23,6 +23,11 @@ if ! printf '%s' "$LAB_TOKEN" | grep -Eq '^[0-9a-f]{32}$'; then
   exit 1
 fi
 
+# The Debian `login` package pre-creates the operator group, so the account's
+# ids are not fixed; read them once for the unprivileged ttyd and gate.
+LAB_UID="$(id -u operator)"
+LAB_GID="$(id -g operator)"
+
 install -d -m 700 -o operator -g operator /home/operator
 printf '%s\n' "$LAB_FLAG" > /home/operator/flag.txt
 chown operator:operator /home/operator/flag.txt
@@ -72,12 +77,12 @@ fi
 ) &
 
 (
-  setpriv --reuid=10001 --regid=10001 --init-groups \
+  setpriv --reuid="$LAB_UID" --regid="$LAB_GID" --init-groups \
     ttyd -p 8081 -i 127.0.0.1 -W telnet 127.0.0.1 2323 >/tmp/ttyd.log 2>&1
 ) &
 
 wait_port 2323 || { cat /tmp/telnetd.log >&2; exit 1; }
 wait_port 8081 || { cat /tmp/ttyd.log >&2; exit 1; }
 
-exec setpriv --reuid=10001 --regid=10001 --init-groups \
+exec setpriv --reuid="$LAB_UID" --regid="$LAB_GID" --init-groups \
   timeout "${LAB_TTL_SECONDS:-3600}" node server.js
