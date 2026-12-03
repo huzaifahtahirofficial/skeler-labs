@@ -450,7 +450,7 @@
   }
 
   function runtimeStartButton() {
-    return '<button class="btn btn-primary btn-block" type="button" data-start-lab">' +
+    return '<button class="btn btn-primary btn-block" type="button" data-start-lab>' +
       S.icon("terminal") + "Start lab</button>";
   }
 
