@@ -9,7 +9,7 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `web-exposed-backup` | nginx | exposed backup directory |
 | `authbypass` | Node/Express + SQLite | SQL injection login bypass |
 | `cookiehijack` | Node/Express + SQLite | unsigned `role` cookie escalation |
-| `openline` | ttyd + inetutils telnetd | passwordless-culture cleartext telnet line, token-gated terminal |
+| `openline` | ttyd + xinetd + inetutils telnetd | passwordless-culture cleartext telnet line, token-gated terminal |
 
 Free sessions run the HTTP labs in Fly slot apps. `openline` holds a real
 shell, so it is Pro-tier and only ever runs on the paid Northflank path; see
@@ -91,8 +91,9 @@ runs `telnet 127.0.0.1 2323`, and `inetutils-telnetd` listens on loopback port
 
 - `entrypoint.sh` validates `LAB_FLAG` and `LAB_TOKEN`, seeds the proof into
   `/home/operator/flag.txt` (mode 400, owned by the unprivileged `operator`
-  account), unsets `LAB_FLAG`, then supervises telnetd in a loop because its
-  standalone mode serves one connection before exiting.
+  account), unsets `LAB_FLAG`, then starts `xinetd` in the foreground. Debian's
+  `inetutils-telnetd` has no standalone mode, so xinetd owns loopback `2323`
+  and hands each connection to telnetd the way inetd would.
 - The gate rejects any request without `?token=<LAB_TOKEN>` (403), trades a
   valid token for an HttpOnly `openline_access` cookie, and proxies both HTTP
   and WebSocket upgrades to ttyd. `/healthz` is the only unauthenticated path.

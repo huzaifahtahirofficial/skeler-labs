@@ -23,7 +23,7 @@ LABEL org.opencontainers.image.title="skeler-lab-openline" \
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl inetutils-telnet inetutils-telnetd login passwd \
+      ca-certificates curl inetutils-telnet inetutils-telnetd login passwd xinetd \
  && curl -fsSL -o /usr/local/bin/ttyd \
       "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}/ttyd.x86_64" \
  && echo "${TTYD_SHA256}  /usr/local/bin/ttyd" | sha256sum -c - \
@@ -31,6 +31,12 @@ RUN apt-get update \
  && apt-get purge -y curl \
  && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/*
+
+# inetutils telnetd only runs under an inetd, so xinetd supplies the socket.
+# xinetd stays in the foreground (entrypoint supervises it) and binds the line
+# to loopback.
+COPY xinetd.conf /etc/xinetd.conf
+COPY xinetd-openline.conf /etc/xinetd.d/openline
 
 # Weak shared credentials are the point of the lab: the line was never moved
 # off the operator/operator pair. The `login` package already ships an

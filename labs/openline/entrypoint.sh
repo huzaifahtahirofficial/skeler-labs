@@ -53,26 +53,22 @@ wait_port() {
   done
 }
 
-TELNETD="$(command -v telnetd || true)"
-if [ -z "$TELNETD" ]; then
-  for candidate in /usr/sbin/telnetd /usr/libexec/telnetd; do
-    if [ -x "$candidate" ]; then
-      TELNETD="$candidate"
-      break
-    fi
-  done
+if [ ! -x /usr/sbin/telnetd ]; then
+  echo "openline: telnetd not found at /usr/sbin/telnetd" >&2
+  exit 1
 fi
-if [ -z "$TELNETD" ]; then
-  echo "openline: telnetd not found" >&2
+if [ ! -x /usr/sbin/xinetd ]; then
+  echo "openline: xinetd not found" >&2
   exit 1
 fi
 
-# telnetd's standalone mode serves one connection and exits, so supervise it.
-# It listens on 2323; the platform only publishes 8080, and ttyd is the only
-# route to the line.
+# inetutils telnetd only speaks over a socket handed to it by an inetd, so
+# xinetd owns 127.0.0.1:2323 and forks telnetd per connection. The platform
+# only publishes 8080, and the token gate is the only route to the line.
 (
   while :; do
-    "$TELNETD" -debug 2323 >/tmp/telnetd.log 2>&1 || sleep 1
+    /usr/sbin/xinetd -dontfork -pidfile /tmp/xinetd.pid -f /etc/xinetd.conf \
+      >/tmp/xinetd.err 2>&1 || sleep 1
   done
 ) &
 
@@ -81,7 +77,7 @@ fi
     ttyd -p 8081 -i 127.0.0.1 -W telnet 127.0.0.1 2323 >/tmp/ttyd.log 2>&1
 ) &
 
-wait_port 2323 || { cat /tmp/telnetd.log >&2; exit 1; }
+wait_port 2323 || { cat /tmp/xinetd.err >&2; exit 1; }
 wait_port 8081 || { cat /tmp/ttyd.log >&2; exit 1; }
 
 exec setpriv --reuid="$LAB_UID" --regid="$LAB_GID" --init-groups \
