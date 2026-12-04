@@ -34,7 +34,14 @@ func (a *API) handleSendOTP(w http.ResponseWriter, r *http.Request) {
 	phone, ok := store.NormalizePhone(body.Phone)
 	if !ok {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_phone",
-			"Enter a valid phone number in international format, for example +923001234567.")
+			"Enter a valid phone number in international format, for example +14155550123.")
+		return
+	}
+	// Pingram only delivers to the US and Canada, so any other number would
+	// fail after the request was already accepted.
+	if !store.IsNorthAmericanPhone(phone) {
+		writeError(w, http.StatusUnprocessableEntity, "phone_region_unsupported",
+			"Phone verification is available for US and Canada numbers only.")
 		return
 	}
 
@@ -192,7 +199,7 @@ func (a *API) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":    updated,
-		"message": "Phone verified. You can start a lab now.",
+		"message": "Phone verified.",
 	})
 }
 

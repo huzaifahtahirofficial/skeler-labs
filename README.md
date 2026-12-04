@@ -89,9 +89,12 @@ Mail is optional locally. Without `SMTP_*` the API logs and skips transactional 
 verification and payment mail while developing, set `PUBLIC_WEB_URL`, `MAIL_FROM`, and the
 `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` pair from [step 4](#4-email-verification-and-payments).
 
-Phone verification is on by default (`REQUIRE_PHONE_VERIFICATION=true`). With no `PINGRAM_API_KEY`
-the development server writes the six-digit code to its log instead of sending an SMS, so the full
-launch flow can still be exercised; see [step 5](#5-phone-verification-pingram).
+Phone verification is optional and off by default (`REQUIRE_PHONE_VERIFICATION=false`). Verifying a
+US or Canada (+1) number adds 7 days of Pro through Pingram; with no `PINGRAM_API_KEY` the
+development server writes the six-digit code to its log instead of sending an SMS, so the flow can
+still be exercised. New registrations are limited to Gmail, `skelersecurity.com`, `.edu.pk` and
+`.edu.in` addresses — existing accounts are never re-checked. See
+[step 5](#5-phone-verification-pingram).
 
 On startup the API creates the `BOOTSTRAP_ADMIN_*` account if it does not exist and promotes it to
 `admin` if it already exists. **The password is only used at creation time; restarting never resets
@@ -189,16 +192,22 @@ SHA-256 hash of the token in `sessions`, with a 30-day expiry.
 - **Streak:** consecutive ISO weeks with at least one solve.
 - **Leaderboard:** real active accounts only, ranked by the XP recorded in `solves` (top 8 plus your
   row). The seeded demo operators were retired by migration `009`.
-- **Phone verification:** each account links one number with a six-digit one-time code (ten-minute
-  lifetime, stored as a bcrypt hash). Starting a machine requires a verified number
-  (`403 phone_verification_required`); admins are exempt. A number can be verified on only one
-  account, and an unverified claim is released when another account proves it, so a typo or a
-  squatter cannot lock the real owner out. Codes are sent through Pingram (see
+- **Phone verification (optional):** an account may link one number with a six-digit one-time code
+  (ten-minute lifetime, stored as a bcrypt hash). Verification is only offered for US and Canada
+  (+1) numbers because Pingram delivers nowhere else; any other number returns
+  `422 phone_region_unsupported`. Confirming the number grants 7 days of Pro (Northflank) unless the
+  account already has paid time. Starting a machine does **not** require a phone. A number can be
+  verified on only one account, and an unverified claim is released when another account proves it,
+  so a typo or a squatter cannot lock the real owner out. Codes are sent through Pingram (see
   [step 5](#5-phone-verification-pingram)).
+- **Sign-up email domains:** new registrations must use Gmail (`gmail.com`/`googlemail.com`),
+  `skelersecurity.com`, `.edu.pk` or `.edu.in`; anything else returns `422 email_domain_not_allowed`.
+  The check runs at registration only, so every existing account keeps signing in.
 - **Plans:** `free`, `pro` and `squad` live on `users.plan_tier` with `payment_status`
   (`none`/`pending`/`active`/`rejected`) and `subscription_ends_at`. Paid access changes only after
   an administrator approves a receipt; Squad approval also mints two one-time friend codes that each
-  grant 30 days of Pro. Paid lab time is metered per calendar month and capped at 50 hours
+  grant 30 days of Pro. A verified US/Canada number adds a free 7-day Pro grant without a receipt.
+  Paid lab time is metered per calendar month and capped at 50 hours
   (`403 quota_exceeded`); pro/squad sessions run on Northflank while free sessions use the Fly slot
   queue. Legacy `plan='premium'` and `plan_expires_at` stay in sync for the older voucher flow.
 - **Rate limits:** registration 10 requests / 10 minutes per IP; login 10 / 5 minutes per IP+email.
@@ -227,7 +236,7 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 | `GET` | `/api/labs` | optional | Filtered catalog list |
 | `GET` | `/api/labs/{slug}` | optional | Full lab detail (bearer token marks `solved`) |
 | `GET` | `/api/labs/{slug}/download` | — | `302` to the artifact, or a labelled demo manifest |
-| `POST` | `/api/auth/register` | — | Create an account; returns a session |
+| `POST` | `/api/auth/register` | — | Create an account (Gmail, skelersecurity.com, .edu.pk or .edu.in only); returns a session |
 | `POST` | `/api/auth/login` | — | Exchange email + password for a session |
 | `POST` | `/api/auth/logout` | **bearer** | Revoke the current session |
 | `GET` | `/api/auth/me` | **bearer** | Current account and role |
@@ -237,7 +246,7 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 | `POST` | `/api/auth/verification/resend` | **bearer** | Send a fresh verification link (3 per 15 min) |
 | `POST` | `/api/auth/password/forgot` | — | Email a single-use reset link (generic answer; 8 per 15 min per IP) |
 | `POST` | `/api/auth/password/reset` | — | Consume a reset link, set a new password and revoke every session |
-| `POST` | `/api/auth/send-otp` | **bearer** | Send a six-digit phone code; re-sending for an already-verified number answers `alreadyVerified` |
+| `POST` | `/api/auth/send-otp` | **bearer** | Send a six-digit code to a US/Canada number; re-sending for an already-verified number answers `alreadyVerified` |
 | `POST` | `/api/auth/verify-otp` | **bearer** | Check the code and mark the number verified |
 | `POST` | `/api/subscription/request-upgrade` | **bearer** | Submit a manual upgrade with a receipt (multipart `screenshot` or JSON `screenshotUrl`) |
 | `GET` | `/api/subscription/requests` | **bearer** | The account's upgrade requests, current tier, payment status and squad codes |
@@ -798,10 +807,14 @@ Checked 2026-11-15 against public DNS:
 
 ### 5. Phone verification (Pingram)
 
-Every account proves one phone number before it starts its first machine. The API sends a six-digit
-code through [Pingram](https://pingram.io) and stores only a bcrypt hash plus a ten-minute expiry on
-the account (`users.otp_hash`, `users.otp_expires_at`). A partial unique index allows each verified
-number on exactly one account.
+Phone verification is optional. Verifying a US or Canada number adds **7 days of Pro** (Northflank),
+and the API sends a six-digit code through [Pingram](https://pingram.io), storing only a bcrypt hash
+plus a ten-minute expiry on the account (`users.otp_hash`, `users.otp_expires_at`). A partial unique
+index allows each verified number on exactly one account.
+
+Pingram only delivers SMS/MMS inside the United States and Canada, so the API rejects any other
+number up front with `422 phone_region_unsupported` rather than accepting a send that can never
+arrive.
 
 | Variable | Where | Value |
 | --- | --- | --- |
@@ -809,12 +822,13 @@ number on exactly one account.
 | `PINGRAM_API_BASE_URL` | Render, local | `https://api.pingram.io` |
 | `PINGRAM_OTP_TYPE` | Render, local | notification type Pingram renders (default `otp`); it must match a category created in the Pingram dashboard |
 | `PINGRAM_SENDER` | Render, local | optional sender id shown on the message |
-| `REQUIRE_PHONE_VERIFICATION` | Render, local | `true` (default) gates lab sessions on a verified number; set `false` to lift it |
+| `REQUIRE_PHONE_VERIFICATION` | Render, local | `false` (default); setting `true` re-enables the `403 phone_verification_required` launch gate |
 
-The frontend handles the gate: when a launch returns `403 phone_verification_required`, `lab.js` opens
-the shared verification dialog (`S.verifyPhone`) with a phone form and a six-digit code form, then
-retries the launch once the number is confirmed. `account.html` shows the linked number (masked) with a
-Verify/Change action. Admins are exempt so the operator can debug without a number.
+`account.html` offers the verification action on its phone card (admins see it as optional too), and
+`S.verifyPhone` opens the shared dialog with a phone form and a six-digit code form. When the optional
+gate is switched on, `lab.js` catches `403 phone_verification_required`, opens the same dialog and
+retries the launch after the number is confirmed. The verified claim is promoted to Pro only when the
+account has no active paid time, so a week is never deducted from someone who already paid.
 
 Without a key, development logs the code (`slog.Warn` with the masked number) so the flow works end to
 end; in production a missing key returns `503 sms_unavailable` instead of pretending to verify. Sends

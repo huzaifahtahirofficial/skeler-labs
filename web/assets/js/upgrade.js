@@ -177,6 +177,7 @@
       '<div class="tier-grid">' + tierCard("free") + tierCard("pro") + tierCard("squad") + "</div>" +
       '<p class="plan-note">' + S.icon("info") +
         "One membership per account. Squad codes go to friends at sign-up and each grants 30 days of Pro. " +
+        "US or Canada operators get 7 days of Pro free by verifying a phone number. " +
         "Receipt screenshots are deleted after three business days; refunds are only possible within 48 hours." +
       "</p>";
     S.icons(planEl);

@@ -110,8 +110,8 @@ type Config struct {
 	PingramOTPType    string
 	PingramSender     string
 	// RequirePhoneVerification gates lab launches on a verified phone number.
-	// It is on by default; a deployment without SMS credentials must set it to
-	// false or labs cannot start.
+	// It is off by default: verifying a US/Canada number is an optional perk
+	// that adds a free week of Pro, not a launch requirement.
 	RequirePhoneVerification bool
 }
 
@@ -201,7 +201,7 @@ func Load() Config {
 		PingramAPIBaseURL:        env("PINGRAM_API_BASE_URL", "https://api.pingram.io"),
 		PingramOTPType:           env("PINGRAM_OTP_TYPE", "otp"),
 		PingramSender:            strings.TrimSpace(os.Getenv("PINGRAM_SENDER")),
-		RequirePhoneVerification: env("REQUIRE_PHONE_VERIFICATION", "true") == "true",
+		RequirePhoneVerification: env("REQUIRE_PHONE_VERIFICATION", "false") == "true",
 	}
 }
 

@@ -153,6 +153,10 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	case !validEmail(body.Email):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_email", "Enter a valid email address.")
 		return
+	case !signupEmailAllowed(body.Email):
+		writeError(w, http.StatusUnprocessableEntity, "email_domain_not_allowed",
+			"Sign up with a Gmail, skelersecurity.com, .edu.pk or .edu.in address.")
+		return
 	case len(body.Password) < 8:
 		writeError(w, http.StatusUnprocessableEntity, "weak_password", "Use at least 8 characters for your password.")
 		return
@@ -701,6 +705,24 @@ func decodeAuthBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 
 func validEmail(email string) bool {
 	return len(email) <= 254 && emailPattern.MatchString(email)
+}
+
+// signupEmailAllowed keeps new registrations on consumer mail or South Asian
+// university addresses. Existing accounts are never re-checked, so turning
+// this on cannot lock anyone out.
+func signupEmailAllowed(email string) bool {
+	at := strings.LastIndexByte(email, '@')
+	if at < 0 {
+		return false
+	}
+	domain := email[at+1:]
+	switch {
+	case domain == "gmail.com", domain == "googlemail.com", domain == "skelersecurity.com":
+		return true
+	case strings.HasSuffix(domain, ".edu.pk"), strings.HasSuffix(domain, ".edu.in"):
+		return true
+	}
+	return false
 }
 
 var invitePattern = regexp.MustCompile(`^[A-Za-z0-9]{6,16}$`)

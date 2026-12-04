@@ -50,6 +50,12 @@ func MaskPhone(phone string) string {
 	return phone[:3] + strings.Repeat("•", len(phone)-5) + phone[len(phone)-2:]
 }
 
+// IsNorthAmericanPhone reports whether a normalized number falls in the +1
+// NANP range. Pingram, the SMS provider, only delivers there.
+func IsNorthAmericanPhone(phone string) bool {
+	return strings.HasPrefix(phone, "+1") && len(phone) == 12
+}
+
 // SetPhoneOTP stores a new challenge. A number already verified elsewhere is
 // refused; an unverified claim on another account is released, so a stale or
 // malicious claim cannot block the real owner.
@@ -121,16 +127,32 @@ func (s *Store) PhoneChallenge(ctx context.Context, userID string) (string, stri
 	return phone, hash, expires, nil
 }
 
-// ConfirmPhone marks the pending number verified and clears the code. The
-// partial unique index is the final guard against two accounts confirming the
-// same number at once.
+// PhoneTrialDays is the free Pro window a verified US/Canada number adds.
+const PhoneTrialDays = 7
+
+// ConfirmPhone marks the pending number verified and clears the code. A
+// verified number grants a free week of Pro unless the account already has
+// paid time, in which case the paid window is left alone. The partial unique
+// index is the final guard against two accounts confirming the same number at
+// once.
 func (s *Store) ConfirmPhone(ctx context.Context, userID string) (User, error) {
+	// Every CASE reads the pre-update row, so the "already paid" test is
+	// consistent across the columns it guards.
+	const paidFor = `plan_tier in ('pro', 'squad')
+		and (subscription_ends_at is null or subscription_ends_at > now())`
 	tag, err := s.pool.Exec(ctx, `
-		update users
-		   set is_phone_verified = true, otp_hash = null, otp_expires_at = null,
-		       updated_at = now()
+		update users set
+			is_phone_verified = true, otp_hash = null, otp_expires_at = null,
+			plan_tier = case when `+paidFor+` then plan_tier else 'pro' end,
+			subscription_ends_at = case when `+paidFor+` then subscription_ends_at
+				else now() + make_interval(days => $2) end,
+			plan = case when `+paidFor+` then plan else 'premium' end,
+			plan_expires_at = case when `+paidFor+` then plan_expires_at
+				else now() + make_interval(days => $2) end,
+			payment_status = case when `+paidFor+` then payment_status else 'active' end,
+			updated_at = now()
 		 where id::text = $1 and phone_number is not null and otp_hash is not null`,
-		userID)
+		userID, PhoneTrialDays)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {

@@ -922,14 +922,14 @@
           "<h3>Confirm your phone</h3></div>" +
           '<button class="icon-btn" type="button" data-otp-close aria-label="Close">' + icon("x") + "</button>" +
         "</div>" +
-        '<p class="modal-lead">Every operator confirms a phone number once before their first machine. ' +
+        '<p class="modal-lead">Verify a US or Canada number and get 7 days of Pro free. ' +
           "We text a six-digit code and never show the number on your profile.</p>" +
         '<form class="modal-form" data-phone-form novalidate>' +
           '<label class="field"><span class="field-label">Phone number</span>' +
             '<input type="tel" name="phone" inputmode="tel" autocomplete="tel" ' +
-              'placeholder="+923001234567" value="' + escapeHtml(account.phoneNumber || "") + '" ' +
+              'placeholder="+14155550123" value="' + escapeHtml(account.phoneNumber || "") + '" ' +
               "required data-phone-input>" +
-            '<span class="field-help">International format with the country code.</span></label>' +
+            '<span class="field-help">US or Canada (+1) numbers only.</span></label>' +
           '<button class="btn btn-primary btn-block" type="submit" data-phone-submit>' +
             icon("chat") + "Send code</button>" +
         "</form>" +
