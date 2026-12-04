@@ -89,7 +89,7 @@ Mail is optional locally. Without `SMTP_*` the API logs and skips transactional 
 verification and payment mail while developing, set `PUBLIC_WEB_URL`, `MAIL_FROM`, and the
 `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` pair from [step 4](#4-email-verification-and-payments).
 
-Phone verification is optional and off by default (`REQUIRE_PHONE_VERIFICATION=false`). Verifying a
+Phone verification is optional and off by default (`PHONE_VERIFICATION_REQUIRED=false`). Verifying a
 US or Canada (+1) number adds 7 days of Pro through Pingram; with no `PINGRAM_API_KEY` the
 development server writes the six-digit code to its log instead of sending an SMS, so the flow can
 still be exercised. New registrations are limited to Gmail, `skelersecurity.com`, `.edu.pk` and
@@ -822,7 +822,7 @@ arrive.
 | `PINGRAM_API_BASE_URL` | Render, local | `https://api.pingram.io` |
 | `PINGRAM_OTP_TYPE` | Render, local | notification type Pingram renders (default `otp`); it must match a category created in the Pingram dashboard |
 | `PINGRAM_SENDER` | Render, local | optional sender id shown on the message |
-| `REQUIRE_PHONE_VERIFICATION` | Render, local | `false` (default); setting `true` re-enables the `403 phone_verification_required` launch gate |
+| `PHONE_VERIFICATION_REQUIRED` | Render, local | `false` (default); setting `true` re-enables the `403 phone_verification_required` launch gate (renamed from `REQUIRE_PHONE_VERIFICATION` so a stale `true` cannot re-block labs) |
 
 `account.html` offers the verification action on its phone card (admins see it as optional too), and
 `S.verifyPhone` opens the shared dialog with a phone form and a six-digit code form. When the optional

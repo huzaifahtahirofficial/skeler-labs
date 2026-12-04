@@ -57,7 +57,7 @@ services:
         sync: false
       # Phone verification is an optional US/Canada perk (7 days of Pro), not
       # a launch requirement.
-      - key: REQUIRE_PHONE_VERIFICATION
+      - key: PHONE_VERIFICATION_REQUIRED
         value: "false"
       # Private Cloudflare R2 bucket for downloadable payloads. All four values
       # are required; leave them blank to keep uploads disabled while external
