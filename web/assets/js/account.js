@@ -205,24 +205,29 @@
     if (!phoneCard || !user) return;
     phoneCard.setAttribute("aria-busy", "false");
     const verified = Boolean(user.phoneVerified);
+    // Administrators skip the launch gate, so the card must not demand a
+    // number the operator does not need.
+    const exempt = !verified && user.role === "admin";
     const number = user.phoneNumber ? maskPhone(user.phoneNumber) : "Not linked";
     phoneCard.innerHTML =
       '<div class="card-head"><h2>Phone verification</h2><span>' +
-        (verified ? "Confirmed" : "Action needed") + "</span></div>" +
+        (verified ? "Confirmed" : exempt ? "Not required" : "Action needed") + "</span></div>" +
       '<div class="access-rows">' +
         '<div class="access-row"><span>Number</span><strong>' + S.escape(number) + "</strong></div>" +
         '<div class="access-row"><span>Status</span><strong>' +
           '<span class="tier-tag' + (verified ? " ranked" : "") + '">' +
-            (verified ? "VERIFIED" : "UNVERIFIED") + "</span></strong></div>" +
+            (verified ? "VERIFIED" : exempt ? "EXEMPT" : "UNVERIFIED") + "</span></strong></div>" +
       "</div>" +
       '<p class="form-hint">' +
         (verified
           ? "A machine can be started from this account. Only the last four digits are shown."
+          : exempt
+          ? "Administrator accounts skip the phone gate. Link a number only if you want it on file."
           : "Confirm a phone number with a one-time code before starting your first machine. One number can back one account.") +
       "</p>" +
       '<div class="account-actions"><button class="btn ' +
-        (verified ? "btn-ghost" : "btn-primary") + ' btn-sm" type="button" data-phone-verify>' +
-        (verified ? "Change number" : "Verify phone") + "</button></div>" +
+        (verified || exempt ? "btn-ghost" : "btn-primary") + ' btn-sm" type="button" data-phone-verify>' +
+        (verified ? "Change number" : exempt ? "Add number" : "Verify phone") + "</button></div>" +
       '<div class="form-msg" data-phone-msg role="status"></div>';
     S.icons(phoneCard);
   }
