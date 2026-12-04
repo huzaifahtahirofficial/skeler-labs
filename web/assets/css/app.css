@@ -3745,6 +3745,31 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 .modal-card .form-msg { margin-top: 10px; }
 
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-head h3 { margin-top: 3px; font-size: 18px; }
+.modal-lead { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.modal-card .btn-block { width: 100%; justify-content: center; }
+.modal-card .form-msg + .modal-form { margin-top: 14px; }
+
+/* -------------------------------------------------------------- share card */
+.share-card-wrap {
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #07070a;
+}
+
+.share-canvas { display: block; width: 100%; height: auto; }
+.share-caption { margin-top: 12px; color: var(--muted-2); font-family: var(--font-mono); font-size: 10px; line-height: 1.6; word-break: break-word; }
+.share-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
 /* ------------------------------------------------------------------- login */
 .auth-body { background: var(--bg-deep); }
 .auth-body::before { background: radial-gradient(900px 500px at 18% 10%, rgba(229, 27, 35, 0.13), transparent 62%); }
@@ -5277,6 +5302,138 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 }
 
 .plan-note svg { flex: 0 0 auto; width: 13px; height: 13px; margin-top: 1px; color: var(--red-bright); }
+
+/* --------------------------------------------------------------- tier grid */
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px;
+}
+
+.tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+
+.tier-card:hover { border-color: #34343d; }
+
+.tier-card.is-selected {
+  border-color: var(--red-line);
+  background:
+    radial-gradient(240px 120px at 100% 0%, rgba(229, 27, 35, 0.14), transparent 70%),
+    var(--bg);
+}
+
+.tier-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tier-name { color: var(--white); font-family: var(--font-display); font-size: 15px; font-weight: 600; }
+.tier-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--red-line);
+  border-radius: 3px;
+  background: var(--red-soft);
+  color: var(--red-bright);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.tier-price { color: var(--white); font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
+.tier-price small { color: var(--muted-2); font-family: var(--font-mono); font-size: 9px; font-weight: 400; letter-spacing: 0.06em; }
+.tier-desc { color: var(--muted); font-size: 10.5px; line-height: 1.55; }
+
+.tier-features { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; }
+.tier-features li { display: flex; align-items: flex-start; gap: 6px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.tier-features svg { flex: 0 0 auto; width: 12px; height: 12px; margin-top: 1px; color: var(--red-bright); }
+
+.tier-state {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.tier-card.is-selected .tier-state { color: var(--red-bright); }
+.tier-card.is-current { border-color: #34343d; }
+.tier-card.is-current .tier-state { color: var(--white); }
+
+@media (max-width: 720px) {
+  .tier-grid { grid-template-columns: 1fr; }
+}
+
+/* ------------------------------------------------------- admin upgrade queue */
+.upgrade-queue { display: flex; flex-direction: column; gap: 10px; }
+
+.upgrade-queue-item {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.upgrade-queue-shot {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: var(--bg-deep);
+  aspect-ratio: 3 / 4;
+}
+
+.upgrade-queue-shot img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; }
+.upgrade-queue-shot span { display: grid; place-items: center; width: 100%; height: 100%; color: var(--muted-2); font-family: var(--font-mono); font-size: 8.5px; }
+
+.upgrade-queue-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.upgrade-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.upgrade-queue-who { min-width: 0; }
+.upgrade-queue-who strong { display: block; color: var(--white); font-size: 12px; }
+.upgrade-queue-who span { display: block; overflow: hidden; color: var(--muted); font-family: var(--font-mono); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.upgrade-queue-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.upgrade-queue-tag { padding: 2px 7px; border: 1px solid var(--line); border-radius: 3px; color: var(--muted); font-family: var(--font-mono); font-size: 8.5px; text-transform: uppercase; }
+.upgrade-queue-tag.is-pro { border-color: var(--red-line); color: var(--red-bright); }
+.upgrade-queue-tag.is-squad { border-color: var(--red-line); background: var(--red-soft); color: var(--red-bright); }
+.upgrade-queue-note { color: var(--muted-2); font-size: 10.5px; line-height: 1.55; }
+.upgrade-queue-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; }
+
+.upgrade-queue-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px;
+  border: 1px dashed var(--red-line);
+  border-radius: var(--radius);
+  background: var(--red-soft);
+}
+
+.upgrade-queue-codes code { color: var(--white); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; }
+
+.upgrade-shot-full { margin-top: 14px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-deep); }
+.upgrade-shot-full img { display: block; width: 100%; height: auto; }
+
+.history-invites { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+.history-invites .upgrade-queue-codes { margin-top: 10px; }
+
+@media (max-width: 720px) {
+  .upgrade-queue-item { grid-template-columns: 96px minmax(0, 1fr); }
+}
+
+/* ------------------------------------------------------------------- login */
 
 .pay-grid {
   display: grid;

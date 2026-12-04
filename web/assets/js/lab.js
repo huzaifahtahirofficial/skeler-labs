@@ -583,6 +583,18 @@
       const payload = await S.api("/api/labs/" + encodeURIComponent(lab.slug) + "/session", { method: "POST" });
       applyRuntimePayload(lab, panel, payload);
     } catch (err) {
+      if (err && err.code === "phone_verification_required") {
+        if (actionsEl) actionsEl.innerHTML = runtimeStartButton();
+        S.icons(panel);
+        const verified = await S.verifyPhone();
+        if (verified) {
+          S.toast("Phone verified — starting the machine.", "ok");
+          startRuntime(lab, panel);
+        } else {
+          runtimeMessage(panel, "bad", "Confirm your phone number to start a machine.");
+        }
+        return;
+      }
       if (actionsEl) actionsEl.innerHTML = runtimeStartButton();
       runtimeMessage(panel, "bad", err.message || "Could not start the lab.");
       S.toast(err.message || "Could not start the lab.", "warn");
@@ -929,6 +941,7 @@
               }
             }
             S.emitProgress();
+            S.shareWin(lab, result);
           } else {
             showFlagMessage(msg, "ok", result.message || "User flag accepted. Root flag next.");
             S.toast("User flag accepted — root flag next.", "ok");

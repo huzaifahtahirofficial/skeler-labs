@@ -55,6 +55,13 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 			"Verify your email before starting a lab. Use the link on your account page to resend it.")
 		return
 	}
+	// Every account proves a phone number once before its first machine. Admins
+	// are exempt so the operator can still run a lab while debugging.
+	if a.cfg.RequirePhoneVerification && user.Role != "admin" && !user.PhoneVerified {
+		writeError(w, http.StatusForbidden, "phone_verification_required",
+			"Verify your phone number with a one-time code before starting your first machine.")
+		return
+	}
 
 	now := time.Now().UTC()
 	premium := user.Premium(now)

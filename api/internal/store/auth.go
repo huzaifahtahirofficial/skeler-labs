@@ -22,29 +22,53 @@ var (
 // User is the account representation returned by the API. Password hashes and
 // session tokens never leave the store.
 type User struct {
-	ID              string     `json:"id"`
-	Email           string     `json:"email"`
-	Handle          string     `json:"handle"`
-	Role            string     `json:"role"`
-	Status          string     `json:"status"`
-	ClientID        string     `json:"clientId"`
-	Plan            string     `json:"plan"`
-	PlanExpiresAt   *time.Time `json:"planExpiresAt,omitempty"`
-	AvatarID        string     `json:"avatarId,omitempty"`
-	AvatarName      string     `json:"avatarName,omitempty"`
-	AvatarURL       string     `json:"avatarUrl,omitempty"`
-	LastLoginAt     *time.Time `json:"lastLoginAt,omitempty"`
-	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty"`
-	CreatedAt       time.Time  `json:"createdAt"`
+	ID            string     `json:"id"`
+	Email         string     `json:"email"`
+	Handle        string     `json:"handle"`
+	Role          string     `json:"role"`
+	Status        string     `json:"status"`
+	ClientID      string     `json:"clientId"`
+	Plan          string     `json:"plan"`
+	PlanExpiresAt *time.Time `json:"planExpiresAt,omitempty"`
+	// PlanTier is the paid tier (free, pro, squad). Plan/PlanExpiresAt are kept
+	// in sync for the older UI and voucher flow.
+	PlanTier           string     `json:"planTier"`
+	PaymentStatus      string     `json:"paymentStatus"`
+	SubscriptionEndsAt *time.Time `json:"subscriptionEndsAt,omitempty"`
+	PhoneNumber        string     `json:"phoneNumber,omitempty"`
+	PhoneVerified      bool       `json:"phoneVerified"`
+	AvatarID           string     `json:"avatarId,omitempty"`
+	AvatarName         string     `json:"avatarName,omitempty"`
+	AvatarURL          string     `json:"avatarUrl,omitempty"`
+	LastLoginAt        *time.Time `json:"lastLoginAt,omitempty"`
+	EmailVerifiedAt    *time.Time `json:"emailVerifiedAt,omitempty"`
+	CreatedAt          time.Time  `json:"createdAt"`
 }
 
 // Premium reports whether the account has an active paid plan at the given
 // moment. Admins are handled separately by the access evaluator.
 func (u User) Premium(now time.Time) bool {
+	if u.PlanTier == "pro" || u.PlanTier == "squad" {
+		if u.SubscriptionEndsAt == nil || u.SubscriptionEndsAt.After(now) {
+			return true
+		}
+	}
 	if u.Plan != "premium" {
 		return false
 	}
 	return u.PlanExpiresAt == nil || u.PlanExpiresAt.After(now)
+}
+
+// Tier is the effective paid tier at now, collapsing an expired subscription
+// back to free.
+func (u User) Tier(now time.Time) string {
+	if !u.Premium(now) {
+		return "free"
+	}
+	if u.PlanTier == "squad" {
+		return "squad"
+	}
+	return "pro"
 }
 
 // AdminUser adds activity counters for the admin user directory.
@@ -59,6 +83,8 @@ type AdminUser struct {
 const userColumns = `
     u.id::text, u.email, u.handle, u.role, u.status, u.client_id,
     u.plan, u.plan_expires_at, u.last_login_at, u.email_verified_at, u.created_at,
+    u.plan_tier, u.payment_status, u.subscription_ends_at,
+    coalesce(u.phone_number, ''), u.is_phone_verified,
     coalesce(u.avatar_id::text, ''),
     coalesce((select av.name from avatar_options av where av.id = u.avatar_id), ''),
     coalesce((select av.image_url from avatar_options av where av.id = u.avatar_id), '')`
@@ -67,6 +93,8 @@ func scanUser(row scanner) (User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
 		&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
+		&u.PlanTier, &u.PaymentStatus, &u.SubscriptionEndsAt,
+		&u.PhoneNumber, &u.PhoneVerified,
 		&u.AvatarID, &u.AvatarName, &u.AvatarURL)
 	return u, err
 }
@@ -258,6 +286,8 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, er
 		from users u where u.email_key = $1`, NormalizeEmail(email),
 	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
 		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
+		&u.PlanTier, &u.PaymentStatus, &u.SubscriptionEndsAt,
+		&u.PhoneNumber, &u.PhoneVerified,
 		&u.AvatarID, &u.AvatarName, &u.AvatarURL, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, "", ErrNotFound
@@ -410,6 +440,8 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 		var u AdminUser
 		if err := rows.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
 			&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
+			&u.PlanTier, &u.PaymentStatus, &u.SubscriptionEndsAt,
+			&u.PhoneNumber, &u.PhoneVerified,
 			&u.AvatarID, &u.AvatarName, &u.AvatarURL,
 			&u.XP, &u.Solves, &u.Sessions, &u.Invites,
 		); err != nil {
@@ -420,11 +452,21 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 	return users, rows.Err()
 }
 
-// AdminUpdateUser changes an account's role, status and membership plan.
+// AdminUpdateUser changes an account's role, status and membership plan. The
+// tier columns follow the legacy plan flag so the two models cannot disagree:
+// granting premium promotes to Pro, while removing it resets the tier.
 func (s *Store) AdminUpdateUser(ctx context.Context, id, role, status, plan string, planExpiresAt *time.Time) (User, error) {
 	tag, err := s.pool.Exec(ctx, `
 		update users
-		   set role = $2, status = $3, plan = $4, plan_expires_at = $5, updated_at = now()
+		   set role = $2, status = $3, plan = $4, plan_expires_at = $5,
+		       plan_tier = case
+		           when $4 <> 'premium' then 'free'
+		           when plan_tier = 'squad' and subscription_ends_at is not null
+		                and subscription_ends_at > now() then 'squad'
+		           else 'pro' end,
+		       payment_status = case when $4 = 'premium' then 'active' else 'none' end,
+		       subscription_ends_at = case when $4 = 'premium' then $5 else null end,
+		       updated_at = now()
 		 where id::text = $1`,
 		id, role, status, plan, planExpiresAt,
 	)

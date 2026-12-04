@@ -229,7 +229,11 @@ func (s *Store) RedeemVoucher(ctx context.Context, userID, code string) (User, V
 	tag, err := tx.Exec(ctx, `
 		update users set
 			plan = 'premium',
+			plan_tier = case when plan_tier = 'squad' then 'squad' else 'pro' end,
+			payment_status = 'active',
 			plan_expires_at = greatest(coalesce(plan_expires_at, now()), now())
+				+ make_interval(months => $2),
+			subscription_ends_at = greatest(coalesce(subscription_ends_at, now()), now())
 				+ make_interval(months => $2),
 			updated_at = now()
 		where id::text = $1`, userID, v.Months)

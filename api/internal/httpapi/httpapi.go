@@ -20,6 +20,7 @@ import (
 	"github.com/skelersecurity/skeler-labs/internal/fly"
 	"github.com/skelersecurity/skeler-labs/internal/mailer"
 	"github.com/skelersecurity/skeler-labs/internal/northflank"
+	"github.com/skelersecurity/skeler-labs/internal/pingram"
 	"github.com/skelersecurity/skeler-labs/internal/storage"
 	"github.com/skelersecurity/skeler-labs/internal/store"
 )
@@ -40,6 +41,8 @@ type API struct {
 	// northflank is the paid deployment-service client. It may be disabled even
 	// when an image is configured; NorthflankLabsEnabled is the gate.
 	northflank *northflank.Client
+	// pingram delivers phone one-time codes. It is disabled without an API key.
+	pingram *pingram.Client
 
 	// mailDrain is single-flight so concurrent payment submissions do not all
 	// run their own delivery pass; mailDrainAgain requests one more pass when a
@@ -75,6 +78,12 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 			APIKey:    cfg.NorthflankAPIKey,
 			BaseURL:   cfg.NorthflankAPIBaseURL,
 			ProjectID: cfg.NorthflankProjectID,
+		}),
+		pingram: pingram.New(pingram.Options{
+			APIKey:           cfg.PingramAPIKey,
+			BaseURL:          cfg.PingramAPIBaseURL,
+			NotificationType: cfg.PingramOTPType,
+			Sender:           cfg.PingramSender,
 		}),
 		mailer: mailer.New(mailer.Options{
 			From:        cfg.MailFrom,
@@ -114,6 +123,9 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/upgrade/voucher", a.requireAuth(a.handleRedeemVoucher))
 	mux.HandleFunc("POST /api/upgrade/payment", a.requireAuth(a.handleCreatePayment))
 	mux.HandleFunc("GET /api/upgrade/payments", a.requireAuth(a.handleUserPayments))
+	mux.HandleFunc("POST /api/subscription/request-upgrade", a.requireAuth(a.handleRequestUpgrade))
+	mux.HandleFunc("GET /api/subscription/requests", a.requireAuth(a.handleMyUpgradeRequests))
+	mux.HandleFunc("GET /api/subscription/squad-invites", a.requireAuth(a.handleSquadInvites))
 	mux.HandleFunc("GET /api/profile", a.requireAuth(a.handleProfile))
 	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
 
@@ -121,6 +133,8 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/auth/me", a.handleMe)
+	mux.HandleFunc("POST /api/auth/send-otp", a.requireAuth(a.handleSendOTP))
+	mux.HandleFunc("POST /api/auth/verify-otp", a.requireAuth(a.handleVerifyOTP))
 	mux.HandleFunc("PATCH /api/auth/profile", a.requireAuth(a.handleUpdateProfile))
 	mux.HandleFunc("PATCH /api/auth/profile/avatar", a.requireAuth(a.handleUpdateAvatar))
 	mux.HandleFunc("POST /api/auth/password", a.requireAuth(a.handleChangePassword))
@@ -159,6 +173,11 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/admin/payments/{id}/image", a.requireAdmin(a.handleAdminPaymentImage))
 	mux.HandleFunc("POST /api/admin/payments/{id}/approve", a.requireAdmin(a.handleAdminApprovePayment))
 	mux.HandleFunc("POST /api/admin/payments/{id}/reject", a.requireAdmin(a.handleAdminRejectPayment))
+
+	mux.HandleFunc("GET /api/admin/subscription-requests", a.requireAdmin(a.handleAdminSubscriptionRequests))
+	mux.HandleFunc("GET /api/admin/subscription-requests/{id}/image", a.requireAdmin(a.handleAdminSubscriptionImage))
+	mux.HandleFunc("POST /api/admin/approve-upgrade", a.requireAdmin(a.handleAdminApproveUpgrade))
+	mux.HandleFunc("POST /api/admin/subscription-requests/{id}/reject", a.requireAdmin(a.handleAdminRejectUpgrade))
 
 	mux.HandleFunc("GET /api/admin/avatars", a.requireAdmin(a.handleAdminAvatars))
 	mux.HandleFunc("POST /api/admin/avatars", a.requireAdmin(a.handleAdminCreateAvatar))
@@ -253,6 +272,11 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/auth/password (bearer)",
 			"POST /api/auth/verify-email",
 			"POST /api/auth/verification/resend (bearer)",
+			"POST /api/auth/send-otp (bearer)",
+			"POST /api/auth/verify-otp (bearer)",
+			"POST /api/subscription/request-upgrade (bearer)",
+			"GET /api/subscription/requests (bearer)",
+			"GET /api/subscription/squad-invites (bearer)",
 			"GET /api/profile (bearer)",
 			"GET /api/leaderboard",
 			"POST /api/labs/{slug}/submit (bearer)",
@@ -288,6 +312,10 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/admin/payments/{id}/image (bearer)",
 			"POST /api/admin/payments/{id}/approve (bearer)",
 			"POST /api/admin/payments/{id}/reject (bearer)",
+			"GET /api/admin/subscription-requests (bearer)",
+			"GET /api/admin/subscription-requests/{id}/image (bearer)",
+			"POST /api/admin/approve-upgrade (bearer)",
+			"POST /api/admin/subscription-requests/{id}/reject (bearer)",
 			"GET /api/admin/avatars (bearer)",
 			"POST /api/admin/avatars (bearer)",
 			"PUT /api/admin/avatars/{id} (bearer)",

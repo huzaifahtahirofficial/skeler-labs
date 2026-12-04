@@ -100,6 +100,19 @@ type Config struct {
 	// sessions until the counter resets, so a single account cannot drain the
 	// hosting credits.
 	MonthlyLabQuotaSeconds int
+
+	// Pingram delivers phone one-time codes. The notification type is a
+	// category created in the Pingram dashboard; an empty API key disables SMS
+	// and leaves phone verification unavailable rather than silently letting
+	// accounts through.
+	PingramAPIKey     string
+	PingramAPIBaseURL string
+	PingramOTPType    string
+	PingramSender     string
+	// RequirePhoneVerification gates lab launches on a verified phone number.
+	// It is on by default; a deployment without SMS credentials must set it to
+	// false or labs cannot start.
+	RequirePhoneVerification bool
 }
 
 // NorthflankLabTTL is the hard lifetime of a paid lab container. It is fixed in
@@ -183,6 +196,12 @@ func Load() Config {
 		NorthflankStartTimeout:   time.Duration(envInt("NORTHFLANK_START_TIMEOUT_SECONDS", 120)) * time.Second,
 
 		MonthlyLabQuotaSeconds: envInt("MONTHLY_LAB_QUOTA_SECONDS", 180000),
+
+		PingramAPIKey:            strings.TrimSpace(os.Getenv("PINGRAM_API_KEY")),
+		PingramAPIBaseURL:        env("PINGRAM_API_BASE_URL", "https://api.pingram.io"),
+		PingramOTPType:           env("PINGRAM_OTP_TYPE", "otp"),
+		PingramSender:            strings.TrimSpace(os.Getenv("PINGRAM_SENDER")),
+		RequirePhoneVerification: env("REQUIRE_PHONE_VERIFICATION", "true") == "true",
 	}
 }
 

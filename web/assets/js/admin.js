@@ -77,6 +77,8 @@
   const paymentsCountEl = document.querySelector("[data-admin-payments-count]");
   const vouchersEl = document.querySelector("[data-admin-vouchers]");
   const vouchersCountEl = document.querySelector("[data-admin-vouchers-count]");
+  const upgradesEl = document.querySelector("[data-admin-upgrades]");
+  const upgradesCountEl = document.querySelector("[data-admin-upgrades-count]");
   const voucherNewBtn = document.querySelector("[data-voucher-new]");
   const billingRefreshBtn = document.querySelector("[data-billing-refresh]");
 
@@ -97,6 +99,9 @@
     subsStats: null,
     vouchers: [],
     payments: [],
+    upgrades: [],
+    upgradeShots: {},
+    upgradeCodes: {},
     overview: null,
     community: null,
     plansLoaded: false,
@@ -360,7 +365,9 @@
     setTabCount("plans", S.formatCount(state.plans.length));
     setTabCount("subscriptions", S.formatCount((state.subsStats && state.subsStats.active) || 0));
     const pendingProofs = state.payments.filter(function (p) { return p.status === "pending"; }).length;
-    setTabCount("billing", pendingProofs ? pendingProofs + " pending" : S.formatCount(state.vouchers.length));
+    const pendingUpgrades = state.upgrades.filter(function (u) { return u.status === "pending"; }).length;
+    const billingPending = pendingProofs + pendingUpgrades;
+    setTabCount("billing", billingPending ? billingPending + " pending" : S.formatCount(state.vouchers.length));
     setTabCount("users", S.formatCount(state.users.length));
     setTabCount("avatars", S.formatCount(state.avatars.length));
     const customRanks = state.ranks.filter(function (rank) { return !!rank.iconUrl; }).length;
@@ -2675,6 +2682,166 @@
     paintProofThumbs();
   }
 
+  /* ---------------------------------------------------- upgrade requests */
+
+  function fetchUpgradeImage(id) {
+    if (state.upgradeShots[id]) return Promise.resolve(state.upgradeShots[id]);
+    const headers = new Headers();
+    headers.set("X-Client-Id", S.clientId());
+    const token = state.token || S.authToken();
+    if (token) headers.set("Authorization", "Bearer " + token);
+    return fetch(S.apiBase + "/api/admin/subscription-requests/" + encodeURIComponent(id) + "/image", {
+      headers: headers,
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error("Screenshot unavailable.");
+        return res.blob();
+      })
+      .then(function (blob) {
+        const url = URL.createObjectURL(blob);
+        state.upgradeShots[id] = url;
+        return url;
+      });
+  }
+
+  function upgradeTierLabel(tier) {
+    if (tier === "squad") return "Squad";
+    if (tier === "pro") return "Pro";
+    return "Free";
+  }
+
+  function upgradeRow(item) {
+    const pending = item.status === "pending";
+    const tierClass = item.planTier === "squad" ? "is-squad" : "is-pro";
+    const codes = state.upgradeCodes[item.id] || [];
+    return (
+      '<article class="upgrade-queue-item">' +
+        '<div class="upgrade-queue-shot" data-upgrade-shot="' + S.escape(item.id) + '">' +
+          (item.purgedAt
+            ? "<span>Shot deleted</span>"
+            : '<span data-upgrade-shot-img="' + S.escape(item.id) + '">' + S.icon("receipt") + "</span>") +
+        "</div>" +
+        '<div class="upgrade-queue-body">' +
+          '<div class="upgrade-queue-head">' +
+            '<div class="upgrade-queue-who">' +
+              "<strong>" + S.escape(item.handle || item.email) + "</strong>" +
+              "<span>" + S.escape(item.email || "") + "</span>" +
+            "</div>" +
+            proofStatus(item.status) +
+          "</div>" +
+          '<div class="upgrade-queue-tags">' +
+            '<span class="upgrade-queue-tag ' + tierClass + '">' + upgradeTierLabel(item.planTier) + "</span>" +
+            '<span class="upgrade-queue-tag">' + item.months + " " + S.plural(item.months, "month") + "</span>" +
+            '<span class="upgrade-queue-tag">PKR ' + S.formatCount(item.amountPkr) + "</span>" +
+            '<span class="upgrade-queue-tag">' + S.escape(String(item.method || "qr").toUpperCase()) + "</span>" +
+            '<span class="upgrade-queue-tag">' + S.escape(S.timeAgo(item.createdAt)) + "</span>" +
+          "</div>" +
+          (item.reference ? '<p class="upgrade-queue-note">Ref <code>' + S.escape(item.reference) + "</code></p>" : "") +
+          (item.note ? '<p class="upgrade-queue-note">' + S.escape(item.note) + "</p>" : "") +
+          (item.reviewNote ? '<p class="upgrade-queue-note">Review: ' + S.escape(item.reviewNote) + "</p>" : "") +
+          (codes.length
+            ? '<div class="upgrade-queue-codes">' +
+                codes.map(function (code) { return "<code>" + S.escape(code) + "</code>"; }).join("") +
+              "</div>"
+            : "") +
+          '<div class="upgrade-queue-actions">' +
+            (pending
+              ? '<button class="btn btn-sm btn-primary" type="button" data-upgrade-approve data-id="' +
+                  S.escape(item.id) + '">Approve</button>' +
+                '<button class="btn btn-sm btn-danger" type="button" data-upgrade-reject data-id="' +
+                  S.escape(item.id) + '">Reject</button>'
+              : "") +
+            (item.hasScreenshot && !item.purgedAt
+              ? '<button class="btn btn-sm btn-ghost" type="button" data-upgrade-open data-id="' +
+                  S.escape(item.id) + '">View screenshot</button>'
+              : "") +
+          "</div>" +
+        "</div>" +
+      "</article>"
+    );
+  }
+
+  function renderUpgrades() {
+    if (!upgradesEl) return;
+    const pending = state.upgrades.filter(function (u) { return u.status === "pending"; }).length;
+    if (upgradesCountEl) {
+      upgradesCountEl.textContent = state.upgrades.length
+        ? pending + " pending · " + state.upgrades.length + " total"
+        : "Queue clear";
+    }
+    if (!state.upgrades.length) {
+      upgradesEl.innerHTML = '<p class="muted">No tier requests yet. Pro and Squad receipts uploaded from the pricing page land here.</p>';
+      return;
+    }
+    upgradesEl.innerHTML = state.upgrades.map(upgradeRow).join("");
+    upgradesEl.querySelectorAll("[data-upgrade-shot-img]").forEach(function (host) {
+      const id = host.getAttribute("data-upgrade-shot-img");
+      fetchUpgradeImage(id)
+        .then(function (url) {
+          host.innerHTML = '<img src="' + url + '" alt="" loading="lazy" decoding="async">';
+        })
+        .catch(function () {
+          host.innerHTML = S.icon("receipt");
+        });
+    });
+  }
+
+  function upgradeById(id) {
+    return state.upgrades.filter(function (u) { return u.id === id; })[0];
+  }
+
+  async function approveUpgrade(item) {
+    if (!item) return;
+    if (!window.confirm("Approve " + upgradeTierLabel(item.planTier) + " for " +
+        (item.handle || item.email) + " (" + item.months + " " +
+        S.plural(item.months, "month") + ")?")) {
+      return;
+    }
+    try {
+      const data = await adminApi("/api/admin/approve-upgrade", {
+        method: "POST",
+        body: JSON.stringify({ requestId: item.id }),
+      });
+      const codes = (data && data.squadInvites) || [];
+      if (codes.length) state.upgradeCodes[item.id] = codes;
+      S.toast(codes.length
+        ? "Upgrade approved — two squad codes minted."
+        : "Upgrade approved.", "ok");
+      await loadBilling();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not approve the upgrade.", "warn");
+    }
+  }
+
+  async function rejectUpgrade(item) {
+    if (!item) return;
+    const note = window.prompt("Reason for rejecting this receipt? (optional)", "");
+    if (note === null) return;
+    try {
+      await adminApi("/api/admin/subscription-requests/" + encodeURIComponent(item.id) + "/reject", {
+        method: "POST",
+        body: JSON.stringify({ note: note }),
+      });
+      S.toast("Upgrade request rejected.", "ok");
+      await loadBilling();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not reject the request.", "warn");
+    }
+  }
+
+  function openUpgradeShot(id) {
+    const url = state.upgradeShots[id];
+    if (!url) return;
+    S.openDialog(
+      '<div class="modal-head"><div><div class="eyebrow">Receipt <span class="slash">/</span> Screenshot</div>' +
+        "<h3>Payment proof</h3></div></div>" +
+      '<div class="upgrade-shot-full"><img src="' + url + '" alt="Payment receipt screenshot"></div>',
+      { wide: true }
+    );
+  }
+
   function proofById(id) {
     return state.payments.filter(function (p) { return p.id === id; })[0];
   }
@@ -2904,17 +3071,20 @@
   }
 
   async function loadBilling() {
-    if (!paymentsEl && !vouchersEl) return;
+    if (!paymentsEl && !vouchersEl && !upgradesEl) return;
     try {
-      const [payments, vouchers] = await Promise.all([
+      const [payments, vouchers, upgrades] = await Promise.all([
         adminApi("/api/admin/payments"),
         adminApi("/api/admin/vouchers"),
+        upgradesEl ? adminApi("/api/admin/subscription-requests") : Promise.resolve({ items: [] }),
       ]);
       state.payments = payments.items || [];
       state.vouchers = vouchers.items || [];
+      state.upgrades = upgrades.items || [];
       state.billingLoaded = true;
       renderPayments();
       renderVouchers();
+      renderUpgrades();
       updateTabCounts();
       renderOverview();
     } catch (err) {
@@ -2925,6 +3095,9 @@
       }
       if (vouchersEl) {
         vouchersEl.innerHTML = '<p class="muted">Vouchers unavailable. ' + S.escape(err.message || "") + "</p>";
+      }
+      if (upgradesEl) {
+        upgradesEl.innerHTML = '<p class="muted">Upgrade requests unavailable. ' + S.escape(err.message || "") + "</p>";
       }
     }
   }
@@ -3136,6 +3309,25 @@
       if (reject) {
         const proof = proofById(reject.getAttribute("data-id"));
         if (proof) openRejectDialog(proof);
+      }
+    });
+  }
+
+  if (upgradesEl) {
+    upgradesEl.addEventListener("click", function (event) {
+      const approve = event.target.closest("[data-upgrade-approve]");
+      if (approve) {
+        approveUpgrade(upgradeById(approve.getAttribute("data-id")));
+        return;
+      }
+      const reject = event.target.closest("[data-upgrade-reject]");
+      if (reject) {
+        rejectUpgrade(upgradeById(reject.getAttribute("data-id")));
+        return;
+      }
+      const shot = event.target.closest("[data-upgrade-open]");
+      if (shot) {
+        openUpgradeShot(shot.getAttribute("data-id"));
       }
     });
   }

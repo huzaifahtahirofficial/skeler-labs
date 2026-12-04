@@ -89,6 +89,10 @@ Mail is optional locally. Without `SMTP_*` the API logs and skips transactional 
 verification and payment mail while developing, set `PUBLIC_WEB_URL`, `MAIL_FROM`, and the
 `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` pair from [step 4](#4-email-verification-and-payments).
 
+Phone verification is on by default (`REQUIRE_PHONE_VERIFICATION=true`). With no `PINGRAM_API_KEY`
+the development server writes the six-digit code to its log instead of sending an SMS, so the full
+launch flow can still be exercised; see [step 5](#5-phone-verification-pingram).
+
 On startup the API creates the `BOOTSTRAP_ADMIN_*` account if it does not exist and promotes it to
 `admin` if it already exists. **The password is only used at creation time; restarting never resets
 it.** If those variables are unset the defaults in `internal/config` apply — set explicit values
@@ -185,7 +189,23 @@ SHA-256 hash of the token in `sessions`, with a 30-day expiry.
 - **Streak:** consecutive ISO weeks with at least one solve.
 - **Leaderboard:** real active accounts only, ranked by the XP recorded in `solves` (top 8 plus your
   row). The seeded demo operators were retired by migration `009`.
+- **Phone verification:** each account links one number with a six-digit one-time code (ten-minute
+  lifetime, stored as a bcrypt hash). Starting a machine requires a verified number
+  (`403 phone_verification_required`); admins are exempt. A number can be verified on only one
+  account, and an unverified claim is released when another account proves it, so a typo or a
+  squatter cannot lock the real owner out. Codes are sent through Pingram (see
+  [step 5](#5-phone-verification-pingram)).
+- **Plans:** `free`, `pro` and `squad` live on `users.plan_tier` with `payment_status`
+  (`none`/`pending`/`active`/`rejected`) and `subscription_ends_at`. Paid access changes only after
+  an administrator approves a receipt; Squad approval also mints two one-time friend codes that each
+  grant 30 days of Pro. Paid lab time is metered per calendar month and capped at 50 hours
+  (`403 quota_exceeded`); pro/squad sessions run on Northflank while free sessions use the Fly slot
+  queue. Legacy `plan='premium'` and `plan_expires_at` stay in sync for the older voucher flow.
 - **Rate limits:** registration 10 requests / 10 minutes per IP; login 10 / 5 minutes per IP+email.
+  OTP sends are capped at 5 per 10 minutes per account (15 per hour per IP) and code checks at 8 per
+  10 minutes; upgrade requests at 4 per hour.
+- **Completion card:** finishing a lab opens a 1200×630 share card (operator handle, lab, XP, streak)
+  rendered on a canvas, with **Download PNG**, a LinkedIn share link and a copyable caption.
 - **Password changes** revoke every other session; the current session survives.
 
 Profile, solve, submit and complete routes require a valid session. Catalog reads remain public.
@@ -217,6 +237,11 @@ All responses are JSON. Errors use `{"error":{"code":"...","message":"..."}}`.
 | `POST` | `/api/auth/verification/resend` | **bearer** | Send a fresh verification link (3 per 15 min) |
 | `POST` | `/api/auth/password/forgot` | — | Email a single-use reset link (generic answer; 8 per 15 min per IP) |
 | `POST` | `/api/auth/password/reset` | — | Consume a reset link, set a new password and revoke every session |
+| `POST` | `/api/auth/send-otp` | **bearer** | Send a six-digit phone code; re-sending for an already-verified number answers `alreadyVerified` |
+| `POST` | `/api/auth/verify-otp` | **bearer** | Check the code and mark the number verified |
+| `POST` | `/api/subscription/request-upgrade` | **bearer** | Submit a manual upgrade with a receipt (multipart `screenshot` or JSON `screenshotUrl`) |
+| `GET` | `/api/subscription/requests` | **bearer** | The account's upgrade requests, current tier, payment status and squad codes |
+| `GET` | `/api/subscription/squad-invites` | **bearer** | Friend codes minted for the signed-in Squad owner |
 | `POST` | `/api/labs/{slug}/submit` | **bearer** | Submit a challenge flag |
 | `POST` | `/api/labs/{slug}/complete` | **bearer** | Mark a download/hosted lab complete |
 | `GET` | `/api/tracks` | optional | Tracks with per-lab solve state |
@@ -250,6 +275,10 @@ session nor a configured token the routes return `401 unauthorized`; a suspended
 | `POST` | `/api/admin/onboarding/{id}/move` | Move a card one slot with `{"direction":"up"\|"down"}` |
 | `POST` | `/api/admin/payments/purge` | Delete screenshots past the 3-business-day window (also a boot sweep) |
 | `POST` | `/api/admin/mail/drain` | Drain the email outbox; returns `pending`, `failed`, `recentFailures` |
+| `GET` | `/api/admin/subscription-requests` | Every manual upgrade request, pending first |
+| `GET` | `/api/admin/subscription-requests/{id}/image` | The stored receipt image, `inline` and `no-store` |
+| `POST` | `/api/admin/approve-upgrade` | Grant the requested tier (`{"requestId":"..."}`); Squad also returns its two codes |
+| `POST` | `/api/admin/subscription-requests/{id}/reject` | Reject with a customer-facing `note` |
 
 ```bash
 curl -H "Authorization: Bearer $ADMIN_TOKEN" http://localhost:8080/api/admin/labs
@@ -766,6 +795,50 @@ Checked 2026-11-15 against public DNS:
   recipients per message**, and **35 MB** per message. Verification and payment mail will never come
   close; if the newsletter list grows, move bulk mail to a dedicated provider (Resend or similar)
   rather than raising the mailbox limit.
+
+### 5. Phone verification (Pingram)
+
+Every account proves one phone number before it starts its first machine. The API sends a six-digit
+code through [Pingram](https://pingram.io) and stores only a bcrypt hash plus a ten-minute expiry on
+the account (`users.otp_hash`, `users.otp_expires_at`). A partial unique index allows each verified
+number on exactly one account.
+
+| Variable | Where | Value |
+| --- | --- | --- |
+| `PINGRAM_API_KEY` | Render, local | `pingram_sk_...` key; leave empty to disable SMS |
+| `PINGRAM_API_BASE_URL` | Render, local | `https://api.pingram.io` |
+| `PINGRAM_OTP_TYPE` | Render, local | notification type Pingram renders (default `otp`); it must match a category created in the Pingram dashboard |
+| `PINGRAM_SENDER` | Render, local | optional sender id shown on the message |
+| `REQUIRE_PHONE_VERIFICATION` | Render, local | `true` (default) gates lab sessions on a verified number; set `false` to lift it |
+
+The frontend handles the gate: when a launch returns `403 phone_verification_required`, `lab.js` opens
+the shared verification dialog (`S.verifyPhone`) with a phone form and a six-digit code form, then
+retries the launch once the number is confirmed. `account.html` shows the linked number (masked) with a
+Verify/Change action. Admins are exempt so the operator can debug without a number.
+
+Without a key, development logs the code (`slog.Warn` with the masked number) so the flow works end to
+end; in production a missing key returns `503 sms_unavailable` instead of pretending to verify. Sends
+are rate limited to 5 per 10 minutes per account and 15 per hour per IP, checks to 8 per 10 minutes.
+
+### 6. Membership tiers and manual upgrades
+
+`/api/plans` drives the public pricing grid: **Free**, **Pro** and **Squad** (Squad is seeded by
+migration `027` at the same PKR 1,500/30 days). Pro and Squad both run labs on Northflank; Free uses
+the Fly slot queue. Selecting a tier on `upgrade.html` swaps the QR/till block and the amount, and the
+upload POSTs to `/api/subscription/request-upgrade` with `planTier`, `months`, `method`, `reference`,
+`note` and a `screenshot` file. The server recomputes the price from `plans`, so a client cannot buy a
+cheaper grant, and one pending request per account is enforced by a unique index.
+
+Approval lives in the admin portal's **Billing** tab, where pending requests show the receipt thumbnail,
+the requested tier and the amount. `POST /api/admin/approve-upgrade` sets `plan_tier`,
+`payment_status='active'` and `subscription_ends_at = now() + months`; for Squad it also mints two
+`SQ…` friend codes (30 days of Pro each) and returns them for the admin to pass on. Rejection stores a
+customer-facing note. Receipt bytes follow the same three-business-day purge as payment proofs.
+
+Paid lab time is metered from actual container uptime into `users.monthly_lab_seconds`. At 180,000
+seconds (50 hours) in a calendar month the API answers `403 quota_exceeded` until the first of the next
+month. Admins are exempt. There is no per-request TTL variable for Northflank; paid sessions are
+hard-capped at two hours in code.
 
 ---
 

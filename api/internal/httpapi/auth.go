@@ -188,10 +188,19 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Invite attribution is best-effort: a wrong or stale code never blocks a
-	// registration. The code is validated and resolved inside the store.
+	// registration. The code is validated and resolved inside the store. A
+	// squad code additionally grants 30 days of Pro access, so the account is
+	// re-read before it is returned in the session.
 	if invite := normalizeInvite(body.Invite); invite != "" {
 		if err := a.store.AttachInvite(ctx, user.ID, invite); err != nil {
 			slog.Error("attach invite", "user", user.ID, "err", err)
+		}
+		if redeemed, err := a.store.RedeemSquadInvite(ctx, user.ID, invite); err != nil {
+			slog.Error("redeem squad invite", "user", user.ID, "err", err)
+		} else if redeemed {
+			if refreshed, err := a.store.UserByID(ctx, user.ID); err == nil {
+				user = refreshed
+			}
 		}
 	}
 	a.store.TouchLogin(ctx, user.ID)

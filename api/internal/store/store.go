@@ -40,6 +40,9 @@ type Store struct {
 	// triggered by ordinary reads. Startup and the admin purge endpoint call the
 	// sweep directly and ignore this guard.
 	lastReceiptPurge atomic.Int64
+
+	// lastUpgradePurge is the same throttle for plan-upgrade screenshots.
+	lastUpgradePurge atomic.Int64
 }
 
 func New(pool *pgxpool.Pool) *Store {

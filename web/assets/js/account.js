@@ -11,6 +11,7 @@
   const profileEl = document.querySelector("[data-profile-card]");
   const membershipEl = document.querySelector("[data-membership-card]");
   const emailCard = document.querySelector("[data-email-card]");
+  const phoneCard = document.querySelector("[data-phone-card]");
   const progressEl = document.querySelector("[data-progress]");
   const progressCount = document.querySelector("[data-progress-count]");
 
@@ -36,14 +37,18 @@
   const session = S.session();
 
   function planState(account) {
-    if (!account) return { premium: false, expired: false, expiresAt: "" };
-    if (account.role === "admin") return { premium: true, expired: false, expiresAt: "" };
-    const expires = account.planExpiresAt ? new Date(account.planExpiresAt) : null;
+    if (!account) return { premium: false, expired: false, expiresAt: "", tier: "free" };
+    if (account.role === "admin") return { premium: true, expired: false, expiresAt: "", tier: "admin" };
+    const hasPaidTier = account.planTier === "pro" || account.planTier === "squad" || account.plan === "premium";
+    const tier = account.planTier === "squad" ? "squad" : hasPaidTier ? "pro" : "free";
+    const raw = account.subscriptionEndsAt || account.planExpiresAt;
+    const expires = raw ? new Date(raw) : null;
     const expired = Boolean(expires && expires.getTime() <= Date.now());
     return {
-      premium: account.plan === "premium" && !expired,
-      expired: account.plan === "premium" && expired,
+      premium: hasPaidTier && !expired,
+      expired: hasPaidTier && expired,
       expiresAt: expires && !isNaN(expires.getTime()) ? expires.toISOString() : "",
+      tier: tier,
     };
   }
 
@@ -58,26 +63,51 @@
 
     if (plan.premium) {
       const admin = user.role === "admin";
+      const squad = plan.tier === "squad";
+      const activePlan = (squad && S.planBySlug("squad")) || pro;
       membershipEl.innerHTML =
         '<div class="membership-head">' +
           '<span class="membership-icon">' + S.icon(admin ? "shield" : "key") + "</span>" +
           "<div><span class=\"eyebrow\">Membership</span><h2>" +
-            (admin ? "Administrator access" : "Active subscriber") + "</h2></div>" +
-          '<span class="tier-tag ranked">' + (admin ? "ADMIN" : "PREMIUM") + "</span>" +
+            (admin ? "Administrator access" : squad ? "Squad member" : "Active subscriber") + "</h2></div>" +
+          '<span class="tier-tag ranked">' + (admin ? "ADMIN" : squad ? "SQUAD" : "PREMIUM") + "</span>" +
         "</div>" +
         '<p class="membership-copy">' +
           (admin
             ? "Every lab, season and premium drop is open to your account."
-            : "New labs open on drop day and the retired premium archive is unlocked. Free accounts join later.") +
+            : squad
+              ? "Pro access plus two friend codes. The premium archive and early drops are unlocked."
+              : "New labs open on drop day and the retired premium archive is unlocked. Free accounts join later.") +
         "</p>" +
         '<div class="membership-meta">' +
-          "<span><strong>Plan</strong> " + (admin ? "Administrator" : S.escape(pro.name)) + "</span>" +
+          "<span><strong>Plan</strong> " +
+            (admin ? "Administrator" : S.escape(activePlan ? activePlan.name : "Pro Access")) + "</span>" +
           "<span><strong>" + (expiry && !admin ? "Renews" : "Expiry") + "</strong> " +
             (admin ? "Never" : expiry || "Indefinite") + "</span>" +
-          (admin ? "" : "<span><strong>Rate</strong> " + S.escape(price.label) + "</span>") +
+          (admin ? "" : "<span><strong>Rate</strong> " + S.escape(S.planPrice(activePlan).label) + "</span>") +
         "</div>" +
-        '<a class="btn btn-ghost btn-block" target="_blank" rel="noopener noreferrer" href="' +
-          S.whatsappUrl(memberMessage) + '">' + S.icon("external") + "Manage on WhatsApp</a>";
+        (squad
+          ? '<a class="btn btn-ghost btn-block" href="upgrade.html">' + S.icon("users") +
+              "View squad codes</a>"
+          : '<a class="btn btn-ghost btn-block" target="_blank" rel="noopener noreferrer" href="' +
+              S.whatsappUrl(memberMessage) + '">' + S.icon("external") + "Manage on WhatsApp</a>");
+    } else if (user.paymentStatus === "pending") {
+      const features = (pro.features || []).map(function (feature) {
+        return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
+      }).join("");
+      membershipEl.innerHTML =
+        '<div class="membership-head">' +
+          '<span class="membership-icon is-free">' + S.icon("clock") + "</span>" +
+          '<div><span class="eyebrow">Membership</span><h2>Payment under review</h2></div>' +
+          '<span class="tier-tag">PENDING</span>' +
+        "</div>" +
+        '<p class="membership-copy">Your receipt is with an operator. The tier changes on this account the moment it is approved — no action needed.</p>' +
+        '<a class="btn btn-ghost btn-block" href="upgrade.html">' + S.icon("receipt") +
+          "Review your submissions</a>" +
+        '<p class="form-hint">Receipt screenshots are deleted after three business days. ' +
+          '<a class="link-btn" target="_blank" rel="noopener noreferrer" href="' +
+          S.whatsappUrl(memberMessage) + '">Need an update?</a></p>' +
+        '<ul class="gate-list">' + features + "</ul>";
     } else {
       const features = (pro.features || []).map(function (feature) {
         return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
@@ -161,6 +191,53 @@
         setMsg(msg, err.message || "Could not send the verification email.", "bad");
       } finally {
         button.disabled = false;
+      }
+    });
+  }
+
+  function maskPhone(value) {
+    const digits = String(value || "").replace(/[^0-9]/g, "");
+    if (digits.length < 4) return value || "";
+    return "•••• " + digits.slice(-4);
+  }
+
+  function renderPhoneCard() {
+    if (!phoneCard || !user) return;
+    phoneCard.setAttribute("aria-busy", "false");
+    const verified = Boolean(user.phoneVerified);
+    const number = user.phoneNumber ? maskPhone(user.phoneNumber) : "Not linked";
+    phoneCard.innerHTML =
+      '<div class="card-head"><h2>Phone verification</h2><span>' +
+        (verified ? "Confirmed" : "Action needed") + "</span></div>" +
+      '<div class="access-rows">' +
+        '<div class="access-row"><span>Number</span><strong>' + S.escape(number) + "</strong></div>" +
+        '<div class="access-row"><span>Status</span><strong>' +
+          '<span class="tier-tag' + (verified ? " ranked" : "") + '">' +
+            (verified ? "VERIFIED" : "UNVERIFIED") + "</span></strong></div>" +
+      "</div>" +
+      '<p class="form-hint">' +
+        (verified
+          ? "A machine can be started from this account. Only the last four digits are shown."
+          : "Confirm a phone number with a one-time code before starting your first machine. One number can back one account.") +
+      "</p>" +
+      '<div class="account-actions"><button class="btn ' +
+        (verified ? "btn-ghost" : "btn-primary") + ' btn-sm" type="button" data-phone-verify>' +
+        (verified ? "Change number" : "Verify phone") + "</button></div>" +
+      '<div class="form-msg" data-phone-msg role="status"></div>';
+    S.icons(phoneCard);
+  }
+
+  if (phoneCard) {
+    phoneCard.addEventListener("click", async function (event) {
+      const button = event.target.closest("[data-phone-verify]");
+      if (!button) return;
+      button.disabled = true;
+      const verifiedUser = await S.verifyPhone();
+      button.disabled = false;
+      if (verifiedUser) {
+        user = verifiedUser;
+        renderPhoneCard();
+        setMsg(phoneCard.querySelector("[data-phone-msg]"), "Phone verified.", "ok");
       }
     });
   }
@@ -435,6 +512,7 @@
   hydrateIdentity();
   renderMembership();
   renderEmailCard();
+  renderPhoneCard();
 
   (async function load() {
     profileEl.innerHTML = '<div class="skel" style="height:280px"></div>';
@@ -457,6 +535,7 @@
     }
     renderMembership();
     renderEmailCard();
+    renderPhoneCard();
     if (results[3].status === "fulfilled") {
       avatars = (results[3].value && results[3].value.items) || [];
     }

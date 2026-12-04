@@ -1,7 +1,7 @@
 /* ==========================================================================
    Skeler Labs — upgrade.js
-   Pro upgrade page: live plan pricing, voucher redemption, QR / till payment
-   instructions, receipt upload and the account's own verification history.
+   Three-tier pricing (Free / Pro / Squad), manual receipt verification,
+   voucher redemption, squad invite codes and the account's own history.
    ========================================================================== */
 (function () {
   "use strict";
@@ -23,11 +23,21 @@
   const helpLink = document.querySelector("[data-whatsapp-link]");
 
   let user = S.currentUser();
-  let plan = null;
+  let plans = [];
+  let selectedTier = "pro";
   let previewUrl = "";
+  let squadInvites = [];
 
   if (helpLink) {
-    helpLink.href = S.whatsappUrl("Hi Skeler Labs — I need help activating Pro access.");
+    helpLink.href = S.whatsappUrl("Hi Skeler Labs — I need help activating Pro or Squad access.");
+  }
+
+  function planFor(tier) {
+    return plans.filter(function (p) { return p.slug === tier; })[0] || S.planBySlug(tier);
+  }
+
+  function money(amount) {
+    return "PKR " + S.formatCount(amount);
   }
 
   function stateOf(account) {
@@ -35,25 +45,41 @@
     if (account.role === "admin") {
       return { key: "admin", label: "Administrator", note: "Every lab, season and premium drop is already open." };
     }
-    const expires = account.planExpiresAt ? new Date(account.planExpiresAt) : null;
-    const expired = Boolean(expires && expires.getTime() <= Date.now());
-    if (account.plan === "premium" && !expired) {
+    if (account.paymentStatus === "pending") {
+      return {
+        key: "pending",
+        label: "Payment under review",
+        note: "An operator is checking your receipt. Your tier changes the moment it is approved.",
+      };
+    }
+    const tier = S.currentTier(account);
+    const expires = account.subscriptionEndsAt || account.planExpiresAt;
+    const expired = Boolean(expires && new Date(expires).getTime() <= Date.now());
+    if (tier === "squad") {
+      return {
+        key: "premium",
+        label: "Squad active",
+        note: "Pro access plus two friend codes. Renewing stacks another 30 days on the current expiry.",
+        expiry: expires || "",
+      };
+    }
+    if (tier === "pro" && !expired) {
       return {
         key: "premium",
         label: "Pro active",
-        note: "Renews automatically when another month is added. Vouchers stack on the current expiry.",
-        expiry: expires ? expires.toISOString() : "",
+        note: "Renews automatically when another month is added. Receipts stack on the current expiry.",
+        expiry: expires || "",
       };
     }
-    if (account.plan === "premium" && expired) {
+    if (expired) {
       return {
         key: "expired",
         label: "Expired",
-        note: "The premium window has closed. Renew to reopen early drops and the retired archive.",
-        expiry: expires ? expires.toISOString() : "",
+        note: "The membership window has closed. Renew to reopen early drops and the retired archive.",
+        expiry: expires || "",
       };
     }
-    return { key: "free", label: "Free operator", note: "You still get every lab after its public window. Pro moves you to drop day." };
+    return { key: "free", label: "Free operator", note: "Every lab opens after its public window. Pro moves you to drop day." };
   }
 
   function renderStatus() {
@@ -62,7 +88,7 @@
     const iconName = state.key === "premium" || state.key === "admin" ? "key" : state.key === "guest" ? "fingerprint" : "lock";
     const action = !user
       ? '<a class="btn btn-primary btn-sm" href="' + S.loginPath() + '">Sign in</a>'
-      : state.key === "premium" || state.key === "admin"
+      : S.currentTier(user) !== "free"
         ? '<a class="btn btn-sm" href="account.html">Membership details</a>'
         : '<a class="btn btn-primary btn-sm" href="#pay-title">' + S.icon("key") + "Choose a plan</a>";
 
@@ -84,40 +110,105 @@
     S.icons(statusEl);
   }
 
+  /* --------------------------------------------------------------- tiers */
+
+  const FREE_FEATURES = [
+    "Every lab after its public window",
+    "Hosted machines on the free pool",
+    "Hints and artifacts included",
+    "50 hours of machine time per month",
+  ];
+
+  function featureList(features) {
+    return '<ul class="tier-features">' + (features || []).map(function (feature) {
+      return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  function tierCard(tier) {
+    const current = S.currentTier(user) === tier && Boolean(user);
+    const selected = selectedTier === tier;
+    const classes = ["tier-card"];
+    if (selected) classes.push("is-selected");
+    if (current) classes.push("is-current");
+
+    let name = "Free";
+    let price = '<span class="tier-price">PKR 0<small> / month</small></span>';
+    let desc = "The public lab archive, seven days behind Pro.";
+    let features = FREE_FEATURES;
+    let badge = '<span class="tier-badge">Entry</span>';
+
+    if (tier !== "free") {
+      const plan = planFor(tier);
+      if (!plan) return "";
+      name = plan.name;
+      const cost = Number(plan.pricePkr) || 0;
+      const period = Number(plan.periodDays) === 30 ? "month" : (Number(plan.periodDays) || 30) + " days";
+      price = '<span class="tier-price">' + money(cost) + "<small> / " + period + "</small></span>";
+      desc = plan.tagline || "Every lab on drop day.";
+      features = plan.features || [];
+      badge = tier === "squad"
+        ? '<span class="tier-badge">Team</span>'
+        : '<span class="tier-badge">Popular</span>';
+    }
+
+    const state = current ? "Current plan" : selected ? "Selected" : tier === "free" ? "Included" : "Select";
+    const open = tier === "free"
+      ? '<div class="' + classes.join(" ") + '">'
+      : '<button type="button" class="' + classes.join(" ") + '" data-tier="' + tier + '">';
+    const close = tier === "free" ? "</div>" : "</button>";
+
+    return (
+      open +
+        '<div class="tier-top"><span class="tier-name">' + S.escape(name) + "</span>" + badge + "</div>" +
+        price +
+        '<p class="tier-desc">' + S.escape(desc) + "</p>" +
+        featureList(features) +
+        '<span class="tier-state" data-tier-state="' + tier + '">' + state + "</span>" +
+      close
+    );
+  }
+
   function renderPlan() {
     if (!planEl) return;
     planEl.setAttribute("aria-busy", "false");
-    const price = S.planPrice(plan);
-    const features = (plan.features || []).map(function (feature) {
-      return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
-    }).join("");
-
     planEl.innerHTML =
-      '<div class="plan-head">' +
-        '<div class="plan-head-copy">' +
-          '<div class="eyebrow">Laboratory access <span class="slash">/</span> Pro</div>' +
-          "<h2>" + S.escape(plan.name) + "</h2>" +
-          '<p class="plan-tagline">' + S.escape(plan.tagline || "Every lab on drop day.") + "</p>" +
-        "</div>" +
-        '<div class="plan-price">' +
-          "<strong>" + S.escape(price.price) + "</strong>" +
-          "<span>per " + S.escape(price.period) + "</span>" +
-        "</div>" +
-      "</div>" +
-      '<ul class="pro-features plan-features">' + features + "</ul>" +
-      '<div class="plan-meta">' +
-        '<div><span>Term</span><strong>' + Number(plan.periodDays || 30) + " days</strong></div>" +
-        '<div><span>Activation</span><strong>Manual or voucher</strong></div>' +
-        '<div><span>Stacking</span><strong>Adds to expiry</strong></div>' +
-      "</div>" +
+      '<div class="card-head"><h2>Membership tiers</h2><span>Monthly · manual verification</span></div>' +
+      '<div class="tier-grid">' + tierCard("free") + tierCard("pro") + tierCard("squad") + "</div>" +
       '<p class="plan-note">' + S.icon("info") +
-        "One membership per account. Free labs still unlock for everyone after the public window." +
+        "One membership per account. Squad codes go to friends at sign-up and each grants 30 days of Pro. " +
+        "Receipt screenshots are deleted after three business days; refunds are only possible within 48 hours." +
       "</p>";
     S.icons(planEl);
+
+    planEl.querySelectorAll("[data-tier]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        selectedTier = button.getAttribute("data-tier") || "pro";
+        paintTierSelection();
+        renderPayment();
+        updateUploadTier();
+      });
+    });
     renderPayment();
   }
 
+  function paintTierSelection() {
+    if (!planEl) return;
+    const current = S.currentTier(user);
+    planEl.querySelectorAll("[data-tier]").forEach(function (card) {
+      const tier = card.getAttribute("data-tier");
+      card.classList.toggle("is-selected", tier === selectedTier);
+      const state = card.querySelector("[data-tier-state]");
+      if (state) {
+        state.textContent = tier === current ? "Current plan" : tier === selectedTier ? "Selected" : "Select";
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------- payment */
+
   function renderPayment() {
+    const plan = planFor(selectedTier);
     if (!plan) return;
     const qr = plan.paymentQr || "assets/img/payment-qr.webp";
     const till = plan.paymentTill || "860008826";
@@ -136,6 +227,8 @@
     document.querySelectorAll("[data-payment-till]").forEach(function (el) {
       el.textContent = till;
     });
+    const methodEl = document.querySelector("[data-payment-method]");
+    if (methodEl) methodEl.textContent = plan.name + " · QR · Till · Transfer";
     const noteEl = document.querySelector("[data-payment-note]");
     if (noteEl) {
       noteEl.textContent = plan.paymentNote ||
@@ -151,16 +244,25 @@
   }
 
   function updateQuote() {
+    const plan = planFor(selectedTier);
     if (!plan) return;
     const months = selectedMonths();
     const total = (Number(plan.pricePkr) || 0) * months;
-    const money = "PKR " + S.formatCount(total);
     const label = months === 1 ? "1 month" : months + " months";
     const line = document.querySelector("[data-payment-price-line]");
-    if (line) line.textContent = money + " for " + label + " of " + plan.name;
+    if (line) line.textContent = money(total) + " for " + label + " of " + plan.name;
     const amount = document.querySelector("[data-proof-amount]");
-    if (amount) amount.textContent = money + " · " + label;
+    if (amount) amount.textContent = money(total) + " · " + label;
   }
+
+  function updateUploadTier() {
+    const plan = planFor(selectedTier);
+    const label = uploadEl && uploadEl.querySelector("[data-upload-tier]");
+    if (label && plan) label.textContent = plan.name;
+    updateQuote();
+  }
+
+  /* --------------------------------------------------------------- forms */
 
   function authPanel(title, text) {
     return (
@@ -174,8 +276,8 @@
     );
   }
 
-  // Payment is gated on a confirmed address: the receipt and any refund
-  // instructions are mailed there, so a typo would leak them to a stranger.
+  // Payment is gated on a confirmed address: approval and refund notices go
+  // there, so a typo would leak them to a stranger.
   function verifyPanel() {
     return (
       '<div class="card-head"><h2>Upload payment proof</h2><span>Verification required</span></div>' +
@@ -253,8 +355,10 @@
     const months = [1, 2, 3, 6, 12].map(function (n) {
       return '<option value="' + n + '">' + n + " " + (n === 1 ? "month" : "months") + "</option>";
     }).join("");
+    const plan = planFor(selectedTier);
     uploadEl.innerHTML =
-      '<div class="card-head"><h2>Upload payment proof</h2><span>Screenshot only</span></div>' +
+      '<div class="card-head"><h2>Upload payment proof</h2><span data-upload-tier>' +
+        S.escape(plan ? plan.name : "Pro Access") + "</span></div>" +
       '<form class="proof-form" data-proof-form novalidate>' +
         '<div class="field-row three">' +
           '<label class="field"><span class="field-label">Months</span>' +
@@ -284,7 +388,7 @@
         '<p class="proof-policy">Screenshots delete after 3 business days. ' +
           "Refunds are only possible within 48 hours of the payment.</p>" +
         '<div class="proof-submit-row">' +
-          '<span class="proof-amount" data-proof-amount>PKR 500 · 1 month</span>' +
+          '<span class="proof-amount" data-proof-amount></span>' +
           '<button class="btn btn-primary" type="submit" data-proof-submit>' +
             S.icon("download") + "Submit receipt</button>" +
         "</div>" +
@@ -304,26 +408,54 @@
     return map[status] || { label: status || "Unknown", cls: "" };
   }
 
+  function tierLabel(tier) {
+    if (tier === "squad") return "Squad";
+    if (tier === "pro") return "Pro";
+    return "Free";
+  }
+
+  function renderInvites() {
+    if (!squadInvites.length) return "";
+    return (
+      '<div class="history-invites">' +
+        '<div class="card-head"><h2>Squad codes</h2><span>' +
+          squadInvites.length + " " + S.plural(squadInvites.length, "code") + "</span></div>" +
+        '<div class="upgrade-queue-codes">' +
+          squadInvites.map(function (invite) {
+            return "<code>" + S.escape(invite.code) + "</code>" +
+              (invite.redeemedAt
+                ? '<span class="upgrade-queue-tag">Used</span>'
+                : '<span class="upgrade-queue-tag is-squad">Open</span>');
+          }).join("") +
+        "</div>" +
+        '<p class="voucher-foot">Share these at sign-up. Each unused code grants 30 days of Pro to one friend.</p>' +
+      "</div>"
+    );
+  }
+
   function renderHistory(items) {
     if (!historyEl) return;
     historyEl.setAttribute("aria-busy", "false");
     if (!user) {
       historyEl.innerHTML = authPanel("Your submissions",
-        "Sign in to see the status of every voucher and payment receipt on your account.");
-      historyEl.querySelector(".card-head span").textContent = "Private";
+        "Sign in to see the status of every upgrade request on your account.");
+      const span = historyEl.querySelector(".card-head span");
+      if (span) span.textContent = "Private";
       return;
     }
+    const invites = renderInvites();
     if (!items || !items.length) {
       historyEl.innerHTML =
         '<div class="card-head"><h2>Your submissions</h2><span>Last 20</span></div>' +
         '<div class="history-empty">' + S.icon("clock") +
-          "<p>No payment receipts yet. Submit one above and it appears here while it waits for review.</p>" +
-        "</div>";
+          "<p>No upgrade requests yet. Choose Pro or Squad, upload a receipt and it appears here while it waits for review.</p>" +
+        "</div>" + invites;
+      S.icons(historyEl);
       return;
     }
     historyEl.innerHTML =
       '<div class="card-head"><h2>Your submissions</h2><span>' +
-        items.length + " " + S.plural(items.length, "receipt") + "</span></div>" +
+        items.length + " " + S.plural(items.length, "request") + "</span></div>" +
       '<div class="history-list">' +
         items.map(function (item) {
           const tag = statusTag(item.status);
@@ -332,10 +464,11 @@
             '<article class="proof-item">' +
               '<div class="proof-top">' +
                 '<span class="proof-status ' + tag.cls + '">' + S.escape(tag.label) + "</span>" +
-                '<span class="proof-amount">PKR ' + S.formatCount(item.amountPkr) + "</span>" +
+                '<span class="proof-amount">' + money(item.amountPkr) + "</span>" +
               "</div>" +
               '<div class="proof-meta">' +
-                "<span>" + item.months + " " + S.plural(item.months, "month") + " · " + S.escape(method) + "</span>" +
+                "<span>" + tierLabel(item.planTier) + " · " + item.months + " " +
+                  S.plural(item.months, "month") + " · " + S.escape(method) + "</span>" +
                 "<span>" + S.escape(S.shortDate(item.createdAt)) + "</span>" +
               "</div>" +
               (item.reference ? '<p class="proof-ref">Ref <code>' + S.escape(item.reference) + "</code></p>" : "") +
@@ -351,7 +484,8 @@
             "</article>"
           );
         }).join("") +
-      "</div>";
+      "</div>" +
+      invites;
     S.icons(historyEl);
   }
 
@@ -394,9 +528,10 @@
           S.updateUser(user);
         }
         renderStatus();
+        renderPlan();
         setMsg(msg, data.message || "Voucher redeemed.", "ok");
         input.value = "";
-        S.toast("Voucher redeemed — Pro access is active.", "ok");
+        S.toast("Voucher redeemed — membership is active.", "ok");
         S.emitProgress();
       } catch (err) {
         setMsg(msg, err.message || "That voucher could not be redeemed.", "bad");
@@ -474,7 +609,7 @@
       }
 
       const body = new FormData();
-      body.append("plan", plan ? plan.slug : "pro");
+      body.append("planTier", selectedTier);
       body.append("months", String(selectedMonths()));
       body.append("method", form.querySelector("[data-proof-method]").value);
       body.append("reference", form.querySelector("[data-proof-reference]").value.trim());
@@ -486,9 +621,9 @@
       button.textContent = "Uploading…";
       setMsg(msg, "", "");
       try {
-        const data = await S.api("/api/upgrade/payment", { method: "POST", body: body });
+        const data = await S.api("/api/subscription/request-upgrade", { method: "POST", body: body });
         setMsg(msg, data.message || "Receipt received. An operator will verify it shortly.", "ok");
-        S.toast("Payment proof submitted for review.", "ok");
+        S.toast("Upgrade request submitted for review.", "ok");
         clearPreview();
         form.reset();
         updateQuote();
@@ -507,6 +642,9 @@
           renderUpload();
           return;
         }
+        if (err && err.code === "upgrade_pending") {
+          S.toast("You already have a request under review.", "warn");
+        }
         setMsg(msg, err.message || "The receipt could not be uploaded. Try again.", "bad");
       } finally {
         button.disabled = false;
@@ -516,7 +654,7 @@
     });
   }
 
-  /* ------------------------------------------------------------ boot */
+  /* ---------------------------------------------------------------- boot */
 
   async function loadHistory() {
     if (!user) {
@@ -524,7 +662,13 @@
       return;
     }
     try {
-      const data = await S.api("/api/upgrade/payments");
+      const data = await S.api("/api/subscription/requests");
+      squadInvites = (data && data.squadInvites) || [];
+      if (data && data.tier) {
+        // Keep the cached session aligned with the server's tier view.
+        user = Object.assign({}, user, { planTier: data.tier, paymentStatus: data.paymentStatus });
+      }
+      renderStatus();
       renderHistory((data && data.items) || []);
     } catch (err) {
       renderHistory([]);
@@ -538,16 +682,16 @@
     ]);
 
     if (results[0].status === "fulfilled") {
-      const list = (results[0].value && results[0].value.items) || [];
-      plan = list.filter(function (p) { return p.slug === "pro"; })[0] || list[0] || null;
-      S.state.plans = list;
+      plans = (results[0].value && results[0].value.items) || [];
+      S.state.plans = plans;
     }
-    if (!plan) plan = S.proPlan();
-
     if (results[1] && results[1].status === "fulfilled" && results[1].value && results[1].value.user) {
       user = results[1].value.user;
       S.updateUser(user);
     }
+
+    const current = S.currentTier(user);
+    selectedTier = current === "free" ? "pro" : current;
 
     renderPlan();
     renderStatus();
@@ -564,6 +708,7 @@
   const tillCopy = document.querySelector("[data-till-copy]");
   if (tillCopy) {
     tillCopy.addEventListener("click", function () {
+      const plan = planFor(selectedTier);
       const till = plan && plan.paymentTill ? plan.paymentTill : "860008826";
       S.copyText(till).then(function () {
         S.toast("Till ID copied.", "ok");

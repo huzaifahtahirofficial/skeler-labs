@@ -604,11 +604,51 @@
     paymentNote: "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.",
   };
 
+  const FALLBACK_SQUAD = {
+    slug: "squad",
+    name: "Squad Access",
+    tagline: "Pro access for you and two friends, billed together.",
+    pricePkr: 1500,
+    periodDays: 30,
+    features: [
+      "Everything in Pro, on this account",
+      "Two one-time invite codes for friends",
+      "Each friend gets 30 days of Pro access",
+      "Shared monthly fair-use pool",
+    ],
+    paymentTill: "860008826",
+    paymentQr: "assets/img/payment-qr.webp",
+    paymentNote: "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.",
+  };
+
+  function planBySlug(slug) {
+    const list = state.plans || [];
+    const found = list.filter(function (plan) { return plan.slug === slug; })[0];
+    if (found) return found;
+    if (slug === "squad") return FALLBACK_SQUAD;
+    if (slug === "pro") return FALLBACK_PRO;
+    return null;
+  }
+
   function premiumActive(user) {
     if (!user) return false;
     if (user.role === "admin") return true;
+    if (user.planTier === "pro" || user.planTier === "squad") {
+      return !user.subscriptionEndsAt || new Date(user.subscriptionEndsAt).getTime() > Date.now();
+    }
     if (user.plan !== "premium") return false;
     return !user.planExpiresAt || new Date(user.planExpiresAt).getTime() > Date.now();
+  }
+
+  // currentTier collapses the legacy plan flag into the tier model the API
+  // returns. Admins are shown as their own state by callers that care.
+  function currentTier(user) {
+    if (!user || !premiumActive(user)) return "free";
+    return user.planTier === "squad" ? "squad" : "pro";
+  }
+
+  function phoneVerified(user) {
+    return Boolean(user && user.phoneVerified);
   }
 
   function proPlan() {
@@ -815,6 +855,395 @@
     document.dispatchEvent(new CustomEvent("skeler:progress"));
   }
 
+  /* ---------------------------------------------------------------- dialogs */
+
+  // openDialog builds a scrim + centered card, wires Escape/scrim dismissal
+  // and restores focus. Every modal on the site uses this so behavior stays
+  // consistent.
+  function openDialog(html, options) {
+    const opts = options || {};
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    const card = document.createElement("div");
+    card.className = "modal-card" + (opts.wide ? " is-wide" : "");
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.innerHTML = html;
+    document.body.appendChild(scrim);
+    document.body.appendChild(card);
+
+    const previousFocus = document.activeElement;
+    let closed = false;
+
+    function close(value) {
+      if (closed) return;
+      closed = true;
+      scrim.remove();
+      card.remove();
+      document.removeEventListener("keydown", onKey);
+      if (previousFocus && previousFocus.focus) previousFocus.focus();
+      if (typeof opts.onClose === "function") opts.onClose(value);
+    }
+
+    function onKey(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close(null);
+      }
+    }
+
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function () { close(null); });
+    hydrateIcons(card);
+
+    const first = card.querySelector("input, button, select, textarea");
+    if (first) window.setTimeout(function () { first.focus(); }, 30);
+
+    return { card: card, close: close };
+  }
+
+  /* ---------------------------------------------------------- phone verify */
+
+  let phoneDialog = null;
+
+  // verifyPhone opens the one-time-code flow and resolves with the refreshed
+  // account, or null when dismissed. Callers use it when the API answers
+  // phone_verification_required.
+  function verifyPhone() {
+    if (phoneDialog) {
+      phoneDialog.card.querySelector("input")?.focus();
+      return Promise.resolve(null);
+    }
+    const account = currentUser() || {};
+    return new Promise(function (resolve) {
+      const dialog = openDialog(
+        '<div class="modal-head">' +
+          '<div><div class="eyebrow">Security <span class="slash">/</span> Phone</div>' +
+          "<h3>Confirm your phone</h3></div>" +
+          '<button class="icon-btn" type="button" data-otp-close aria-label="Close">' + icon("x") + "</button>" +
+        "</div>" +
+        '<p class="modal-lead">Every operator confirms a phone number once before their first machine. ' +
+          "We text a six-digit code and never show the number on your profile.</p>" +
+        '<form class="modal-form" data-phone-form novalidate>' +
+          '<label class="field"><span class="field-label">Phone number</span>' +
+            '<input type="tel" name="phone" inputmode="tel" autocomplete="tel" ' +
+              'placeholder="+923001234567" value="' + escapeHtml(account.phoneNumber || "") + '" ' +
+              "required data-phone-input>" +
+            '<span class="field-help">International format with the country code.</span></label>' +
+          '<button class="btn btn-primary btn-block" type="submit" data-phone-submit>' +
+            icon("chat") + "Send code</button>" +
+        "</form>" +
+        '<form class="modal-form" data-code-form novalidate hidden>' +
+          '<label class="field"><span class="field-label">Six-digit code</span>' +
+            '<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" ' +
+              'pattern="[0-9]{6}" maxlength="6" required data-code-input>' +
+            '<span class="field-help" data-code-help>Check your messages. The code expires in 10 minutes.</span></label>' +
+          '<button class="btn btn-primary btn-block" type="submit" data-code-submit>' +
+            icon("check") + "Verify phone</button>" +
+          '<button class="btn btn-sm btn-ghost btn-block" type="button" data-code-resend>Send a new code</button>' +
+        "</form>" +
+        '<div class="form-msg" data-otp-msg role="status"></div>',
+        {
+          onClose: function (value) {
+            phoneDialog = null;
+            resolve(value || null);
+          },
+        }
+      );
+      phoneDialog = dialog;
+
+      const card = dialog.card;
+      const phoneForm = card.querySelector("[data-phone-form]");
+      const codeForm = card.querySelector("[data-code-form]");
+      const phoneInput = card.querySelector("[data-phone-input]");
+      const codeInput = card.querySelector("[data-code-input]");
+      const help = card.querySelector("[data-code-help]");
+      const msg = card.querySelector("[data-otp-msg]");
+
+      function showMsg(text, kind) {
+        msg.textContent = text || "";
+        msg.className = "form-msg" + (text ? " show" : "") + (kind ? " " + kind : "");
+      }
+
+      function setBusy(button, busy, label) {
+        button.disabled = busy;
+        if (busy) button.dataset.label = button.innerHTML;
+        if (busy) button.textContent = label || "Working…";
+        else if (button.dataset.label) button.innerHTML = button.dataset.label;
+      }
+
+      async function sendCode(button) {
+        const phone = (phoneInput.value || "").trim();
+        if (phone.replace(/[^0-9]/g, "").length < 8) {
+          showMsg("Enter the full number with its country code.", "bad");
+          phoneInput.focus();
+          return;
+        }
+        setBusy(button, true, "Sending…");
+        showMsg("", "");
+        try {
+          const data = await api("/api/auth/send-otp", {
+            method: "POST",
+            body: JSON.stringify({ phone: phone }),
+          });
+          if (data.alreadyVerified) {
+            if (data.user) updateUser(data.user);
+            toast("This number is already verified.", "ok");
+            dialog.close(data.user || true);
+            return;
+          }
+          phoneForm.hidden = true;
+          codeForm.hidden = false;
+          help.textContent = "Sent to " + (data.phone || phone) + ". It expires in 10 minutes.";
+          showMsg(data.message || "Code sent.", "ok");
+          window.setTimeout(function () { codeInput.focus(); }, 30);
+        } catch (err) {
+          showMsg(err.message || "The code could not be sent. Try again.", "bad");
+        } finally {
+          setBusy(button, false);
+        }
+      }
+
+      phoneForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        sendCode(card.querySelector("[data-phone-submit]"));
+      });
+
+      card.querySelector("[data-code-resend]").addEventListener("click", function (event) {
+        sendCode(event.currentTarget);
+      });
+
+      codeForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const code = (codeInput.value || "").trim();
+        if (!/^[0-9]{6}$/.test(code)) {
+          showMsg("Enter the six digits from the message.", "bad");
+          codeInput.focus();
+          return;
+        }
+        const button = card.querySelector("[data-code-submit]");
+        setBusy(button, true, "Verifying…");
+        showMsg("", "");
+        try {
+          const data = await api("/api/auth/verify-otp", {
+            method: "POST",
+            body: JSON.stringify({ code: code }),
+          });
+          if (data.user) updateUser(data.user);
+          toast("Phone verified.", "ok");
+          dialog.close(data.user || true);
+        } catch (err) {
+          showMsg(err.message || "That code did not work. Try again.", "bad");
+          setBusy(button, false);
+        }
+      });
+
+      card.querySelector("[data-otp-close]").addEventListener("click", function () {
+        dialog.close(null);
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------ share card */
+
+  function labShareURL(lab) {
+    try {
+      return new URL("lab.html?slug=" + encodeURIComponent(lab.slug), window.location.href).href;
+    } catch (err) {
+      return "https://skelerlabs.vercel.app/lab.html?slug=" + encodeURIComponent(lab.slug || "");
+    }
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+    const words = String(text || "").split(/\s+/);
+    const lines = [];
+    let line = "";
+    words.forEach(function (word) {
+      const next = line ? line + " " + word : word;
+      if (ctx.measureText(next).width > maxWidth && line) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    });
+    if (line) lines.push(line);
+    if (lines.length > maxLines) {
+      const kept = lines.slice(0, maxLines);
+      kept[maxLines - 1] = kept[maxLines - 1].replace(/\s+\S*$/, "") + "…";
+      return kept;
+    }
+    return lines;
+  }
+
+  // paintShareCard renders the 1200×630 LinkedIn-sized card. The palette is
+  // strict: near-black stock, red stamp, white type.
+  function paintShareCard(canvas, data) {
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.fillStyle = "#07070a";
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = "rgba(255,255,255,0.045)";
+    ctx.lineWidth = 1;
+    for (let x = 60; x < w; x += 60) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = 60; y < h; y += 60) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    // Right-side red slab.
+    ctx.fillStyle = "#c81018";
+    ctx.beginPath();
+    ctx.moveTo(w - 300, 0);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(w, h);
+    ctx.lineTo(w - 150, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,0.16)";
+    ctx.beginPath();
+    ctx.moveTo(w - 170, 0);
+    ctx.lineTo(w - 60, 0);
+    ctx.lineTo(w - 210, h);
+    ctx.lineTo(w - 320, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Top rule and wordmark.
+    ctx.fillStyle = "#e51b23";
+    ctx.fillRect(0, 0, w, 10);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '600 22px "JetBrains Mono", monospace';
+    ctx.fillText("SKELER LABS // MACHINE SOLVED", 64, 78);
+
+    ctx.fillStyle = "#9a9aa6";
+    ctx.font = '400 20px "JetBrains Mono", monospace';
+    ctx.fillText(String(data.date || "").toUpperCase(), 64, 114);
+
+    // Lab title.
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '700 76px "Space Grotesk", Inter, sans-serif';
+    const lines = wrapCanvasText(ctx, data.title, 760, 2);
+    lines.forEach(function (line, index) {
+      ctx.fillText(line, 60, 260 + index * 88);
+    });
+
+    // Meta row.
+    const metaY = lines.length > 1 ? 470 : 380;
+    ctx.fillStyle = "#e51b23";
+    ctx.font = '600 22px "JetBrains Mono", monospace';
+    ctx.fillText((data.difficulty || "LAB").toUpperCase(), 64, metaY);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '500 30px Inter, sans-serif';
+    ctx.fillText(data.handle || "operator", 64, metaY + 44);
+    ctx.fillStyle = "#9a9aa6";
+    ctx.font = '400 20px "JetBrains Mono", monospace';
+    ctx.fillText(data.points ? "+" + data.points + " XP" : "FLAG CAPTURED", 64, metaY + 80);
+
+    // Solved stamp.
+    const cx = w - 420;
+    const cy = h - 150;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "#e51b23";
+    ctx.lineWidth = 10;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - 28, cy + 2);
+    ctx.lineTo(cx - 6, cy + 26);
+    ctx.lineTo(cx + 32, cy - 24);
+    ctx.stroke();
+
+    // Footer.
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    ctx.fillText("SKELERLABS.SECURITY", 64, h - 52);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.font = '400 18px "JetBrains Mono", monospace';
+    ctx.fillText("OPERATOR DOSSIER // VERIFIED FLAG", 300, h - 52);
+  }
+
+  function shareWin(lab, result) {
+    const account = currentUser() || {};
+    const points = Number((result && result.pointsAwarded) || lab.points) || 0;
+    const url = labShareURL(lab);
+    const caption =
+      "Just solved " + (lab.title || "a machine") + " on Skeler Labs" +
+      (points ? " — +" + points + " XP" : "") + "." + (url ? " " + url : "");
+    const data = {
+      title: lab.title || "Machine",
+      difficulty: diffLabel(lab.difficulty),
+      points: points,
+      handle: account.handle || "operator",
+      date: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
+    };
+
+    const dialog = openDialog(
+      '<div class="modal-head">' +
+        '<div><div class="eyebrow">Congratulations <span class="slash">/</span> Share</div>' +
+          "<h3>You popped " + escapeHtml(data.title) + "</h3></div>" +
+        '<button class="icon-btn" type="button" data-share-close aria-label="Close">' + icon("x") + "</button>" +
+      "</div>" +
+      '<p class="modal-lead">Download the card for your post, or share the machine link directly.</p>' +
+      '<div class="share-card-wrap"><canvas class="share-canvas" width="1200" height="630" ' +
+        'aria-label="Congratulations card for ' + escapeHtml(data.title) + '"></canvas></div>' +
+      '<p class="share-caption">' + escapeHtml(caption) + "</p>" +
+      '<div class="share-actions">' +
+        '<button class="btn btn-primary" type="button" data-share-download>' + icon("download") + "Download PNG</button>" +
+        '<a class="btn" data-share-linkedin target="_blank" rel="noopener noreferrer" ' +
+          'href="https://www.linkedin.com/sharing/share-offsite/?url=' + encodeURIComponent(url) + '">' +
+          icon("share") + "LinkedIn</a>" +
+        '<button class="btn btn-ghost" type="button" data-share-copy>' + icon("copy") + "Copy caption</button>" +
+      "</div>" +
+      '<div class="form-msg" data-share-msg role="status"></div>',
+      { wide: true }
+    );
+
+    const canvas = dialog.card.querySelector("canvas");
+    paintShareCard(canvas, data);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () { paintShareCard(canvas, data); });
+    }
+
+    const msg = dialog.card.querySelector("[data-share-msg]");
+    dialog.card.querySelector("[data-share-close]").addEventListener("click", function () {
+      dialog.close(null);
+    });
+    dialog.card.querySelector("[data-share-download]").addEventListener("click", function () {
+      canvas.toBlob(function (blob) {
+        if (!blob) {
+          msg.textContent = "The card could not be generated. Try again.";
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "skeler-" + (lab.slug || "win") + ".png";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 5000);
+        msg.textContent = "Card downloaded.";
+        msg.className = "form-msg show ok";
+      }, "image/png");
+    });
+    dialog.card.querySelector("[data-share-copy]").addEventListener("click", function () {
+      copyText(caption).then(function () {
+        msg.textContent = "Caption copied. Paste it with the card.";
+        msg.className = "form-msg show ok";
+      }).catch(function () {
+        msg.textContent = "Could not copy the caption.";
+        msg.className = "form-msg show bad";
+      });
+    });
+  }
+
   const state = {
     stats: null,
     profile: null,
@@ -869,8 +1298,14 @@
     seasonLabel: seasonLabel,
     whatsappUrl: whatsappUrl,
     proPlan: proPlan,
+    planBySlug: planBySlug,
     premiumActive: premiumActive,
+    currentTier: currentTier,
+    phoneVerified: phoneVerified,
     planPrice: planPrice,
+    openDialog: openDialog,
+    verifyPhone: verifyPhone,
+    shareWin: shareWin,
     upgradeMessage: upgradeMessage,
     labHref: labHref,
     labCard: labCard,
