@@ -17,7 +17,11 @@
   const relatedWrap = document.querySelector("[data-related-wrap]");
   const relatedEl = document.querySelector("[data-related]");
 
-  const slug = S.param("slug", "");
+  // /lab/<slug> rewrites hide the query string, so read the slug from the path
+  // when it is not passed as ?slug=.
+  const labSegments = window.location.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
+  const routeSlug = labSegments[0] === "lab" && labSegments[1] ? decodeURIComponent(labSegments[1]) : "";
+  const slug = S.param("slug", routeSlug);
   const RUNTIME_STORE_KEY = "skeler.labRuntime.v1";
   let lab = null;
   let runtimeTimer = 0;
@@ -136,7 +140,7 @@
       return '<a class="btn btn-primary" href="#access">' + S.icon("flag") +
         (lab.userSolved ? "Submit root flag" : "Submit flags") + "</a>";
     }
-    return '<a class="btn" href="labs.html">' + S.icon("layers") + "Catalog</a>";
+    return '<a class="btn" href="/labs">' + S.icon("layers") + "Catalog</a>";
   }
 
   function rateCard(lab) {
@@ -185,7 +189,7 @@
         '<div class="chip-row">' + chipRow(lab) + "</div>" +
       "</div>" +
       '<div class="head-actions">' +
-        '<a class="btn btn-ghost" href="labs.html">Back to catalog</a>' +
+        '<a class="btn btn-ghost" href="/labs">Back to catalog</a>' +
         primaryAction(lab) +
       "</div>"
     );
@@ -210,7 +214,7 @@
         "</div>" +
         '<div class="lab-mitre">' +
           '<a class="framework-mark is-bare" href="https://attack.mitre.org/" target="_blank" rel="noopener noreferrer" aria-label="MITRE ATT&amp;CK — opens in a new tab">' +
-            '<img src="assets/img/mitre-attack-lockup.svg" alt="MITRE ATT&amp;CK" width="286" height="30" loading="lazy" decoding="async">' +
+            '<img src="/assets/img/mitre-attack-lockup.svg" alt="MITRE ATT&amp;CK" width="286" height="30" loading="lazy" decoding="async">' +
           "</a>" +
           '<p>Scenario behaviour maps to <strong>MITRE ATT&amp;CK</strong> tactics and techniques. ' +
             "Skeler Labs is an independent training platform, not affiliated with MITRE.</p>" +
@@ -247,7 +251,7 @@
           "<h2>" + S.icon("route") + "Part of these tracks</h2>" +
           '<div class="track-chips">' +
             lab.tracks.map(function (track) {
-              return '<a class="track-chip" href="labs.html?track=' + encodeURIComponent(track.slug) + '">' +
+              return '<a class="track-chip" href="/labs?track=' + encodeURIComponent(track.slug) + '">' +
                 S.icon("route") + S.escape(track.title) + "</a>";
             }).join("") +
           "</div>" +
@@ -296,11 +300,11 @@
     const pro = S.proPlan();
     const price = S.planPrice(pro);
     const accountLink = S.session()
-      ? '<a class="btn btn-ghost btn-block" href="account.html">Membership status</a>'
+      ? '<a class="btn btn-ghost btn-block" href="/account">Membership status</a>'
       : '<a class="btn btn-ghost btn-block" href="' + S.loginPath() + '">Sign in to your account</a>';
     const upgrade = function () {
       return (
-        '<a class="btn btn-primary btn-block" href="upgrade.html">' +
+        '<a class="btn btn-primary btn-block" href="/upgrade">' +
           S.icon("key") + "Upgrade — " + S.escape(price.price) + " / " + S.escape(price.period) + "</a>"
       );
     };
@@ -357,7 +361,7 @@
           "<div><strong>Scheduled</strong><span>Unlocks " + S.escape(drop) + "</span></div>" +
         "</div>" +
         "<p>This lab is staged but not live yet. It joins the public catalog on the next Monday drop.</p>" +
-        '<a class="btn btn-ghost btn-block" href="labs.html">Back to catalog</a>' +
+        '<a class="btn btn-ghost btn-block" href="/labs">Back to catalog</a>' +
       "</div>"
     );
   }
@@ -1000,7 +1004,7 @@
     relatedWrap.hidden = true;
     errorEl.hidden = false;
     errorEl.innerHTML = S.emptyState("alert", title, message,
-      '<a class="btn btn-primary" href="labs.html">Back to catalog</a>');
+      '<a class="btn btn-primary" href="/labs">Back to catalog</a>');
     S.icons(errorEl);
   }
 
@@ -1013,8 +1017,8 @@
     rootEl.hidden = false;
 
     crumbsEl.innerHTML =
-      '<a href="index.html">Dashboard</a>' + S.icon("chevronRight") +
-      '<a href="labs.html">Catalog</a>' + S.icon("chevronRight") +
+      '<a href="/">Dashboard</a>' + S.icon("chevronRight") +
+      '<a href="/labs">Catalog</a>' + S.icon("chevronRight") +
       "<span>" + S.escape(lab.title) + "</span>";
 
     heroEl.innerHTML = renderHero(lab);

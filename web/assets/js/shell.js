@@ -11,16 +11,16 @@
 
   function sidebarHTML(user, guest) {
     const guestNext = encodeURIComponent(
-      window.location.pathname.split("/").pop() + window.location.search
+      window.location.pathname + window.location.search
     );
     const adminLink = !guest && user.role === "admin"
-      ? '<a class="nav-item" data-nav="admin" href="admin.html">' +
+      ? '<a class="nav-item" data-nav="admin" href="/admin">' +
           S.icon("lock") + "<span>Admin portal</span>" +
         "</a>"
       : "";
 
     const agent = guest
-      ? '<a class="agent-mini agent-mini-guest" href="login.html?next=' + guestNext + '">' +
+      ? '<a class="agent-mini agent-mini-guest" href="/login?next=' + guestNext + '">' +
           '<span class="agent-mini-mark">' + S.icon("fingerprint") + "</span>" +
           '<span class="agent-mini-info">' +
             "<strong>Guest session</strong>" +
@@ -28,7 +28,7 @@
           "</span>" +
           '<span class="agent-mini-go">' + S.icon("chevronRight") + "</span>" +
         "</a>"
-      : '<a class="agent-mini" href="account.html" data-agent-mini>' +
+      : '<a class="agent-mini" href="/account" data-agent-mini>' +
           '<span data-agent-avatar>' + S.avatar(user) + "</span>" +
           '<span class="agent-mini-info">' +
             '<strong data-agent-handle>' + S.escape(user.handle) + "</strong>" +
@@ -39,51 +39,51 @@
 
     return (
       '<aside class="sidebar" aria-label="Primary navigation">' +
-        '<a class="brand" href="index.html" aria-label="Skeler Labs home">' +
-          '<span class="brand-mark"><img src="assets/img/plush-mark.png" width="128" height="128" alt="" decoding="async"></span>' +
+        '<a class="brand" href="/" aria-label="Skeler Labs home">' +
+          '<span class="brand-mark"><img src="/assets/img/plush-mark.png" width="128" height="128" alt="" decoding="async"></span>' +
           '<span class="brand-text"><strong>SKELER</strong><span>LABS</span></span>' +
         "</a>" +
         '<div class="sidebar-scroll">' +
           agent +
           '<nav class="nav-group" aria-label="Platform">' +
             '<span class="nav-label">Platform</span>' +
-            '<a class="nav-item" data-nav="dashboard" href="index.html">' +
+            '<a class="nav-item" data-nav="dashboard" href="/">' +
               S.icon("grid") + "<span>Dashboard</span>" +
             "</a>" +
-            '<a class="nav-item" data-nav="onboarding" href="onboarding.html">' +
+            '<a class="nav-item" data-nav="onboarding" href="/onboarding">' +
               S.icon("server") + "<span>Getting started</span>" +
             "</a>" +
-            '<a class="nav-item" data-nav="labs" href="labs.html">' +
+            '<a class="nav-item" data-nav="labs" href="/labs">' +
               S.icon("layers") + "<span>Labs</span>" +
               '<span class="nav-badge" data-count-total>—</span>' +
             "</a>" +
-            '<a class="nav-item" data-nav="seasons" href="seasons.html">' +
+            '<a class="nav-item" data-nav="seasons" href="/seasons">' +
               S.icon("calendar") + "<span>Seasons</span>" +
             "</a>" +
-            '<a class="nav-item" data-nav="tracks" href="tracks.html">' +
+            '<a class="nav-item" data-nav="tracks" href="/tracks">' +
               S.icon("route") + "<span>Modules</span>" +
             "</a>" +
-            '<a class="nav-item" data-nav="leaderboard" href="leaderboard.html">' +
+            '<a class="nav-item" data-nav="leaderboard" href="/leaderboard">' +
               S.icon("trophy") + "<span>Leaderboard</span>" +
             "</a>" +
-            '<a class="nav-item" data-nav="universities" href="universities.html">' +
+            '<a class="nav-item" data-nav="universities" href="/universities">' +
               S.icon("cap") + "<span>Universities</span>" +
             "</a>" +
-            '<a class="nav-item" data-nav="manual" href="about.html">' +
+            '<a class="nav-item" data-nav="manual" href="/about">' +
               S.icon("book") + "<span>Manual</span>" +
             "</a>" +
           "</nav>" +
           '<nav class="nav-group" aria-label="Filter by delivery">' +
             '<span class="nav-label">Categories</span>' +
-            '<a class="nav-item" data-nav="download" href="labs.html?type=download">' +
+            '<a class="nav-item" data-nav="download" href="/labs?type=download">' +
               S.icon("download") + "<span>Download labs</span>" +
               '<span class="nav-badge" data-count-download>—</span>' +
             "</a>" +
-            '<a class="nav-item" data-nav="hosted" href="labs.html?type=hosted">' +
+            '<a class="nav-item" data-nav="hosted" href="/labs?type=hosted">' +
               S.icon("globe") + "<span>Hosted labs</span>" +
               '<span class="nav-badge" data-count-hosted>—</span>' +
             "</a>" +
-            '<a class="nav-item" data-nav="challenge" href="labs.html?type=challenge">' +
+            '<a class="nav-item" data-nav="challenge" href="/labs?type=challenge">' +
               S.icon("flag") + "<span>Challenges</span>" +
               '<span class="nav-badge" data-count-challenge>—</span>' +
             "</a>" +
@@ -95,7 +95,7 @@
             : "") +
         "</div>" +
         '<div class="sidebar-foot">' +
-          '<a class="sidebar-upgrade" data-upgrade-cta href="upgrade.html">' +
+          '<a class="sidebar-upgrade" data-upgrade-cta href="/upgrade">' +
             '<span class="sidebar-upgrade-icon">' + S.icon("key") + "</span>" +
             '<span class="sidebar-upgrade-copy"><strong>Go Pro</strong>' +
               '<span data-upgrade-price>500 PKR</span></span>' +
@@ -107,9 +107,9 @@
             '<span data-health-latency></span>' +
           "</div>" +
           '<div class="foot-links">' +
-            '<a href="about.html">Manual</a>' +
-            '<a href="account.html">Account</a>' +
-            '<a href="about.html#api">API</a>' +
+            '<a href="/about">Manual</a>' +
+            '<a href="/account">Account</a>' +
+            '<a href="/about#api">API</a>' +
           "</div>" +
         "</div>" +
       "</aside>"
@@ -118,21 +118,21 @@
 
   function topbarHTML(user, guest) {
     const guestNext = encodeURIComponent(
-      window.location.pathname.split("/").pop() + window.location.search
+      window.location.pathname + window.location.search
     );
     const adminLink = !guest && user.role === "admin"
-      ? '<a class="menu-item" href="admin.html">' + S.icon("lock") + "Admin portal</a>"
+      ? '<a class="menu-item" href="/admin">' + S.icon("lock") + "Admin portal</a>"
       : "";
     const verifyChip = !guest && !user.emailVerifiedAt
-      ? '<a class="verify-chip" data-verify-chip href="account.html#email-verification" ' +
+      ? '<a class="verify-chip" data-verify-chip href="/account#email-verification" ' +
           'title="Confirm your email address">' +
           S.icon("alert") + "<span>Verify email</span>" +
         "</a>"
       : "";
     const account = guest
       ? '<div class="guest-actions">' +
-          '<a class="btn btn-sm" href="login.html?next=' + guestNext + '">Sign in</a>' +
-          '<a class="btn btn-primary btn-sm" href="login.html?mode=register&next=' + guestNext + '">Create account</a>' +
+          '<a class="btn btn-sm" href="/login?next=' + guestNext + '">Sign in</a>' +
+          '<a class="btn btn-primary btn-sm" href="/login?mode=register&next=' + guestNext + '">Create account</a>' +
         "</div>"
       : '<div class="account-menu" data-account-menu>' +
           '<button class="agent-pill" type="button" data-account-toggle aria-haspopup="menu" aria-expanded="false">' +
@@ -145,7 +145,7 @@
               '<strong data-agent-handle-menu>' + S.escape(user.handle) + "</strong>" +
               "<span>" + S.escape(user.email) + "</span>" +
             "</div>" +
-            '<a class="menu-item" href="account.html" role="menuitem">' + S.icon("fingerprint") + "Account settings</a>" +
+            '<a class="menu-item" href="/account" role="menuitem">' + S.icon("fingerprint") + "Account settings</a>" +
             adminLink +
             '<button class="menu-item danger" type="button" data-signout role="menuitem">' + S.icon("external") + "Sign out</button>" +
           "</div>" +
@@ -168,7 +168,7 @@
           '<span class="dot"></span><span data-health-text>Uplink</span>' +
         "</span>" +
         verifyChip +
-        '<a class="upgrade-chip" data-upgrade-cta href="upgrade.html">' +
+        '<a class="upgrade-chip" data-upgrade-cta href="/upgrade">' +
           S.icon("key") + "<span>Upgrade</span>" +
           '<strong data-upgrade-price>500 PKR</strong>' +
         "</a>" +
@@ -182,12 +182,12 @@
     return (
       "<span>© " + year + " Skeler Security · Train on your own terms.</span>" +
       '<div class="f-links">' +
-        '<a href="about.html">Manual</a>' +
-        '<a href="seasons.html">Seasons</a>' +
-        '<a href="tracks.html">Modules</a>' +
-        '<a href="universities.html">Universities</a>' +
-        '<a href="account.html">Account</a>' +
-        '<a href="about.html#api">API</a>' +
+        '<a href="/about">Manual</a>' +
+        '<a href="/seasons">Seasons</a>' +
+        '<a href="/tracks">Modules</a>' +
+        '<a href="/universities">Universities</a>' +
+        '<a href="/account">Account</a>' +
+        '<a href="/about#api">API</a>' +
       "</div>"
     );
   }
@@ -328,7 +328,7 @@
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       const term = (input && input.value || "").trim();
-      window.location.href = "labs.html" + S.qs({ q: term });
+      window.location.href = "/labs" + S.qs({ q: term });
     });
 
     document.addEventListener("keydown", function (event) {

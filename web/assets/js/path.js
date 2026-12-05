@@ -10,14 +10,19 @@
   const S = window.Skeler;
   S.mountShell("tracks");
 
-  const kindParam = S.param("kind", "path");
+  // Rewritten routes (/module/<slug>, /path/<slug>) hide the query string, so
+  // fall back to the pathname when ?kind/?slug are absent.
+  const segments = window.location.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
+  const routeKind = segments[0] === "module" ? "track" : segments[0] === "path" ? "path" : "";
+  const routeSlug = routeKind && segments[1] ? decodeURIComponent(segments[1]) : "";
+  const kindParam = S.param("kind", routeKind || "path");
   const kind = kindParam === "track" ? "track" : "path";
   const isTrack = kind === "track";
   const noun = isTrack ? "module" : "path";
   const nounTitle = isTrack ? "Module" : "Learning path";
   const endpoint = isTrack ? "/api/tracks" : "/api/paths";
   const apiBase = isTrack ? "/api/tracks/" : "/api/paths/";
-  const slug = S.param("slug", "");
+  const slug = S.param("slug", routeSlug);
 
   const crumbsEl = document.querySelector("[data-crumbs]");
   const rootEl = document.querySelector("[data-path-root]");
@@ -48,7 +53,7 @@
 
   function heroMark(item) {
     if (item.image) {
-      return '<img src="' + S.escape(item.image) + '" alt="" loading="lazy" decoding="async">';
+      return '<img src="' + S.escape(S.assetURL(item.image)) + '" alt="" loading="lazy" decoding="async">';
     }
     return '<span class="track-glyph">' + S.icon(item.icon || "route") + "</span>";
   }
@@ -60,7 +65,7 @@
     heroEl.innerHTML =
       '<div class="path-hero-mark' + (item.image ? " is-img" : "") + '">' + heroMark(item) + "</div>" +
       '<div class="path-hero-copy">' +
-        '<a class="path-back" href="tracks.html">' + S.icon("arrowRight") + "All modules</a>" +
+        '<a class="path-back" href="/tracks">' + S.icon("arrowRight") + "All modules</a>" +
         '<div class="eyebrow">' + nounTitle + "</div>" +
         "<h1>" + S.escape(item.title) + "</h1>" +
         (item.tagline ? '<p class="path-tagline">' + S.escape(item.tagline) + "</p>" : "") +
@@ -93,7 +98,7 @@
     if (!labs.length) {
       mainEl.innerHTML = S.emptyState("route", "No labs in this " + noun + " yet",
         "The curriculum is being rebuilt. Browse the catalog in the meantime.",
-        '<a class="btn" href="labs.html">Browse the catalog</a>');
+        '<a class="btn" href="/labs">Browse the catalog</a>');
       S.icons(mainEl);
       return;
     }
@@ -205,7 +210,7 @@
     const others = items.filter(function (other) { return other.slug !== item.slug; });
     if (!others.length) return;
     relatedEl.innerHTML = others.slice(0, 3).map(function (other) {
-      const otherKind = isTrack ? "module/" : "path/";
+      const otherKind = isTrack ? "/module/" : "/path/";
       return (
         '<a class="related-card" href="' + otherKind + encodeURIComponent(other.slug) + '">' +
           '<span class="path-owner-glyph">' + S.icon(other.icon || "route") + "</span>" +
@@ -221,7 +226,7 @@
 
   function renderCrumbs(item) {
     crumbsEl.innerHTML =
-      '<a href="tracks.html">Modules</a>' + S.icon("chevronRight") +
+      '<a href="/tracks">Modules</a>' + S.icon("chevronRight") +
       "<span>" + S.escape(item.title) + "</span>";
   }
 
@@ -282,7 +287,7 @@
     rootEl.hidden = true;
     errorEl.hidden = false;
     errorEl.innerHTML = S.emptyState("alert", title, message,
-      '<a class="btn" href="tracks.html">Back to modules</a>');
+      '<a class="btn" href="/tracks">Back to modules</a>');
     S.icons(errorEl);
   }
 

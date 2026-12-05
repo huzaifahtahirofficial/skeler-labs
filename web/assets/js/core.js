@@ -250,10 +250,9 @@
   }
 
   function loginPath() {
-    const here = window.location.pathname.split("/").pop() || "index.html";
-    if (here === "login.html") return "login.html";
-    const next = window.location.pathname.split("/").pop() + window.location.search;
-    return "login.html" + (next && next !== "login.html" ? "?next=" + encodeURIComponent(next) : "");
+    const here = window.location.pathname;
+    if (here === "/login" || here === "/login.html") return "/login";
+    return "/login?next=" + encodeURIComponent(here + window.location.search);
   }
 
   function requireAuth() {
@@ -300,14 +299,14 @@
       /* the local session is cleared regardless */
     }
     clearSession();
-    window.location.replace("login.html");
+    window.location.replace("/login");
   }
 
   function safeNext() {
     const next = new URLSearchParams(window.location.search).get("next") || "";
     if (!next || /^[a-z][a-z0-9+.-]*:/i.test(next) || next.indexOf("//") === 0 ||
-        next.indexOf("login.html") === 0) {
-      return "index.html";
+        next === "/login" || next.indexOf("/login?") === 0 || next.indexOf("/login.html") === 0) {
+      return "/";
     }
     return next;
   }
@@ -688,7 +687,7 @@
   }
 
   function labHref(lab) {
-    return "lab.html?slug=" + encodeURIComponent(lab.slug);
+    return "/lab?slug=" + encodeURIComponent(lab.slug);
   }
 
   /* --------------------------------------------------------------- toasts */
@@ -729,8 +728,17 @@
   // Turns a thumbnail link into a safe CSS background-image declaration.
   // Quotes, parentheses, backslashes and whitespace are percent-encoded so the
   // value cannot break out of the style attribute.
-  function thumbStyle(url) {
+  // Stored media paths like "assets/img/x.png" are root-relative in intent;
+  // anchor them so pages served from /lab/<slug> or /module/<slug> resolve them.
+  function assetURL(url) {
     const value = String(url || "").trim();
+    if (!value) return "";
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(value)) return value;
+    return "/" + value;
+  }
+
+  function thumbStyle(url) {
+    const value = assetURL(url);
     if (!value) return "";
     const safe = value.replace(/["'()\\\s]/g, function (ch) {
       return "%" + ch.charCodeAt(0).toString(16).toUpperCase();
@@ -1075,9 +1083,9 @@
 
   function labShareURL(lab) {
     try {
-      return new URL("lab.html?slug=" + encodeURIComponent(lab.slug), window.location.href).href;
+      return new URL("/lab?slug=" + encodeURIComponent(lab.slug), window.location.origin).href;
     } catch (err) {
-      return "https://skelerlabs.vercel.app/lab.html?slug=" + encodeURIComponent(lab.slug || "");
+      return "https://skelerlabs.vercel.app/lab?slug=" + encodeURIComponent(lab.slug || "");
     }
   }
 
@@ -1338,6 +1346,7 @@
     labCard: labCard,
     dropCountdown: dropCountdown,
     thumbStyle: thumbStyle,
+    assetURL: assetURL,
     skeletonCards: skeletonCards,
     emptyState: emptyState,
     toast: toast,
