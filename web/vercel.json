@@ -3,10 +3,10 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [
-    { "source": "/lab/:slug", "destination": "/lab.html?slug=:slug" },
-    { "source": "/module/:slug", "destination": "/path.html?kind=track&slug=:slug" },
-    { "source": "/path/:slug", "destination": "/path.html?kind=path&slug=:slug" },
-    { "source": "/tracks/:slug", "destination": "/tracks.html?track=:slug" }
+    { "source": "/lab/:slug", "destination": "/lab?slug=:slug" },
+    { "source": "/module/:slug", "destination": "/path?kind=track&slug=:slug" },
+    { "source": "/path/:slug", "destination": "/path?kind=path&slug=:slug" },
+    { "source": "/tracks/:slug", "destination": "/tracks?track=:slug" }
   ],
   "headers": [
     {
