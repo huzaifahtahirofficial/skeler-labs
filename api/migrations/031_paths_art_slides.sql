@@ -37,17 +37,17 @@ create index if not exists recommended_slides_order_idx
 insert into recommended_slides (position, lab_slug, eyebrow, title, body, image_url, image_alt, cta_label)
 select position, lab_slug, eyebrow, title, body, image_url, image_alt, cta_label
 from (values
-    (10, 'skelera-vm', 'Recommended · Linux',
-     'Start where the shell lands.',
-     'A Debian target with a loose service account and a writable scheduled task. Gain a foothold, escalate cleanly and prove the chain.',
-     '/assets/img/skully-holding-lab.webp', 'Skully holding a small lab machine', 'Open Skelera'),
+    (10, 'web-exposed-backup', 'Recommended · Web',
+     'A backup left on the shelf.',
+     'An exposed archive on a public host. Pull it apart, recover the credentials and walk the entry path like a real engagement.',
+     '/assets/img/skully-holding-lab.webp', 'Skully holding a small lab machine', 'Open Exposed Backup'),
     (20, 'openline', 'Recommended · Network',
      'The maintenance line nobody closed.',
      'A regional ISP left telnet answering in cleartext with the factory operator pair. Enumerate, read the backup and take the proof.',
      '/assets/img/skully-infrastructure.webp', 'Skully standing in front of server racks', 'Open OpenLine'),
-    (30, 'phantom-gateway', 'Recommended · Web',
+    (30, 'pixelshop', 'Recommended · Web',
      'Chain small findings into a takeover.',
      'A public demo storefront with synthetic data. Enumerate the surface, chain two low-severity bugs and write the impact up like a client report.',
-     '/assets/img/skully-explorer.webp', 'Skully studying a lab map', 'Open Phantom Gateway')
+     '/assets/img/skully-explorer.webp', 'Skully studying a lab map', 'Open PixelShop')
 ) as seed(position, lab_slug, eyebrow, title, body, image_url, image_alt, cta_label)
 where not exists (select 1 from recommended_slides);
