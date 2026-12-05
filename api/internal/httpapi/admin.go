@@ -295,9 +295,9 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	case len(p.Objective) > 800:
 		return store.AdminLabInput{}, "Objective must be 800 characters or fewer."
 	case len(p.Thumbnail) > 2048:
-		return store.AdminLabInput{}, "Thumbnail URL must be 2048 characters or fewer."
+		return store.AdminLabInput{}, "Icon URL must be 2048 characters or fewer."
 	case p.Thumbnail != "" && !isThumbnailURL(p.Thumbnail):
-		return store.AdminLabInput{}, "Thumbnail must be an http(s) URL or a site path starting with /."
+		return store.AdminLabInput{}, "Icon must be an http(s) URL or a site path starting with /."
 	case !validTypes[p.LabType]:
 		return store.AdminLabInput{}, "Delivery must be download, hosted or challenge."
 	case !validDiffs[p.Difficulty]:

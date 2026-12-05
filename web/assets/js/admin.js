@@ -2088,10 +2088,10 @@
         "</div>" +
         '<div class="field-group">' +
           '<div class="field-group-title">Presentation</div>' +
-          inputField("thumbnail", "Thumbnail image URL", d.thumbnail,
-            'placeholder="https://… or /assets/img/machine.webp" spellcheck="false" maxlength="2048"') +
+          inputField("thumbnail", "Icon image URL", d.thumbnail,
+            'placeholder="https://… or /assets/img/icons/lab.svg" spellcheck="false" maxlength="2048"') +
           '<div class="thumb-preview is-lab" data-thumb-preview></div>' +
-          '<p class="form-hint">Wide artwork (e.g. 1920×600) works best. The full image is shown — nothing is cropped.</p>' +
+          '<p class="form-hint">Square transparent PNG or SVG works best. Shown borderless on cards, lists and the lab page — the delivery glyph is used when empty.</p>' +
         "</div>" +
         '<div class="field-group">' +
           '<div class="field-group-title">Classification</div>' +
@@ -2390,11 +2390,11 @@
     const url = input.value.trim();
     host.classList.remove("has-img", "is-broken");
     if (!url) {
-      host.textContent = "No thumbnail. Cards fall back to the delivery glyph.";
+      host.textContent = "No icon. Cards fall back to the delivery glyph.";
       return;
     }
 
-    host.textContent = "Loading thumbnail…";
+    host.textContent = "Loading icon…";
     const probe = new Image();
     probe.onload = function () {
       host.innerHTML = '<span class="thumb-preview-img" style="' + S.thumbStyle(url) + '"></span>';
@@ -2551,7 +2551,7 @@
     }
     if (!p.title) return "Title is required.";
     if (p.thumbnail && !/^(https?:\/\/|\/[^\/])/.test(p.thumbnail)) {
-      return "Thumbnail must be an http(s) URL or a site path starting with /.";
+      return "Icon must be an http(s) URL or a site path starting with /.";
     }
     if (p.labType === "download" && !p.downloadFormat) {
       return "Download labs need a format (for example OVA or Docker Compose).";

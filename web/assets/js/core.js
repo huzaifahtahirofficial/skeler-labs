@@ -760,6 +760,11 @@
     const solved = lab.solved
       ? '<span class="solved-mark">' + icon("check") + "Solved</span>"
       : "";
+    const art = lab.solved && lab.labType === "download"
+      ? '<span class="lab-art-bg" aria-hidden="true"></span>'
+      : lab.thumbnail
+        ? '<span class="lab-art-glyph is-img" style="' + thumbStyle(lab.thumbnail) + '"></span>'
+        : '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>";
     return (
       '<article class="lab-card ' + type.tone + (lab.solved ? " is-solved" : "") +
         (gated ? " is-gated" : "") + '">' +
@@ -769,7 +774,7 @@
           "</span>" +
           (gated ? '<span class="access-mark access-' + escapeHtml(access.state) + '">' +
             icon(access.icon) + escapeHtml(accessLabel) + "</span>" : solved) +
-          '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>" +
+          art +
           '<span class="lab-art-code">' + escapeHtml(lab.category || "Skeler Labs") + "</span>" +
         "</a>" +
         '<div class="lab-body">' +

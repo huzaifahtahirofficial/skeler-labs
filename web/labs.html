@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=24">
+  <link rel="stylesheet" href="assets/css/app.css?v=29">
 </head>
 <body>
   <main class="page" id="page">
@@ -37,6 +37,46 @@
       </div>
     </div>
 
+    <section class="framework-panel" id="framework-alignment" aria-labelledby="framework-title">
+      <div class="framework-head">
+        <div>
+          <div class="eyebrow">Framework alignment</div>
+          <h2 id="framework-title">Built on recognised security frameworks.</h2>
+        </div>
+        <p>
+          Skeler Labs does not invent its own playbook. Every machine and lab is designed around
+          the MITRE ATT&amp;CK model and operated in line with ENISA cyber-range guidance, so each
+          exercise reflects behaviour defenders already track.
+        </p>
+      </div>
+      <div class="framework-grid">
+        <article class="framework-item">
+          <a class="framework-plaque" href="https://attack.mitre.org/" target="_blank" rel="noopener noreferrer" aria-label="MITRE ATT&amp;CK — opens in a new tab">
+            <img src="assets/img/mitre-attack-lockup.svg" alt="MITRE ATT&amp;CK" width="286" height="30" loading="lazy" decoding="async">
+          </a>
+          <div class="framework-copy">
+            <h3>MITRE ATT&amp;CK</h3>
+            <p>Scenarios, objectives and hints are shaped by real adversary tactics and techniques from the ATT&amp;CK matrix.</p>
+            <a class="framework-link" href="https://attack.mitre.org/" target="_blank" rel="noopener noreferrer">attack.mitre.org<span data-icon="arrowRight"></span></a>
+          </div>
+        </article>
+        <article class="framework-item">
+          <a class="framework-plaque" href="https://www.enisa.europa.eu/" target="_blank" rel="noopener noreferrer" aria-label="ENISA, European Union Agency for Cybersecurity — opens in a new tab">
+            <img src="assets/img/enisa-logo.webp" alt="ENISA — European Union Agency for Cybersecurity" width="640" height="443" loading="lazy" decoding="async">
+          </a>
+          <div class="framework-copy">
+            <h3>ENISA</h3>
+            <p>Hosted machines follow ENISA cyber-range guidance: isolated, disposable, time-capped and training-only.</p>
+            <a class="framework-link" href="https://www.enisa.europa.eu/" target="_blank" rel="noopener noreferrer">enisa.europa.eu<span data-icon="arrowRight"></span></a>
+          </div>
+        </article>
+      </div>
+      <p class="framework-note">
+        Skeler Labs is an independent training platform. We are not affiliated with, certified by
+        or endorsed by MITRE or ENISA; all names, marks and logos belong to their respective owners.
+      </p>
+    </section>
+
     <div class="section">
       <div class="tabs" data-tabs role="tablist" aria-label="Filter by delivery"></div>
       <div class="toolbar" data-toolbar></div>
@@ -56,8 +96,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=20"></script>
+  <script src="assets/js/core.js?v=22"></script>
   <script src="assets/js/shell.js?v=15"></script>
-  <script src="assets/js/labs.js?v=15"></script>
+  <script src="assets/js/labs.js?v=16"></script>
 </body>
 </html>

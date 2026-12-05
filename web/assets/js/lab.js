@@ -172,9 +172,12 @@
 
   function renderHero(lab) {
     const type = S.typeMeta(lab.labType);
+    const heroIcon = lab.thumbnail
+      ? '<span class="lab-hero-icon is-img" style="' + S.thumbStyle(lab.thumbnail) + '" role="img" aria-label="' + S.escape(lab.title) + ' icon"></span>'
+      : '<span class="lab-hero-icon" aria-hidden="true">' + S.icon(type.glyph) + "</span>";
     return (
       '<div class="lab-hero-main">' +
-        '<span class="lab-hero-icon" aria-hidden="true">' + S.icon(type.glyph) + "</span>" +
+        heroIcon +
         '<div class="eyebrow">' + S.escape(type.label) +
           ' <span class="slash">/</span> ' + S.escape(lab.category) + "</div>" +
         "<h1>" + S.escape(lab.title) + "</h1>" +
@@ -204,6 +207,12 @@
         '<div class="access-note">' + S.icon("shield") +
           "<span><strong>Training use only.</strong> These environments exist for authorised practice, not production targets. " +
           "Flags are often embedded in the challenge file or artifact itself — inspect what the lab ships before pivoting to the network.</span>" +
+        "</div>" +
+        '<div class="framework-ref">' +
+          '<a class="framework-ref-label" href="labs.html#framework-alignment">Framework alignment</a>' +
+          '<a href="https://attack.mitre.org/" target="_blank" rel="noopener noreferrer">Built around MITRE ATT&amp;CK</a>' +
+          '<span class="dot" aria-hidden="true"></span>' +
+          '<a href="https://www.enisa.europa.eu/" target="_blank" rel="noopener noreferrer">Operated to ENISA guidance</a>' +
         "</div>" +
       "</section>";
 
@@ -813,7 +822,9 @@
       const type = S.typeMeta(item.labType);
       return (
         '<a class="related-card ' + type.tone + '" href="' + S.labHref(item) + '">' +
-          '<span class="thumb">' + S.icon(type.glyph) + "</span>" +
+          (item.thumbnail
+            ? '<span class="thumb is-img" style="' + S.thumbStyle(item.thumbnail) + '"></span>'
+            : '<span class="thumb">' + S.icon(type.glyph) + "</span>") +
           "<div><strong>" + S.escape(item.title) + "</strong>" +
             "<span>" + S.escape(type.label) + " · " + S.escape(S.diffLabel(item.difficulty)) + "</span></div>" +
         "</a>"
