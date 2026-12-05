@@ -311,6 +311,7 @@ type Track struct {
 	Tagline     string     `json:"tagline"`
 	Description string     `json:"description"`
 	Difficulty  string     `json:"difficulty"`
+	Image       string     `json:"image"`
 	Icon        string     `json:"icon"`
 	Accent      string     `json:"accent"`
 	LabCount    int        `json:"labCount"`
@@ -337,11 +338,164 @@ type LabPath struct {
 	Tagline     string       `json:"tagline"`
 	Description string       `json:"description"`
 	Difficulty  string       `json:"difficulty"`
+	Image       string       `json:"image"`
 	Icon        string       `json:"icon"`
 	Accent      string       `json:"accent"`
 	LabCount    int          `json:"labCount"`
 	SolvedCount int          `json:"solvedCount"`
 	Labs        []LabPathLab `json:"labs"`
+}
+
+// AdminCollection is a fully editable track or learning path. The admin portal
+// shares one editor for both, so the shape is identical apart from the table it
+// reads from.
+type AdminCollection struct {
+	ID          string   `json:"id"`
+	Slug        string   `json:"slug"`
+	Title       string   `json:"title"`
+	Tagline     string   `json:"tagline"`
+	Description string   `json:"description"`
+	Difficulty  string   `json:"difficulty"`
+	Image       string   `json:"image"`
+	Icon        string   `json:"icon"`
+	Accent      string   `json:"accent"`
+	SortOrder   int      `json:"sortOrder"`
+	LabIDs      []string `json:"labIds"`
+	LabCount    int      `json:"labCount"`
+}
+
+// AdminCollectionInput is the validated payload for creating or updating a
+// track or learning path.
+type AdminCollectionInput struct {
+	Slug        string
+	Title       string
+	Tagline     string
+	Description string
+	Difficulty  string
+	Image       string
+	Icon        string
+	Accent      string
+	SortOrder   int
+	LabIDs      []string
+}
+
+// RecommendedSlide is one banner in the dashboard recommendation carousel.
+type RecommendedSlide struct {
+	ID        string    `json:"id"`
+	Position  int       `json:"position"`
+	LabSlug   string    `json:"labSlug"`
+	Eyebrow   string    `json:"eyebrow"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	ImageURL  string    `json:"imageUrl"`
+	ImageAlt  string    `json:"imageAlt"`
+	CTALabel  string    `json:"ctaLabel"`
+	IsActive  bool      `json:"isActive"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// RecommendedSlideInput is the validated admin payload for a slider banner.
+type RecommendedSlideInput struct {
+	Position *int
+	LabSlug  string
+	Eyebrow  string
+	Title    string
+	Body     string
+	ImageURL string
+	ImageAlt string
+	CTALabel string
+	IsActive bool
+}
+
+// Organization is a university or company that holds a block of seats. Member
+// count and respects are derived from the email domains at read time.
+type Organization struct {
+	ID             string    `json:"id"`
+	Slug           string    `json:"slug"`
+	Name           string    `json:"name"`
+	Kind           string    `json:"kind"`
+	Country        string    `json:"country"`
+	WebsiteURL     string    `json:"websiteUrl,omitempty"`
+	LogoURL        string    `json:"logoUrl,omitempty"`
+	About          string    `json:"about,omitempty"`
+	Seats          int       `json:"seats"`
+	SeatPricePKR   int       `json:"seatPricePkr"`
+	SeatPeriodDays int       `json:"seatPeriodDays"`
+	BillingEmail   string    `json:"billingEmail,omitempty"`
+	IsPublic       bool      `json:"isPublic"`
+	IsActive       bool      `json:"isActive"`
+	Domains        []string  `json:"domains"`
+	Members        int       `json:"members"`
+	Respects       int       `json:"respects"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// OrganizationInput is the validated admin payload for an organization.
+type OrganizationInput struct {
+	Slug           string
+	Name           string
+	Kind           string
+	Country        string
+	WebsiteURL     string
+	LogoURL        string
+	About          string
+	Seats          int
+	SeatPricePKR   int
+	SeatPeriodDays int
+	BillingEmail   string
+	IsPublic       bool
+	IsActive       bool
+	Domains        []string
+}
+
+// University is the public, privacy-safe directory row.
+type University struct {
+	Slug       string `json:"slug"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Country    string `json:"country"`
+	WebsiteURL string `json:"websiteUrl,omitempty"`
+	LogoURL    string `json:"logoUrl,omitempty"`
+	About      string `json:"about,omitempty"`
+	Members    int    `json:"members"`
+	Respects   int    `json:"respects"`
+}
+
+// OrganizationApplication is an inbound seat request from a university or
+// company. It is only visible in the admin portal.
+type OrganizationApplication struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Kind         string    `json:"kind"`
+	Country      string    `json:"country"`
+	Domain       string    `json:"domain"`
+	ContactName  string    `json:"contactName"`
+	ContactEmail string    `json:"contactEmail"`
+	Seats        int       `json:"seats"`
+	Message      string    `json:"message"`
+	Status       string    `json:"status"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+// OrganizationApplicationInput is the validated public seat request.
+type OrganizationApplicationInput struct {
+	Name         string
+	Kind         string
+	Country      string
+	Domain       string
+	ContactName  string
+	ContactEmail string
+	Seats        int
+	Message      string
+}
+
+// ProfileOrganization is the affiliation badge returned with a profile.
+type ProfileOrganization struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
 }
 
 type Solve struct {
@@ -398,6 +552,7 @@ type Profile struct {
 	Hosted       int     `json:"hosted"`
 	Challenge    int     `json:"challenges"`
 	SolvedLabs   []Solve `json:"solvedLabs"`
+	Organization *ProfileOrganization `json:"organization,omitempty"`
 }
 
 type LeaderRow struct {

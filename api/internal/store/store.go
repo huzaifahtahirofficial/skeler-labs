@@ -27,6 +27,9 @@ var (
 	ErrUserFlagFirst = errors.New("user flag required first")
 	ErrInvalidStage  = errors.New("invalid flag stage")
 	ErrInvalidTrack  = errors.New("unknown track")
+	ErrDomainTaken   = errors.New("email domain already registered")
+	// ErrApplicationHandled guards converting seat applications twice.
+	ErrApplicationHandled = errors.New("application already handled")
 	// ErrSessionNotRunning means the lab is runnable but the caller has no
 	// live session, so there is no proof hash to compare against.
 	ErrSessionNotRunning = errors.New("lab session is not running")
@@ -268,7 +271,7 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 
 func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 	rows, err := s.pool.Query(ctx, `
-		select slug, title, tagline, description, difficulty, icon, accent
+		select slug, title, tagline, description, difficulty, image, icon, accent
 		from tracks order by sort_order`)
 	if err != nil {
 		return nil, fmt.Errorf("tracks: %w", err)
@@ -280,7 +283,7 @@ func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 	for rows.Next() {
 		var t Track
 		if err := rows.Scan(&t.Slug, &t.Title, &t.Tagline, &t.Description,
-			&t.Difficulty, &t.Icon, &t.Accent); err != nil {
+			&t.Difficulty, &t.Image, &t.Icon, &t.Accent); err != nil {
 			return nil, fmt.Errorf("scan track: %w", err)
 		}
 		t.Labs = []TrackLab{}
@@ -333,7 +336,7 @@ func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 // Paths returns the curated learning paths with their ordered lab membership.
 func (s *Store) Paths(ctx context.Context, clientID string) ([]LabPath, error) {
 	rows, err := s.pool.Query(ctx, `
-		select slug, title, tagline, description, difficulty, icon, accent
+		select slug, title, tagline, description, difficulty, image, icon, accent
 		from lab_paths order by sort_order, title`)
 	if err != nil {
 		return nil, fmt.Errorf("paths: %w", err)
@@ -345,7 +348,7 @@ func (s *Store) Paths(ctx context.Context, clientID string) ([]LabPath, error) {
 	for rows.Next() {
 		var p LabPath
 		if err := rows.Scan(&p.Slug, &p.Title, &p.Tagline, &p.Description,
-			&p.Difficulty, &p.Icon, &p.Accent); err != nil {
+			&p.Difficulty, &p.Image, &p.Icon, &p.Accent); err != nil {
 			return nil, fmt.Errorf("scan path: %w", err)
 		}
 		p.Labs = []LabPathLab{}
@@ -458,6 +461,14 @@ func (s *Store) Profile(ctx context.Context, clientID string) (Profile, error) {
 		}
 		p.RankPosition = position
 	}
+
+	// Affiliation is derived from the account email domain, so it follows
+	// university and company seat enrollments with no extra bookkeeping.
+	org, err := s.OrganizationForClient(ctx, clientID)
+	if err != nil {
+		return Profile{}, err
+	}
+	p.Organization = org
 	return p, nil
 }
 

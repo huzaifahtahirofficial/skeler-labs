@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=29">
+  <link rel="stylesheet" href="assets/css/app.css?v=31">
 </head>
 <body>
   <main class="page" id="page">
@@ -113,6 +113,16 @@
           <span class="admin-tab-icon" data-tab-icon="onboarding"></span>
           <span class="admin-tab-copy"><strong>Guide</strong><span>Onboarding cards</span></span>
           <span class="admin-tab-count" data-tab-count="onboarding">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="paths">
+          <span class="admin-tab-icon" data-tab-icon="paths"></span>
+          <span class="admin-tab-copy"><strong>Paths</strong><span>Tracks, curricula, slider</span></span>
+          <span class="admin-tab-count" data-tab-count="paths">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="universities">
+          <span class="admin-tab-icon" data-tab-icon="universities"></span>
+          <span class="admin-tab-copy"><strong>Universities</strong><span>Seats and domains</span></span>
+          <span class="admin-tab-count" data-tab-count="universities">—</span>
         </button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="community">
           <span class="admin-tab-icon" data-tab-icon="community"></span>
@@ -489,6 +499,119 @@
         </div>
       </section>
 
+      <section class="admin-view" data-admin-view="paths" role="tabpanel" aria-label="Paths and slider" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Curriculum</span>
+              <h2>Tracks</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-tracks-count></span>
+              <a class="btn btn-sm btn-ghost" href="tracks.html" target="_blank" rel="noopener">Preview</a>
+              <button class="btn btn-sm" type="button" data-track-new>New track</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Tracks group operations by theme and appear on <code>tracks.html</code>. The square
+            image is drawn without a frame or background, so link a transparent PNG, WebP or SVG;
+            leave it blank to keep the type glyph. Membership checkboxes set which labs belong to
+            the track, in the order listed.
+          </p>
+          <div class="path-admin-list" data-admin-tracks>
+            <p class="muted">Loading tracks…</p>
+          </div>
+        </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Curriculum</span>
+              <h2>Learning paths</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-paths-count></span>
+              <button class="btn btn-sm" type="button" data-path-new>New path</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Paths are ordered runs over the catalog with a prerequisite story. They share the same
+            square-art treatment as tracks. Order decides which path is listed first on the page;
+            the lab checkboxes decide the curriculum order.
+          </p>
+          <div class="path-admin-list" data-admin-paths>
+            <p class="muted">Loading paths…</p>
+          </div>
+        </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Dashboard</span>
+              <h2>Recommended slider</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-slides-count></span>
+              <button class="btn btn-sm" type="button" data-slide-new>New slide</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            The banner carousel at the top of the dashboard. Each slide links to a lab slug and
+            takes a direct image link; transparent art sits cleanly on the dark panel. Order
+            controls rotation, and retiring a slide hides it without losing the copy.
+          </p>
+          <div class="path-admin-list" data-admin-slides>
+            <p class="muted">Loading slides…</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="admin-view" data-admin-view="universities" role="tabpanel" aria-label="Universities and seats" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Seat programs</span>
+              <h2>Organizations</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-orgs-count></span>
+              <a class="btn btn-sm btn-ghost" href="universities.html" target="_blank" rel="noopener">Preview</a>
+              <button class="btn btn-sm" type="button" data-org-new>New organization</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            A seat block is billed per <em>domain</em>, not per invite. Register one or more email
+            domains and every account on them — existing or newly registered — is attributed to the
+            organization automatically. Public listings show only name, country, member count and
+            respects; domains and billing addresses stay in this panel.
+          </p>
+          <div class="path-admin-list" data-admin-orgs>
+            <p class="muted">Loading organizations…</p>
+          </div>
+        </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Inbound</span>
+              <h2>Seat requests</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-apps-count></span>
+              <button class="btn btn-sm btn-ghost" type="button" data-apps-refresh>Refresh</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Approving a request creates the organization, activates the submitted domain and
+            attributes existing accounts on it immediately. Mark a request contacted while you
+            negotiate seat counts, or decline it to close the loop.
+          </p>
+          <div class="path-admin-list" data-admin-apps>
+            <p class="muted">Loading requests…</p>
+          </div>
+        </div>
+      </section>
+
       <section class="admin-view" data-admin-view="community" role="tabpanel" aria-label="Community cards" hidden>
         <div class="card admin-panel">
           <div class="admin-panel-head">
@@ -549,8 +672,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=22"></script>
-  <script src="assets/js/shell.js?v=15"></script>
-  <script src="assets/js/admin.js?v=24"></script>
+  <script src="assets/js/core.js?v=23"></script>
+  <script src="assets/js/shell.js?v=16"></script>
+  <script src="assets/js/admin.js?v=25"></script>
 </body>
 </html>

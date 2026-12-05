@@ -24,41 +24,51 @@
     code: "code",
   };
 
-  function renderTrack(track) {
-    const iconName = TRACK_ICONS[track.icon] || "route";
-    const tone = "tone-" + (track.accent === "amber" || track.accent === "bone" ? track.accent : "blood");
-    const pct = S.percent(track.solvedCount, track.labCount);
-    const labs = track.labs || [];
+  function renderCard(item, kind) {
+    const iconName = TRACK_ICONS[item.icon] || "route";
+    const tone = "tone-" + (item.accent === "amber" || item.accent === "bone" ? item.accent : "blood");
+    const pct = S.percent(item.solvedCount, item.labCount);
+    const labs = item.labs || [];
+    const isPath = kind === "path";
+    const href = isPath
+      ? (labs[0] ? S.labHref(labs[0]) : "labs.html")
+      : "labs.html?track=" + encodeURIComponent(item.slug);
+    const action = isPath ? "Start path" : "Open track";
+    const art = item.image
+      ? '<img src="' + S.escape(item.image) + '" alt="" loading="lazy" decoding="async">'
+      : '<span class="track-glyph" aria-hidden="true">' + S.icon(iconName) + "</span>";
     return (
       '<article class="track-card ' + tone + '">' +
-        '<div class="track-top">' +
-          '<span class="track-icon">' + S.icon(iconName) + "</span>" +
-          "<div><h3>" + S.escape(track.title) + "</h3>" +
-            '<p class="track-tagline">' + S.escape(track.tagline) + "</p></div>" +
-        "</div>" +
+        '<a class="track-cover" href="' + href + '" aria-label="' + S.escape("Open " + item.title) + '">' +
+          art +
+        "</a>" +
         '<div class="track-body">' +
-          '<p class="track-desc">' + S.escape(track.description) + "</p>" +
-          "<div>" +
-            '<div class="track-progress-label"><span>Progress</span>' +
-              "<span>" + track.solvedCount + " / " + track.labCount + " · " + pct + "%</span></div>" +
+          '<div class="track-heading">' +
+            "<h3>" + S.escape(item.title) + "</h3>" +
+            '<span class="track-count">' + item.labCount + " " + S.plural(item.labCount, "lab") + "</span>" +
+          "</div>" +
+          '<p class="track-tagline">' + S.escape(item.tagline) + "</p>" +
+          '<p class="track-desc">' + S.escape(item.description) + "</p>" +
+          '<div class="track-progress">' +
+            '<div class="track-progress-label"><span>' + (isPath ? "Curriculum" : "Progress") + "</span>" +
+              "<span>" + item.solvedCount + " / " + item.labCount + " · " + pct + "%</span></div>" +
             '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
           "</div>" +
-          '<div class="track-lab-list">' +
-            (labs.length ? labs.map(function (lab) {
-              return '<a class="track-lab' + (lab.solved ? " done" : "") + '" href="' + S.labHref(lab) + '">' +
-                '<span class="t-dot" aria-hidden="true"></span>' +
-                '<span class="t-name">' + S.escape(lab.title) + "</span>" +
-                '<span class="t-pts">' + (Number(lab.points) ? lab.points + " XP" : "PRACTICE") + "</span>" +
-              "</a>";
-            }).join("") : '<p class="muted" style="font-size:11px">No operations assigned yet.</p>') +
-          "</div>" +
           '<div class="track-foot">' +
-            "<span>" + S.escape(S.diffLabel(track.difficulty)) + " path</span>" +
-            '<a class="btn btn-sm" href="labs.html?track=' + encodeURIComponent(track.slug) + '">Open track</a>' +
+            "<span>" + S.escape(S.diffLabel(item.difficulty)) + " " + (isPath ? "path" : "track") + "</span>" +
+            '<a class="btn btn-sm" href="' + href + '">' + action + "</a>" +
           "</div>" +
         "</div>" +
       "</article>"
     );
+  }
+
+  function renderPath(path) {
+    return renderCard(path, "path");
+  }
+
+  function renderTrack(track) {
+    return renderCard(track, "track");
   }
 
   function summarize(tracks) {
@@ -70,44 +80,6 @@
     return tracks.length + " " + S.plural(tracks.length, "track") + " · " + total + " " + S.plural(total, "operation");
   }
 
-  function renderPath(path) {
-    const iconName = TRACK_ICONS[path.icon] || "route";
-    const tone = "tone-" + (path.accent === "amber" || path.accent === "bone" ? path.accent : "blood");
-    const pct = S.percent(path.solvedCount, path.labCount);
-    const labs = path.labs || [];
-    const start = labs[0] ? S.labHref(labs[0]) : "labs.html";
-    return (
-      '<article class="track-card ' + tone + '">' +
-        '<div class="track-top">' +
-          '<span class="track-icon">' + S.icon(iconName) + "</span>" +
-          "<div><h3>" + S.escape(path.title) + "</h3>" +
-            '<p class="track-tagline">' + S.escape(path.tagline) + "</p></div>" +
-        "</div>" +
-        '<div class="track-body">' +
-          '<p class="track-desc">' + S.escape(path.description) + "</p>" +
-          "<div>" +
-            '<div class="track-progress-label"><span>Curriculum</span>' +
-              "<span>" + path.solvedCount + " / " + path.labCount + " · " + pct + "%</span></div>" +
-            '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
-          "</div>" +
-          '<div class="track-lab-list">' +
-            (labs.length ? labs.map(function (lab, index) {
-              return '<a class="track-lab' + (lab.solved ? " done" : "") + '" href="' + S.labHref(lab) + '">' +
-                '<span class="t-dot" aria-hidden="true"></span>' +
-                '<span class="t-name">' + String(index + 1).padStart(2, "0") + '. ' + S.escape(lab.title) + "</span>" +
-                '<span class="t-pts">' + S.escape(lab.category || "Web") + "</span>" +
-              "</a>";
-            }).join("") : '<p class="muted" style="font-size:11px">No labs assigned yet.</p>') +
-          "</div>" +
-          '<div class="track-foot">' +
-            "<span>" + S.escape(S.diffLabel(path.difficulty)) + " path</span>" +
-            '<a class="btn btn-sm" href="' + start + '">Start path</a>' +
-          "</div>" +
-        "</div>" +
-      "</article>"
-    );
-  }
-
   async function loadPaths() {
     if (!pathsEl) return;
     try {
@@ -115,7 +87,7 @@
       const paths = data.items || [];
       if (!paths.length) {
         pathsEl.innerHTML = S.emptyState("route", "No learning paths yet",
-          "Paths turn the catalog into an ordered curriculum. Create one through the API to see it here.",
+          "Paths turn the catalog into an ordered curriculum. Create one in the admin portal to see it here.",
           '<a class="btn" href="labs.html">Browse the catalog</a>');
         S.icons(pathsEl);
         return;
@@ -141,7 +113,7 @@
       const tracks = data.items || [];
       if (!tracks.length) {
         gridEl.innerHTML = S.emptyState("route", "No tracks yet",
-          "Tracks group operations into guided paths. Create one through the API to see it here.",
+          "Tracks group operations into guided paths. Create one in the admin portal to see it here.",
           '<a class="btn" href="labs.html">Browse the catalog</a>');
         return;
       }

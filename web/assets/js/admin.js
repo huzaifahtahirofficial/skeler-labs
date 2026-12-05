@@ -66,6 +66,21 @@
   const onboardingEl = document.querySelector("[data-admin-onboarding]");
   const onboardingCountEl = document.querySelector("[data-onboarding-count]");
   const onboardingNewBtn = document.querySelector("[data-onboarding-new]");
+  const tracksAdminEl = document.querySelector("[data-admin-tracks]");
+  const tracksAdminCountEl = document.querySelector("[data-admin-tracks-count]");
+  const trackNewBtn = document.querySelector("[data-track-new]");
+  const pathsAdminEl = document.querySelector("[data-admin-paths]");
+  const pathsAdminCountEl = document.querySelector("[data-admin-paths-count]");
+  const pathNewBtn = document.querySelector("[data-path-new]");
+  const slidesAdminEl = document.querySelector("[data-admin-slides]");
+  const slidesAdminCountEl = document.querySelector("[data-admin-slides-count]");
+  const slideNewBtn = document.querySelector("[data-slide-new]");
+  const orgsEl = document.querySelector("[data-admin-orgs]");
+  const orgsCountEl = document.querySelector("[data-admin-orgs-count]");
+  const orgNewBtn = document.querySelector("[data-org-new]");
+  const appsEl = document.querySelector("[data-admin-apps]");
+  const appsCountEl = document.querySelector("[data-admin-apps-count]");
+  const appsRefreshBtn = document.querySelector("[data-apps-refresh]");
   const tabsEl = document.querySelector("[data-admin-tabs]");
   const overviewEl = document.querySelector("[data-admin-overview]");
   const plansEl = document.querySelector("[data-admin-plans]");
@@ -97,6 +112,11 @@
     avatars: [],
     ranks: [],
     onboarding: [],
+    tracksAdmin: [],
+    pathsAdmin: [],
+    slides: [],
+    orgs: [],
+    orgApps: [],
     users: [],
     plans: [],
     subs: [],
@@ -113,6 +133,8 @@
     billingLoaded: false,
     ranksLoaded: false,
     onboardingLoaded: false,
+    pathsLoaded: false,
+    orgsLoaded: false,
     communityLoaded: false,
     view: "overview",
     filter: "all",
@@ -205,7 +227,7 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks", "onboarding", "community"];
+  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks", "paths", "universities", "onboarding", "community"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
@@ -216,6 +238,8 @@
     users: "users",
     avatars: "fingerprint",
     ranks: "shield",
+    paths: "route",
+    universities: "cap",
     onboarding: "server",
     community: "chat",
   };
@@ -229,6 +253,8 @@
     users: "Accounts",
     avatars: "Avatars",
     ranks: "Ranks",
+    paths: "Paths",
+    universities: "Universities",
     onboarding: "Guide",
     community: "Community",
   };
@@ -266,6 +292,8 @@
     if (name === "subscriptions" && !state.subsLoaded) loadSubscriptions();
     if (name === "billing" && !state.billingLoaded) loadBilling();
     if (name === "ranks" && !state.ranksLoaded) loadRanks();
+    if (name === "paths" && !state.pathsLoaded) loadPathsAdmin();
+    if (name === "universities" && !state.orgsLoaded) loadUniversitiesAdmin();
     if (name === "onboarding" && !state.onboardingLoaded) loadOnboarding();
     if (name === "community" && !state.communityLoaded) loadCommunity();
     if (name === "overview") renderOverview();
@@ -303,7 +331,7 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";
@@ -378,6 +406,12 @@
     setTabCount("ranks", customRanks + "/" + state.ranks.length);
     const liveCards = state.onboarding.filter(function (card) { return card.isActive; }).length;
     setTabCount("onboarding", state.onboarding.length ? liveCards + "/" + state.onboarding.length : "0");
+    const curriculum = state.tracksAdmin.length + state.pathsAdmin.length;
+    setTabCount("paths", curriculum || "—");
+    const newSeatRequests = state.orgApps.filter(function (app) { return app.status === "new"; }).length;
+    setTabCount("universities", state.orgs.length
+      ? state.orgs.length + (newSeatRequests ? " · " + newSeatRequests + " new" : "")
+      : (newSeatRequests ? newSeatRequests + " new" : "—"));
     setTabCount("community", state.community
       ? (state.community.discordUrl ? "Live" : "Setup")
       : "—");
@@ -1144,6 +1178,963 @@
     });
   }
 
+  /* ------------------------------------------------------ tracks, paths, slider */
+
+  function collectionState(kind) {
+    return kind === "tracks"
+      ? { items: state.tracksAdmin, el: tracksAdminEl, countEl: tracksAdminCountEl, label: "track" }
+      : { items: state.pathsAdmin, el: pathsAdminEl, countEl: pathsAdminCountEl, label: "path" };
+  }
+
+  function collectionById(kind, id) {
+    return collectionState(kind).items.filter(function (item) { return item.id === id; })[0];
+  }
+
+  function collectionClamp(text, limit) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (clean.length <= limit) return clean;
+    return clean.slice(0, limit - 1).trim() + "…";
+  }
+
+  function collectionThumb(image, iconName) {
+    if (image) {
+      return '<span class="path-admin-thumb"><img src="' + S.escape(image) +
+        '" alt="" loading="lazy" decoding="async"></span>';
+    }
+    return '<span class="path-admin-thumb is-glyph">' + S.icon(iconName || "route") + "</span>";
+  }
+
+  function renderCollections(kind) {
+    const view = collectionState(kind);
+    if (!view.el) return;
+    if (view.countEl) {
+      view.countEl.textContent = view.items.length ? view.items.length + " total" : "";
+    }
+    if (!view.items.length) {
+      view.el.innerHTML = '<p class="muted">No ' + view.label + 's yet. Create the first one.</p>';
+      return;
+    }
+    view.el.innerHTML = view.items.map(function (item) {
+      return (
+        '<article class="path-admin-item">' +
+          collectionThumb(item.image, item.icon) +
+          '<div class="path-admin-copy">' +
+            "<strong>" + S.escape(item.title) + "</strong>" +
+            '<span class="path-admin-meta">' + S.escape(item.slug) + " · " +
+              item.labCount + " " + S.plural(item.labCount, "lab") + " · " +
+              S.escape(S.diffLabel(item.difficulty)) + " · " + S.escape(item.accent) + "</span>" +
+            '<span class="path-admin-desc">' +
+              S.escape(collectionClamp(item.description || item.tagline, 140)) + "</span>" +
+          "</div>" +
+          '<div class="path-admin-actions">' +
+            '<button class="btn btn-sm" type="button" data-collection-edit data-kind="' + kind +
+              '" data-id="' + S.escape(item.id) + '">Edit</button>' +
+            '<button class="btn btn-sm btn-danger" type="button" data-collection-delete data-kind="' +
+              kind + '" data-id="' + S.escape(item.id) + '">Delete</button>' +
+          "</div>" +
+        "</article>"
+      );
+    }).join("");
+  }
+
+  function renderSlides() {
+    if (!slidesAdminEl) return;
+    if (slidesAdminCountEl) {
+      const live = state.slides.filter(function (slide) { return slide.isActive; }).length;
+      slidesAdminCountEl.textContent = state.slides.length
+        ? live + " live · " + state.slides.length + " total"
+        : "";
+    }
+    if (!state.slides.length) {
+      slidesAdminEl.innerHTML = '<p class="muted">No slides yet. The dashboard carousel stays hidden until one is published.</p>';
+      return;
+    }
+    slidesAdminEl.innerHTML = state.slides.map(function (slide) {
+      return (
+        '<article class="path-admin-item' + (slide.isActive ? "" : " is-retired") + '">' +
+          collectionThumb(slide.imageUrl, "box") +
+          '<div class="path-admin-copy">' +
+            "<strong>" + S.escape(slide.title) + "</strong>" +
+            '<span class="path-admin-meta">' + S.escape(slide.labSlug || "no lab link") +
+              " · order " + slide.position + "</span>" +
+            '<span class="path-admin-desc">' + S.escape(collectionClamp(slide.body, 140)) + "</span>" +
+          "</div>" +
+          '<div class="path-admin-actions">' +
+            '<span class="admin-status' + (slide.isActive ? " is-live" : "") + '">' +
+              (slide.isActive ? "Live" : "Retired") + "</span>" +
+            '<button class="btn btn-sm" type="button" data-slide-toggle data-id="' +
+              S.escape(slide.id) + '">' + (slide.isActive ? "Retire" : "Publish") + "</button>" +
+            '<button class="btn btn-sm" type="button" data-slide-edit data-id="' +
+              S.escape(slide.id) + '">Edit</button>' +
+            '<button class="btn btn-sm btn-danger" type="button" data-slide-delete data-id="' +
+              S.escape(slide.id) + '">Delete</button>' +
+          "</div>" +
+        "</article>"
+      );
+    }).join("");
+  }
+
+  async function loadPathsAdmin() {
+    if (!tracksAdminEl && !pathsAdminEl && !slidesAdminEl) return;
+    try {
+      const results = await Promise.all([
+        adminApi("/api/admin/tracks"),
+        adminApi("/api/admin/paths"),
+        adminApi("/api/admin/recommended"),
+      ]);
+      state.tracksAdmin = results[0].items || [];
+      state.pathsAdmin = results[1].items || [];
+      state.slides = results[2].items || [];
+      state.pathsLoaded = true;
+      renderCollections("tracks");
+      renderCollections("paths");
+      renderSlides();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      const message = '<p class="muted">Curriculum unavailable. ' + S.escape(err.message || "") + "</p>";
+      if (tracksAdminEl) tracksAdminEl.innerHTML = message;
+      if (pathsAdminEl) pathsAdminEl.innerHTML = message;
+      if (slidesAdminEl) slidesAdminEl.innerHTML = message;
+    }
+  }
+
+  function collectionLabChecks(selected) {
+    if (!state.labs.length) {
+      return '<p class="form-hint">No labs in the catalog yet.</p>';
+    }
+    const chosen = {};
+    (selected || []).forEach(function (id) { chosen[id] = true; });
+    return state.labs
+      .slice()
+      .sort(function (a, b) { return String(a.title).localeCompare(String(b.title)); })
+      .map(function (lab) {
+        return (
+          '<label class="check"><input type="checkbox" name="lab" value="' + S.escape(lab.id) + '"' +
+          (chosen[lab.id] ? " checked" : "") + "><span>" + S.escape(lab.title) +
+          ' · <span class="mono">' + S.escape(lab.difficulty || "") + "</span></span></label>"
+        );
+      })
+      .join("");
+  }
+
+  function openCollectionDialog(kind, item) {
+    const editing = !!item;
+    const isTrack = kind === "tracks";
+    const draft = item || {
+      slug: "",
+      title: "",
+      tagline: "",
+      description: "",
+      difficulty: "easy",
+      image: "",
+      icon: isTrack ? "layers" : "route",
+      accent: "blood",
+      sortOrder: 0,
+      labIds: [],
+    };
+
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card is-wide path-form" role="dialog" aria-modal="true" ' +
+          'aria-labelledby="path-dialog-title" novalidate>' +
+        '<span class="eyebrow">' + (editing ? "Edit" : "New") + " " + (isTrack ? "track" : "path") + "</span>" +
+        '<h3 id="path-dialog-title">' +
+          (editing ? S.escape(collectionClamp(draft.title, 60)) : (isTrack ? "Create a track" : "Create a learning path")) +
+        "</h3>" +
+        '<div class="modal-form">' +
+          '<div class="field-row">' +
+            inputField("slug", "Slug", draft.slug, 'maxlength="80" placeholder="web-exploitation" spellcheck="false"') +
+            inputField("title", "Title", draft.title, 'maxlength="120" placeholder="Web Exploitation"') +
+          "</div>" +
+          inputField("tagline", "Tagline", draft.tagline, 'maxlength="200" placeholder="One line that sells the run."') +
+          '<label class="field"><span class="field-label">Description</span>' +
+            '<textarea name="description" rows="4" maxlength="2000" placeholder="What the collection covers and how the labs build on each other.">' +
+              S.escape(draft.description) + "</textarea></label>" +
+          '<div class="field-row">' +
+            selectField("difficulty", "Difficulty", draft.difficulty, DIFFS) +
+            selectField("accent", "Accent", draft.accent, [["blood", "Blood"], ["amber", "Amber"], ["bone", "Bone"]]) +
+          "</div>" +
+          '<div class="field-row">' +
+            inputField("icon", "Fallback glyph", draft.icon,
+              'maxlength="40" placeholder="route" spellcheck="false"') +
+            inputField("sortOrder", "Order", draft.sortOrder,
+              'type="number" min="0" max="10000" step="1"') +
+          "</div>" +
+          '<div class="field-row">' +
+            inputField("image", "Square thumbnail URL", draft.image,
+              'maxlength="2048" placeholder="https://…/art.webp or /assets/img/art.webp" spellcheck="false"') +
+            '<div class="path-admin-preview" data-path-preview>' +
+              collectionThumb(draft.image, draft.icon) +
+              "<span>Drawn borderless — use transparent art.</span>" +
+            "</div>" +
+          "</div>" +
+          '<fieldset class="path-lab-picker"><legend>Labs in this ' + (isTrack ? "track" : "path") + "</legend>" +
+            '<div class="check-grid">' + collectionLabChecks(draft.labIds) + "</div>" +
+          "</fieldset>" +
+        "</div>" +
+        '<div class="form-msg" data-path-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-path-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-path-save>' +
+            (editing ? "Save" : "Create") + "</button>" +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = form.querySelector("[data-path-msg]");
+    const saveBtn = form.querySelector("[data-path-save]");
+    const preview = form.querySelector("[data-path-preview]");
+    const imageInput = form.querySelector('input[name="image"]');
+    const iconInput = form.querySelector('input[name="icon"]');
+
+    function refreshPreview() {
+      preview.innerHTML = collectionThumb(
+        (imageInput.value || "").trim(), (iconInput.value || "").trim() || draft.icon
+      ) + "<span>Drawn borderless — use transparent art.</span>";
+    }
+    if (imageInput) imageInput.addEventListener("input", refreshPreview);
+    if (iconInput) iconInput.addEventListener("input", refreshPreview);
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-path-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = {
+        slug: fieldValue(form, "slug").trim(),
+        title: fieldValue(form, "title").trim(),
+        tagline: fieldValue(form, "tagline").trim(),
+        description: fieldValue(form, "description").trim(),
+        difficulty: fieldValue(form, "difficulty"),
+        accent: fieldValue(form, "accent"),
+        icon: fieldValue(form, "icon").trim(),
+        sortOrder: parseInt(fieldValue(form, "sortOrder"), 10) || 0,
+        image: fieldValue(form, "image").trim(),
+        labIds: Array.prototype.map.call(
+          form.querySelectorAll('input[name="lab"]:checked'),
+          function (input) { return input.value; }
+        ),
+      };
+
+      if (!payload.slug || !payload.title) {
+        setMsg(msg, "Slug and title are required.", "bad");
+        return;
+      }
+      if (payload.image && !/^(https?:\/\/|\/)/.test(payload.image)) {
+        setMsg(msg, "Use an http(s) image URL or a site path starting with /.", "bad");
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        if (editing) {
+          await adminApi("/api/admin/" + kind + "/" + encodeURIComponent(item.id), {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await adminApi("/api/admin/" + kind, {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+        }
+        close();
+        S.toast((isTrack ? "Track" : "Path") + (editing ? " updated." : " created."), "ok");
+        await loadPathsAdmin();
+        await load();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message, "bad");
+      }
+    });
+
+    const first = form.querySelector('input[name="slug"]');
+    if (first) first.focus();
+  }
+
+  async function deleteCollection(kind, item) {
+    if (!window.confirm('Delete "' + item.title + '"? Lab membership is removed, labs stay in the catalog.')) {
+      return;
+    }
+    try {
+      await adminApi("/api/admin/" + kind + "/" + encodeURIComponent(item.id), { method: "DELETE" });
+      S.toast((kind === "tracks" ? "Track" : "Path") + " deleted.", "ok");
+      await loadPathsAdmin();
+      await load();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  function slideById(id) {
+    return state.slides.filter(function (slide) { return slide.id === id; })[0];
+  }
+
+  function labOptions(selected) {
+    let html = '<option value="">No lab link</option>';
+    state.labs
+      .slice()
+      .sort(function (a, b) { return String(a.title).localeCompare(String(b.title)); })
+      .forEach(function (lab) {
+        html += '<option value="' + S.escape(lab.slug) + '"' +
+          (lab.slug === selected ? " selected" : "") + ">" + S.escape(lab.title) + "</option>";
+      });
+    return '<label class="field"><span class="field-label">Linked lab</span>' +
+      '<select name="labSlug">' + html + "</select></label>";
+  }
+
+  function openSlideDialog(slide) {
+    const editing = !!slide;
+    const draft = slide || {
+      labSlug: "",
+      eyebrow: "Recommended",
+      title: "",
+      body: "",
+      imageUrl: "",
+      imageAlt: "",
+      ctaLabel: "Open lab",
+      isActive: true,
+    };
+
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card is-wide path-form" role="dialog" aria-modal="true" ' +
+          'aria-labelledby="slide-dialog-title" novalidate>' +
+        '<span class="eyebrow">' + (editing ? "Edit slide" : "New slide") + "</span>" +
+        '<h3 id="slide-dialog-title">' +
+          (editing ? S.escape(collectionClamp(draft.title, 60)) : "Add a dashboard slide") + "</h3>" +
+        '<div class="modal-form">' +
+          '<div class="field-row">' +
+            labOptions(draft.labSlug) +
+            inputField("position", "Order", editing ? draft.position : "",
+              'type="number" min="0" max="10000" step="1" placeholder="End of rotation"') +
+          "</div>" +
+          '<div class="field-row">' +
+            inputField("eyebrow", "Eyebrow", draft.eyebrow, 'maxlength="60" placeholder="Recommended · Web"') +
+            inputField("ctaLabel", "Button label", draft.ctaLabel, 'maxlength="40" placeholder="Open lab"') +
+          "</div>" +
+          inputField("title", "Title", draft.title, 'maxlength="120" placeholder="Start where the shell lands."') +
+          '<label class="field"><span class="field-label">Copy</span>' +
+            '<textarea name="body" rows="3" maxlength="400" placeholder="Two lines on why this lab is worth the next hour.">' +
+              S.escape(draft.body) + "</textarea></label>" +
+          '<div class="field-row">' +
+            inputField("imageUrl", "Image URL", draft.imageUrl,
+              'maxlength="2048" placeholder="https://…/slide.webp or /assets/img/art.webp" spellcheck="false"') +
+            inputField("imageAlt", "Image alt text", draft.imageAlt,
+              'maxlength="200" placeholder="Skully holding a lab machine"') +
+          "</div>" +
+          '<div class="path-admin-preview" data-slide-preview>' +
+            collectionThumb(draft.imageUrl, "box") +
+            "<span>Art sits on the dark panel without a frame.</span>" +
+          "</div>" +
+          checkField("isActive", "Show in the dashboard carousel", draft.isActive) +
+        "</div>" +
+        '<div class="form-msg" data-slide-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-slide-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-slide-save>' +
+            (editing ? "Save slide" : "Create slide") + "</button>" +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = form.querySelector("[data-slide-msg]");
+    const saveBtn = form.querySelector("[data-slide-save]");
+    const preview = form.querySelector("[data-slide-preview]");
+    const imageInput = form.querySelector('input[name="imageUrl"]');
+    if (imageInput) {
+      imageInput.addEventListener("input", function () {
+        preview.innerHTML = collectionThumb(imageInput.value.trim(), "box") +
+          "<span>Art sits on the dark panel without a frame.</span>";
+      });
+    }
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-slide-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const positionRaw = fieldValue(form, "position").trim();
+      const payload = {
+        position: positionRaw === "" ? null : parseInt(positionRaw, 10),
+        labSlug: fieldValue(form, "labSlug").trim(),
+        eyebrow: fieldValue(form, "eyebrow").trim(),
+        title: fieldValue(form, "title").trim(),
+        body: fieldValue(form, "body").trim(),
+        imageUrl: fieldValue(form, "imageUrl").trim(),
+        imageAlt: fieldValue(form, "imageAlt").trim(),
+        ctaLabel: fieldValue(form, "ctaLabel").trim(),
+        isActive: isChecked(form, "isActive"),
+      };
+
+      if (!payload.title) {
+        setMsg(msg, "Give the slide a title.", "bad");
+        return;
+      }
+      if (payload.imageUrl && !/^(https?:\/\/|\/)/.test(payload.imageUrl)) {
+        setMsg(msg, "Use an http(s) image URL or a site path starting with /.", "bad");
+        return;
+      }
+      if (payload.position !== null && (isNaN(payload.position) || payload.position < 0)) {
+        setMsg(msg, "Order must be a number of 0 or more.", "bad");
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        if (editing) {
+          await adminApi("/api/admin/recommended/" + encodeURIComponent(slide.id), {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await adminApi("/api/admin/recommended", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+        }
+        close();
+        S.toast(editing ? "Slide updated." : "Slide created.", "ok");
+        await loadPathsAdmin();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message, "bad");
+      }
+    });
+
+    const titleInput = form.querySelector('input[name="title"]');
+    if (titleInput) titleInput.focus();
+  }
+
+  async function toggleSlide(slide) {
+    const payload = {
+      position: null,
+      labSlug: slide.labSlug,
+      eyebrow: slide.eyebrow,
+      title: slide.title,
+      body: slide.body,
+      imageUrl: slide.imageUrl,
+      imageAlt: slide.imageAlt,
+      ctaLabel: slide.ctaLabel,
+      isActive: !slide.isActive,
+    };
+    try {
+      await adminApi("/api/admin/recommended/" + encodeURIComponent(slide.id), {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      await loadPathsAdmin();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  async function deleteSlide(slide) {
+    if (!window.confirm('Delete the slide "' + slide.title + '"?')) return;
+    try {
+      await adminApi("/api/admin/recommended/" + encodeURIComponent(slide.id), { method: "DELETE" });
+      S.toast("Slide deleted.", "ok");
+      await loadPathsAdmin();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  function wirePathAdmin() {
+    if (tracksAdminEl) {
+      tracksAdminEl.addEventListener("click", function (event) {
+        const edit = event.target.closest("[data-collection-edit]");
+        if (edit) {
+          const item = collectionById(edit.getAttribute("data-kind"), edit.getAttribute("data-id"));
+          if (item) openCollectionDialog(edit.getAttribute("data-kind"), item);
+          return;
+        }
+        const remove = event.target.closest("[data-collection-delete]");
+        if (remove) {
+          const item = collectionById(remove.getAttribute("data-kind"), remove.getAttribute("data-id"));
+          if (item) deleteCollection(remove.getAttribute("data-kind"), item);
+        }
+      });
+    }
+    if (pathsAdminEl) {
+      pathsAdminEl.addEventListener("click", function (event) {
+        const edit = event.target.closest("[data-collection-edit]");
+        if (edit) {
+          const item = collectionById(edit.getAttribute("data-kind"), edit.getAttribute("data-id"));
+          if (item) openCollectionDialog(edit.getAttribute("data-kind"), item);
+          return;
+        }
+        const remove = event.target.closest("[data-collection-delete]");
+        if (remove) {
+          const item = collectionById(remove.getAttribute("data-kind"), remove.getAttribute("data-id"));
+          if (item) deleteCollection(remove.getAttribute("data-kind"), item);
+        }
+      });
+    }
+    if (slidesAdminEl) {
+      slidesAdminEl.addEventListener("click", function (event) {
+        const toggle = event.target.closest("[data-slide-toggle]");
+        if (toggle) {
+          const slide = slideById(toggle.getAttribute("data-id"));
+          if (slide) toggleSlide(slide);
+          return;
+        }
+        const edit = event.target.closest("[data-slide-edit]");
+        if (edit) {
+          const slide = slideById(edit.getAttribute("data-id"));
+          if (slide) openSlideDialog(slide);
+          return;
+        }
+        const remove = event.target.closest("[data-slide-delete]");
+        if (remove) {
+          const slide = slideById(remove.getAttribute("data-id"));
+          if (slide) deleteSlide(slide);
+        }
+      });
+    }
+    if (trackNewBtn) trackNewBtn.addEventListener("click", function () { openCollectionDialog("tracks", null); });
+    if (pathNewBtn) pathNewBtn.addEventListener("click", function () { openCollectionDialog("paths", null); });
+    if (slideNewBtn) slideNewBtn.addEventListener("click", function () { openSlideDialog(null); });
+  }
+
+  wirePathAdmin();
+
+  /* --------------------------------------------------- universities & seats */
+
+  function organizationById(id) {
+    return state.orgs.filter(function (org) { return org.id === id; })[0];
+  }
+
+  function organizationGlyph(org) {
+    if (org.logoUrl) {
+      return '<span class="path-admin-thumb"><img src="' + S.escape(org.logoUrl) +
+        '" alt="" loading="lazy" decoding="async"></span>';
+    }
+    return '<span class="path-admin-thumb is-glyph">' +
+      S.icon(org.kind === "company" ? "building" : "cap") + "</span>";
+  }
+
+  function organizationVisibility(org) {
+    if (!org.isActive) return '<span class="admin-status">Inactive</span>';
+    if (!org.isPublic) return '<span class="admin-status">Unlisted</span>';
+    return '<span class="admin-status is-live">Public</span>';
+  }
+
+  function renderOrganizations() {
+    if (!orgsEl) return;
+    if (orgsCountEl) orgsCountEl.textContent = state.orgs.length ? state.orgs.length + " total" : "";
+    if (!state.orgs.length) {
+      orgsEl.innerHTML = '<p class="muted">No organizations yet. Approve a seat request or create one directly.</p>';
+      return;
+    }
+    orgsEl.innerHTML = state.orgs.map(function (org) {
+      const domains = (org.domains || []).join(", ") || "no domains";
+      return (
+        '<article class="path-admin-item">' +
+          organizationGlyph(org) +
+          '<div class="path-admin-copy">' +
+            "<strong>" + S.escape(org.name) + "</strong>" +
+            '<span class="path-admin-meta">' + S.escape(org.slug) + " · " +
+              (org.kind === "company" ? "Company" : "University") +
+              (org.country ? " · " + S.escape(org.country) : "") +
+              " · " + S.formatCount(org.seats) + " " + S.plural(org.seats, "seat") + "</span>" +
+            '<span class="path-admin-desc">' + S.escape(domains) + " · " +
+              S.formatCount(org.members) + " " + S.plural(org.members, "member") + " · " +
+              S.formatCount(org.respects) + " respects</span>" +
+          "</div>" +
+          '<div class="path-admin-actions">' +
+            organizationVisibility(org) +
+            '<button class="btn btn-sm" type="button" data-org-edit data-id="' +
+              S.escape(org.id) + '">Edit</button>' +
+            '<button class="btn btn-sm btn-danger" type="button" data-org-delete data-id="' +
+              S.escape(org.id) + '">Delete</button>' +
+          "</div>" +
+        "</article>"
+      );
+    }).join("");
+  }
+
+  function appStatusChip(status) {
+    const labels = { new: "New", contacted: "Contacted", approved: "Approved", declined: "Declined" };
+    const live = status === "new" || status === "approved";
+    return '<span class="admin-status' + (live ? " is-live" : "") + '">' +
+      (labels[status] || status) + "</span>";
+  }
+
+  function renderOrganizationApps() {
+    if (!appsEl) return;
+    const pending = state.orgApps.filter(function (app) { return app.status === "new"; }).length;
+    if (appsCountEl) {
+      appsCountEl.textContent = state.orgApps.length
+        ? pending + " new · " + state.orgApps.length + " total"
+        : "";
+    }
+    if (!state.orgApps.length) {
+      appsEl.innerHTML = '<p class="muted">No seat requests yet. The public form writes to this list.</p>';
+      return;
+    }
+    appsEl.innerHTML = state.orgApps.map(function (app) {
+      const meta = [
+        app.kind === "company" ? "Company" : "University",
+        app.domain,
+        S.formatCount(app.seats) + " requested " + S.plural(app.seats, "seat"),
+      ];
+      if (app.country) meta.push(app.country);
+      const contact = [app.contactName, app.contactEmail].filter(Boolean).join(" · ");
+      const actions = [appStatusChip(app.status)];
+      if (app.status !== "approved") {
+        actions.push('<button class="btn btn-sm btn-primary" type="button" data-app-approve data-id="' +
+          S.escape(app.id) + '">Approve</button>');
+      }
+      if (app.status === "new") {
+        actions.push('<button class="btn btn-sm" type="button" data-app-contact data-id="' +
+          S.escape(app.id) + '">Mark contacted</button>');
+      }
+      if (app.status !== "declined" && app.status !== "approved") {
+        actions.push('<button class="btn btn-sm" type="button" data-app-decline data-id="' +
+          S.escape(app.id) + '">Decline</button>');
+      }
+      actions.push('<button class="btn btn-sm btn-danger" type="button" data-app-delete data-id="' +
+        S.escape(app.id) + '">Delete</button>');
+      return (
+        '<article class="path-admin-item">' +
+          '<span class="path-admin-thumb is-glyph">' +
+            S.icon(app.kind === "company" ? "building" : "cap") + "</span>" +
+          '<div class="path-admin-copy">' +
+            "<strong>" + S.escape(app.name) + "</strong>" +
+            '<span class="path-admin-meta">' + S.escape(meta.join(" · ")) + "</span>" +
+            (contact ? '<span class="path-admin-desc">' + S.escape(contact) + "</span>" : "") +
+            (app.message
+              ? '<span class="path-admin-desc">' + S.escape(collectionClamp(app.message, 180)) + "</span>"
+              : "") +
+          "</div>" +
+          '<div class="path-admin-actions">' + actions.join("") + "</div>" +
+        "</article>"
+      );
+    }).join("");
+  }
+
+  async function loadUniversitiesAdmin() {
+    if (!orgsEl && !appsEl) return;
+    try {
+      const results = await Promise.all([
+        adminApi("/api/admin/organizations"),
+        adminApi("/api/admin/organization-applications"),
+      ]);
+      state.orgs = results[0].items || [];
+      state.orgApps = results[1].items || [];
+      state.orgsLoaded = true;
+      renderOrganizations();
+      renderOrganizationApps();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      const message = '<p class="muted">Seat programs unavailable. ' + S.escape(err.message || "") + "</p>";
+      if (orgsEl) orgsEl.innerHTML = message;
+      if (appsEl) appsEl.innerHTML = message;
+    }
+  }
+
+  function openOrganizationDialog(org) {
+    const editing = !!org;
+    const draft = org || {
+      slug: "",
+      name: "",
+      kind: "university",
+      country: "",
+      websiteUrl: "",
+      logoUrl: "",
+      about: "",
+      seats: 0,
+      seatPricePkr: 0,
+      seatPeriodDays: 365,
+      billingEmail: "",
+      isPublic: true,
+      isActive: true,
+      domains: [],
+    };
+
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card is-wide path-form" role="dialog" aria-modal="true" ' +
+          'aria-labelledby="org-dialog-title" novalidate>' +
+        '<span class="eyebrow">' + (editing ? "Edit organization" : "New organization") + "</span>" +
+        '<h3 id="org-dialog-title">' +
+          (editing ? S.escape(collectionClamp(draft.name, 60)) : "Open a seat program") + "</h3>" +
+        '<div class="modal-form">' +
+          '<div class="field-row">' +
+            inputField("slug", "Slug", draft.slug, 'maxlength="80" placeholder="nust-pk" spellcheck="false"') +
+            inputField("name", "Name", draft.name, 'maxlength="120" placeholder="NUST"') +
+          "</div>" +
+          '<div class="field-row">' +
+            selectField("kind", "Type", draft.kind, [["university", "University"], ["company", "Company"]]) +
+            inputField("country", "Country", draft.country, 'maxlength="80" placeholder="Pakistan"') +
+          "</div>" +
+          '<label class="field"><span class="field-label">Email domains</span>' +
+            '<input name="domains" value="' + S.escape((draft.domains || []).join(", ")) + '" ' +
+              'maxlength="1200" placeholder="nust.edu.pk, student.nust.edu.pk" spellcheck="false">' +
+            '<span class="field-help">Comma-separated. Existing accounts on these domains attach immediately; new sign-ups group automatically.</span>' +
+          "</label>" +
+          '<div class="field-row three">' +
+            inputField("seats", "Seats", draft.seats, 'type="number" min="0" max="100000" step="1"') +
+            inputField("seatPricePkr", "Price / seat (PKR)", draft.seatPricePkr, 'type="number" min="0" max="100000000" step="1"') +
+            inputField("seatPeriodDays", "Term (days)", draft.seatPeriodDays, 'type="number" min="1" max="3650" step="1"') +
+          "</div>" +
+          '<div class="field-row">' +
+            inputField("billingEmail", "Billing email", draft.billingEmail, 'maxlength="200" placeholder="billing@nust.edu.pk" spellcheck="false"') +
+            inputField("websiteUrl", "Website URL", draft.websiteUrl, 'maxlength="500" placeholder="https://nust.edu.pk" spellcheck="false"') +
+          "</div>" +
+          inputField("logoUrl", "Logo URL", draft.logoUrl, 'maxlength="500" placeholder="https://…/logo.webp or /assets/img/logo.webp" spellcheck="false"') +
+          '<label class="field"><span class="field-label">About</span>' +
+            '<textarea name="about" rows="3" maxlength="1000" placeholder="One or two lines for the public board.">' +
+              S.escape(draft.about) + "</textarea></label>" +
+          '<div class="field-row">' +
+            checkField("isPublic", "List on the public board", draft.isPublic) +
+            checkField("isActive", "Attribute accounts from these domains", draft.isActive) +
+          "</div>" +
+        "</div>" +
+        '<div class="form-msg" data-org-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-org-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-org-save>' +
+            (editing ? "Save" : "Create") + "</button>" +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = form.querySelector("[data-org-msg]");
+    const saveBtn = form.querySelector("[data-org-save]");
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-org-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const domains = fieldValue(form, "domains").split(",")
+        .map(function (domain) { return domain.trim().toLowerCase(); })
+        .filter(Boolean);
+
+      const payload = {
+        slug: fieldValue(form, "slug").trim().toLowerCase(),
+        name: fieldValue(form, "name").trim(),
+        kind: fieldValue(form, "kind"),
+        country: fieldValue(form, "country").trim(),
+        domains: domains,
+        seats: parseInt(fieldValue(form, "seats"), 10) || 0,
+        seatPricePkr: parseInt(fieldValue(form, "seatPricePkr"), 10) || 0,
+        seatPeriodDays: parseInt(fieldValue(form, "seatPeriodDays"), 10) || 365,
+        billingEmail: fieldValue(form, "billingEmail").trim(),
+        websiteUrl: fieldValue(form, "websiteUrl").trim(),
+        logoUrl: fieldValue(form, "logoUrl").trim(),
+        about: fieldValue(form, "about").trim(),
+        isPublic: isChecked(form, "isPublic"),
+        isActive: isChecked(form, "isActive"),
+      };
+
+      if (!SLUG_RE.test(payload.slug)) {
+        setMsg(msg, "Slug must be lowercase letters, numbers and dashes.", "bad");
+        return;
+      }
+      if (payload.name.length < 2) {
+        setMsg(msg, "A name is required.", "bad");
+        return;
+      }
+      if (!payload.domains.length) {
+        setMsg(msg, "Add at least one email domain.", "bad");
+        return;
+      }
+      if (payload.websiteUrl && !/^https?:\/\//.test(payload.websiteUrl)) {
+        setMsg(msg, "Website must start with http:// or https://.", "bad");
+        return;
+      }
+      if (payload.logoUrl && !/^(https?:\/\/|\/)/.test(payload.logoUrl)) {
+        setMsg(msg, "Logo must be an http(s) URL or a site path starting with /.", "bad");
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        if (editing) {
+          await adminApi("/api/admin/organizations/" + encodeURIComponent(org.id), {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await adminApi("/api/admin/organizations", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+        }
+        close();
+        S.toast("Organization " + (editing ? "updated." : "created."), "ok");
+        await loadUniversitiesAdmin();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message, "bad");
+      }
+    });
+
+    const first = form.querySelector('input[name="slug"]');
+    if (first) first.focus();
+  }
+
+  async function deleteOrganization(org) {
+    if (!window.confirm('Delete "' + org.name + '"? Domains stop attributing and the public listing disappears. Accounts are not touched.')) {
+      return;
+    }
+    try {
+      await adminApi("/api/admin/organizations/" + encodeURIComponent(org.id), { method: "DELETE" });
+      S.toast("Organization deleted.", "ok");
+      await loadUniversitiesAdmin();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  async function approveOrganizationApp(app) {
+    if (!window.confirm('Approve "' + app.name + '"? This creates the organization with ' +
+        app.seats + " seats and activates " + app.domain +
+        ". Existing accounts on that domain attach immediately.")) {
+      return;
+    }
+    try {
+      await adminApi("/api/admin/organization-applications/" + encodeURIComponent(app.id) + "/approve", {
+        method: "POST",
+      });
+      S.toast("Organization created from request.", "ok");
+      await loadUniversitiesAdmin();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  async function setOrganizationAppStatus(app, status) {
+    try {
+      await adminApi("/api/admin/organization-applications/" + encodeURIComponent(app.id), {
+        method: "PATCH",
+        body: JSON.stringify({ status: status }),
+      });
+      S.toast("Request marked " + status + ".", "ok");
+      await loadUniversitiesAdmin();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  async function deleteOrganizationApp(app) {
+    if (!window.confirm('Delete the seat request from "' + app.name + '"? This cannot be undone.')) {
+      return;
+    }
+    try {
+      await adminApi("/api/admin/organization-applications/" + encodeURIComponent(app.id), {
+        method: "DELETE",
+      });
+      S.toast("Request deleted.", "ok");
+      await loadUniversitiesAdmin();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message, "warn");
+    }
+  }
+
+  function wireUniversityAdmin() {
+    if (orgsEl) {
+      orgsEl.addEventListener("click", function (event) {
+        const edit = event.target.closest("[data-org-edit]");
+        if (edit) {
+          const org = organizationById(edit.getAttribute("data-id"));
+          if (org) openOrganizationDialog(org);
+          return;
+        }
+        const remove = event.target.closest("[data-org-delete]");
+        if (remove) {
+          const org = organizationById(remove.getAttribute("data-id"));
+          if (org) deleteOrganization(org);
+        }
+      });
+    }
+    if (appsEl) {
+      appsEl.addEventListener("click", function (event) {
+        const appById = function (id) {
+          return state.orgApps.filter(function (app) { return app.id === id; })[0];
+        };
+        const approve = event.target.closest("[data-app-approve]");
+        if (approve) {
+          const app = appById(approve.getAttribute("data-id"));
+          if (app) approveOrganizationApp(app);
+          return;
+        }
+        const contact = event.target.closest("[data-app-contact]");
+        if (contact) {
+          const app = appById(contact.getAttribute("data-id"));
+          if (app) setOrganizationAppStatus(app, "contacted");
+          return;
+        }
+        const decline = event.target.closest("[data-app-decline]");
+        if (decline) {
+          const app = appById(decline.getAttribute("data-id"));
+          if (app) setOrganizationAppStatus(app, "declined");
+          return;
+        }
+        const remove = event.target.closest("[data-app-delete]");
+        if (remove) {
+          const app = appById(remove.getAttribute("data-id"));
+          if (app) deleteOrganizationApp(app);
+        }
+      });
+    }
+    if (orgNewBtn) orgNewBtn.addEventListener("click", function () { openOrganizationDialog(null); });
+    if (appsRefreshBtn) appsRefreshBtn.addEventListener("click", loadUniversitiesAdmin);
+  }
+
+  wireUniversityAdmin();
+
   /* -------------------------------------------------------------- onboarding */
 
   function onboardingById(id) {
@@ -1619,7 +2610,7 @@
   refreshBtn.addEventListener("click", async function () {
     refreshBtn.disabled = true;
     try {
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
       S.toast("Admin data reloaded.", "ok");
     } finally {
       refreshBtn.disabled = false;
@@ -4087,7 +5078,7 @@
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
       setView(viewFromHash());
       return;
     }
@@ -4101,7 +5092,7 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";

@@ -358,6 +358,12 @@
 
   function renderProfile(p) {
     const clearance = S.percent(p.solves, S.state.stats ? S.state.stats.total : 0);
+    const orgChip = p.organization
+      ? '<a class="org-chip" href="universities.html" title="' +
+          S.escape(p.organization.name) + ' seat program">' +
+          S.icon(p.organization.kind === "company" ? "building" : "cap") +
+          "<span>" + S.escape(p.organization.name) + "</span></a>"
+      : "";
     profileEl.setAttribute("aria-busy", "false");
     profileEl.innerHTML =
       '<div class="profile-identity">' +
@@ -367,6 +373,7 @@
             (user.role === "admin" ? "ADMINISTRATOR" : "OPERATOR") + "</span>" +
           "<h2>" + S.escape(p.handle) + "</h2>" +
           '<p class="profile-email">' + S.escape(user.email) + "</p>" +
+          orgChip +
           '<span class="rank-tag">' + S.rankInsignia(p, "shield") + S.escape(S.rankLabel(p)) + "</span>" +
         "</div>" +
       "</div>" +

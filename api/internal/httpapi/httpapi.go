@@ -116,11 +116,14 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("DELETE /api/lab-sessions/{id}", a.requireAuth(a.handleStopLabSession))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	mux.HandleFunc("GET /api/paths", a.handlePaths)
+	mux.HandleFunc("GET /api/recommended", a.handleRecommended)
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
 	mux.HandleFunc("GET /api/avatars", a.handleAvatars)
 	mux.HandleFunc("GET /api/onboarding", a.handleOnboarding)
 	mux.HandleFunc("GET /api/community", a.handleCommunity)
+	mux.HandleFunc("GET /api/universities", a.handleUniversities)
+	mux.HandleFunc("POST /api/universities/apply", a.handleUniversityApply)
 	mux.HandleFunc("POST /api/upgrade/voucher", a.requireAuth(a.handleRedeemVoucher))
 	mux.HandleFunc("POST /api/upgrade/payment", a.requireAuth(a.handleCreatePayment))
 	mux.HandleFunc("GET /api/upgrade/payments", a.requireAuth(a.handleUserPayments))
@@ -202,6 +205,30 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/admin/community", a.requireAdmin(a.handleAdminCommunity))
 	mux.HandleFunc("PUT /api/admin/community", a.requireAdmin(a.handleAdminCommunityUpdate))
 
+	mux.HandleFunc("GET /api/admin/organizations", a.requireAdmin(a.handleAdminOrganizations))
+	mux.HandleFunc("POST /api/admin/organizations", a.requireAdmin(a.handleAdminCreateOrganization))
+	mux.HandleFunc("PUT /api/admin/organizations/{id}", a.requireAdmin(a.handleAdminUpdateOrganization))
+	mux.HandleFunc("DELETE /api/admin/organizations/{id}", a.requireAdmin(a.handleAdminDeleteOrganization))
+	mux.HandleFunc("GET /api/admin/organization-applications", a.requireAdmin(a.handleAdminOrganizationApplications))
+	mux.HandleFunc("PATCH /api/admin/organization-applications/{id}", a.requireAdmin(a.handleAdminOrganizationApplicationStatus))
+	mux.HandleFunc("POST /api/admin/organization-applications/{id}/approve", a.requireAdmin(a.handleAdminApproveOrganizationApplication))
+	mux.HandleFunc("DELETE /api/admin/organization-applications/{id}", a.requireAdmin(a.handleAdminDeleteOrganizationApplication))
+
+	mux.HandleFunc("GET /api/admin/tracks", a.requireAdmin(a.handleAdminTracks))
+	mux.HandleFunc("POST /api/admin/tracks", a.requireAdmin(a.handleAdminCreateTrack))
+	mux.HandleFunc("PUT /api/admin/tracks/{id}", a.requireAdmin(a.handleAdminUpdateTrack))
+	mux.HandleFunc("DELETE /api/admin/tracks/{id}", a.requireAdmin(a.handleAdminDeleteTrack))
+
+	mux.HandleFunc("GET /api/admin/paths", a.requireAdmin(a.handleAdminPaths))
+	mux.HandleFunc("POST /api/admin/paths", a.requireAdmin(a.handleAdminCreatePath))
+	mux.HandleFunc("PUT /api/admin/paths/{id}", a.requireAdmin(a.handleAdminUpdatePath))
+	mux.HandleFunc("DELETE /api/admin/paths/{id}", a.requireAdmin(a.handleAdminDeletePath))
+
+	mux.HandleFunc("GET /api/admin/recommended", a.requireAdmin(a.handleAdminRecommended))
+	mux.HandleFunc("POST /api/admin/recommended", a.requireAdmin(a.handleAdminCreateRecommended))
+	mux.HandleFunc("PUT /api/admin/recommended/{id}", a.requireAdmin(a.handleAdminUpdateRecommended))
+	mux.HandleFunc("DELETE /api/admin/recommended/{id}", a.requireAdmin(a.handleAdminDeleteRecommended))
+
 	// Flush payment mail left over from a previous process before new requests
 	// arrive; the worker is a no-op when the outbox is empty.
 	go a.drainMailQueue(context.Background())
@@ -258,6 +285,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/labs/{slug}/download-ticket (bearer)",
 			"GET /api/tracks",
 			"GET /api/paths",
+			"GET /api/recommended",
 			"GET /api/seasons",
 			"GET /api/plans",
 			"GET /api/avatars",
@@ -288,6 +316,8 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/lab-sessions/{id} (bearer)",
 			"DELETE /api/lab-sessions/{id} (bearer)",
 			"GET /api/community",
+			"GET /api/universities",
+			"POST /api/universities/apply",
 			"GET /api/admin/users (admin)",
 			"PATCH /api/admin/users/{id} (admin)",
 			"GET /api/admin/session (bearer)",
@@ -335,6 +365,26 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/onboarding/{id}/move (bearer)",
 			"GET /api/admin/community (bearer)",
 			"PUT /api/admin/community (bearer)",
+			"GET /api/admin/organizations (bearer)",
+			"POST /api/admin/organizations (bearer)",
+			"PUT /api/admin/organizations/{id} (bearer)",
+			"DELETE /api/admin/organizations/{id} (bearer)",
+			"GET /api/admin/organization-applications (bearer)",
+			"PATCH /api/admin/organization-applications/{id} (bearer)",
+			"POST /api/admin/organization-applications/{id}/approve (bearer)",
+			"DELETE /api/admin/organization-applications/{id} (bearer)",
+			"GET /api/admin/tracks (bearer)",
+			"POST /api/admin/tracks (bearer)",
+			"PUT /api/admin/tracks/{id} (bearer)",
+			"DELETE /api/admin/tracks/{id} (bearer)",
+			"GET /api/admin/paths (bearer)",
+			"POST /api/admin/paths (bearer)",
+			"PUT /api/admin/paths/{id} (bearer)",
+			"DELETE /api/admin/paths/{id} (bearer)",
+			"GET /api/admin/recommended (bearer)",
+			"POST /api/admin/recommended (bearer)",
+			"PUT /api/admin/recommended/{id} (bearer)",
+			"DELETE /api/admin/recommended/{id} (bearer)",
 		},
 	})
 }

@@ -88,6 +88,10 @@
       '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
     cpu:
       '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+    cap:
+      '<path d="m12 4 10 5-10 5L2 9l10-5Z"/><path d="M6 11.2v4.3c0 1.6 2.7 2.9 6 2.9s6-1.3 6-2.9v-4.3"/><path d="M22 9v5.5"/>',
+    building:
+      '<path d="M3 21h18"/><path d="M5 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16"/><path d="M15 9h3a1 1 0 0 1 1 1v11"/><path d="M8 7.5h1M11 7.5h1M8 11h1M11 11h1M8 14.5h1M11 14.5h1"/>',
   };
 
   function icon(name, cls) {

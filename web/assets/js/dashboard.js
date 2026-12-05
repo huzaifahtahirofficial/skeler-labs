@@ -17,6 +17,13 @@
   const lbEl = document.querySelector("[data-leaderboard]");
   const trackCountEl = document.querySelector("[data-track-count]");
   const communityEl = document.querySelector("[data-dash-community]");
+  const heroEl = document.querySelector("[data-dash-hero]");
+  const heroTrackEl = document.querySelector("[data-hero-track]");
+  const heroViewportEl = document.querySelector("[data-hero-viewport]");
+  const heroDotsEl = document.querySelector("[data-hero-dots]");
+  const heroPrevBtn = document.querySelector("[data-hero-prev]");
+  const heroNextBtn = document.querySelector("[data-hero-next]");
+  const heroPrevIconEl = document.querySelector("[data-hero-prev-icon]");
   const season = S.config.season || "Season 01";
 
   const EMPTY_STATS = { total: 0, downloads: 0, hosted: 0, challenges: 0, pointsAvailable: 0 };
@@ -39,6 +46,12 @@
       ? '<a class="btn btn-primary btn-sm" href="' + S.labHref(target.lab) + '">' +
           S.icon("target") + "Continue lab</a>"
       : '<a class="btn btn-primary btn-sm" href="labs.html">' + S.icon("layers") + "Browse labs</a>";
+    const orgChip = p.organization
+      ? '<a class="org-chip" href="universities.html" title="' +
+          S.escape(p.organization.name) + ' seat program">' +
+          S.icon(p.organization.kind === "company" ? "building" : "cap") +
+          "<span>" + S.escape(p.organization.name) + "</span></a>"
+      : "";
 
     return (
       '<div class="dash-identity">' +
@@ -46,6 +59,7 @@
         '<div class="dash-id-copy">' +
           '<span class="eyebrow">' + S.escape(season) + ' <span class="slash">/</span> Operator</span>' +
           "<h1>" + S.escape(p.handle) + "</h1>" +
+          orgChip +
           '<p class="dash-id-meta">Level ' + p.level + " · " + S.formatXP(p.xp) + " banked · " +
             p.solves + " of " + (stats.total || 0) + " labs cleared</p>" +
         "</div>" +
@@ -526,6 +540,115 @@
     headEl.removeAttribute("aria-busy");
   }
 
+  /* ---------------------------------------------------------------- hero slider */
+
+  function heroSlide(slide) {
+    const href = slide.labSlug ? S.labHref({ slug: slide.labSlug }) : "labs.html";
+    const cta = S.escape(slide.ctaLabel || "Open lab");
+    return (
+      '<a class="hero-slide' + (slide.imageUrl ? "" : " is-text") + '" href="' + href + '" tabindex="-1">' +
+        '<span class="hero-copy">' +
+          (slide.eyebrow ? '<span class="hero-eyebrow">' + S.escape(slide.eyebrow) + "</span>" : "") +
+          '<strong class="hero-title">' + S.escape(slide.title) + "</strong>" +
+          (slide.body ? '<span class="hero-body">' + S.escape(slide.body) + "</span>" : "") +
+          '<span class="hero-cta">' + cta + S.icon("arrowRight") + "</span>" +
+        "</span>" +
+        (slide.imageUrl
+          ? '<span class="hero-art"><img src="' + S.escape(slide.imageUrl) + '" alt="' +
+              S.escape(slide.imageAlt || "") + '" loading="eager" decoding="async"></span>'
+          : "") +
+      "</a>"
+    );
+  }
+
+  function renderHero(slides) {
+    if (!heroEl || !slides.length) return;
+    heroEl.hidden = false;
+    if (heroPrevIconEl) heroPrevIconEl.innerHTML = S.icon("arrowRight");
+    heroTrackEl.innerHTML = slides.map(heroSlide).join("");
+    heroDotsEl.innerHTML = slides.map(function (slide, index) {
+      return (
+        '<button class="hero-dot' + (index === 0 ? " is-active" : "") + '" type="button" role="tab" ' +
+          'aria-selected="' + (index === 0 ? "true" : "false") + '" aria-label="' +
+          S.escape("Show " + slide.title) + '" data-hero-index="' + index + '"></button>'
+      );
+    }).join("");
+
+    let index = 0;
+    let timer = null;
+    let paused = false;
+    const reduceMotion = window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    function show(next) {
+      index = (next + slides.length) % slides.length;
+      heroTrackEl.style.transform = "translateX(-" + index * 100 + "%)";
+      Array.prototype.forEach.call(heroTrackEl.children, function (slide, i) {
+        const active = i === index;
+        slide.tabIndex = active ? 0 : -1;
+        slide.setAttribute("aria-hidden", active ? "false" : "true");
+      });
+      Array.prototype.forEach.call(heroDotsEl.children, function (dot, i) {
+        const active = i === index;
+        dot.classList.toggle("is-active", active);
+        dot.setAttribute("aria-selected", active ? "true" : "false");
+      });
+    }
+
+    function stop() {
+      if (timer) window.clearInterval(timer);
+      timer = null;
+    }
+
+    function start() {
+      stop();
+      if (reduceMotion || slides.length < 2) return;
+      timer = window.setInterval(function () {
+        if (!paused) show(index + 1);
+      }, 7000);
+    }
+
+    heroDotsEl.addEventListener("click", function (event) {
+      const dot = event.target.closest("[data-hero-index]");
+      if (!dot) return;
+      show(parseInt(dot.getAttribute("data-hero-index"), 10) || 0);
+      start();
+    });
+    if (heroPrevBtn) {
+      heroPrevBtn.addEventListener("click", function () { show(index - 1); start(); });
+    }
+    if (heroNextBtn) {
+      heroNextBtn.addEventListener("click", function () { show(index + 1); start(); });
+    }
+    if (heroEl) {
+      heroEl.addEventListener("pointerenter", function () { paused = true; });
+      heroEl.addEventListener("pointerleave", function () { paused = false; });
+      heroEl.addEventListener("focusin", function () { paused = true; });
+      heroEl.addEventListener("focusout", function () { paused = false; });
+    }
+
+    let swipe = null;
+    if (heroViewportEl) {
+      heroViewportEl.addEventListener("pointerdown", function (event) {
+        if (event.pointerType === "mouse") return;
+        swipe = { x: event.clientX, y: event.clientY };
+      });
+      heroViewportEl.addEventListener("pointerup", function (event) {
+        if (!swipe) return;
+        const dx = event.clientX - swipe.x;
+        const dy = event.clientY - swipe.y;
+        swipe = null;
+        if (Math.abs(dx) < 42 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+        show(index + (dx < 0 ? 1 : -1));
+        start();
+      });
+      heroViewportEl.addEventListener("pointercancel", function () { swipe = null; });
+    }
+
+    show(0);
+    start();
+  }
+
   /* ------------------------------------------------------------------- boot */
 
   async function init() {
@@ -536,6 +659,7 @@
       S.api("/api/leaderboard"),
       S.api("/api/tracks"),
       S.api("/api/community"),
+      S.api("/api/recommended"),
     ]);
 
     const profile = results[0].status === "fulfilled" ? results[0].value : null;
@@ -544,11 +668,14 @@
     const lb = results[3].status === "fulfilled" ? results[3].value : null;
     const tracks = results[4].status === "fulfilled" ? (results[4].value.items || []) : [];
     const community = results[5].status === "fulfilled" ? results[5].value : null;
+    const recommendations = results[6].status === "fulfilled" ? (results[6].value.items || []) : [];
 
     if (!profile) {
       renderUnavailable("Your operator profile could not be loaded. Check the uplink and reload.");
       return;
     }
+
+    renderHero(recommendations);
 
     state.profile = profile;
     state.community = community;

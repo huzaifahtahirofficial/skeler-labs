@@ -66,6 +66,9 @@
             '<a class="nav-item" data-nav="leaderboard" href="leaderboard.html">' +
               S.icon("trophy") + "<span>Leaderboard</span>" +
             "</a>" +
+            '<a class="nav-item" data-nav="universities" href="universities.html">' +
+              S.icon("cap") + "<span>Universities</span>" +
+            "</a>" +
             '<a class="nav-item" data-nav="manual" href="about.html">' +
               S.icon("book") + "<span>Manual</span>" +
             "</a>" +
@@ -182,6 +185,7 @@
         '<a href="about.html">Manual</a>' +
         '<a href="seasons.html">Seasons</a>' +
         '<a href="tracks.html">Modules</a>' +
+        '<a href="universities.html">Universities</a>' +
         '<a href="account.html">Account</a>' +
         '<a href="about.html#api">API</a>' +
       "</div>"

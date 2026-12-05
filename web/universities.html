@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Universities & Teams · Skeler Labs</title>
+  <meta name="description" content="Seat programs for universities and security teams. Register your email domain and every account on it is grouped under your organization automatically.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://skeler-labs-api-skully.onrender.com" crossorigin>
+  <link rel="dns-prefetch" href="https://skeler-labs-api-skully.onrender.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=31">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Universities &amp; teams <span class="slash">/</span> Seat programs</div>
+        <h1>Give your whole campus the same board.</h1>
+        <p class="page-sub">
+          Buy a block of seats for a term, register your email domains, and every account on those
+          domains is grouped under your organization — students, faculty and staff, existing or new.
+          No invite links, no roster exports, no separate logins to administer.
+        </p>
+      </div>
+      <figure class="head-peek" aria-hidden="true">
+        <img src="assets/img/skully-explorer.webp" width="2000" height="2000" alt="" loading="lazy" decoding="async">
+      </figure>
+      <div class="head-actions">
+        <a class="btn" href="#board"><span data-icon="trophy"></span>View the board</a>
+        <a class="btn btn-primary" href="#apply">Request seats<span data-icon="arrowRight"></span></a>
+      </div>
+    </div>
+
+    <div class="uni-rail" role="group" aria-label="Program totals">
+      <div class="uni-rail-item"><strong data-rail-orgs>—</strong><span>Organizations</span></div>
+      <div class="uni-rail-item"><strong data-rail-members>—</strong><span>Accounts attributed</span></div>
+      <div class="uni-rail-item"><strong data-rail-respects>—</strong><span>Respects earned</span></div>
+    </div>
+
+    <section class="section" id="board">
+      <div class="section-head">
+        <h2>Organization board <span class="count" data-uni-count>—</span></h2>
+        <span class="results-meta">Ranked by the XP your people earn</span>
+      </div>
+
+      <div class="uni-toolbar">
+        <label class="search-input">
+          <span data-icon="search"></span>
+          <input type="search" placeholder="Search organization or country" autocomplete="off"
+            aria-label="Search organizations" data-uni-search>
+        </label>
+        <div class="chip-row uni-filters" data-uni-filters role="group" aria-label="Filter by type">
+          <button class="chip is-on" type="button" data-uni-kind="">All <b data-uni-n-all>0</b></button>
+          <button class="chip" type="button" data-uni-kind="university">Universities <b data-uni-n-university>0</b></button>
+          <button class="chip" type="button" data-uni-kind="company">Companies <b data-uni-n-company>0</b></button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="uni-table">
+          <thead>
+            <tr>
+              <th class="uni-rank-col">#</th>
+              <th>Organization</th>
+              <th class="uni-hide-sm">Country</th>
+              <th class="uni-num-col">Members</th>
+              <th class="uni-num-col">Respects</th>
+            </tr>
+          </thead>
+          <tbody data-uni-body>
+            <tr><td colspan="5"><div class="skel" style="height:180px;border:0;background:transparent"></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2>How seats and domains work</h2></div>
+      <div class="manual-grid">
+        <article class="card manual-card">
+          <h3><span data-icon="receipt"></span>Seats are the billing unit</h3>
+          <p>You buy a block of seats for a term. A seat is not a shared login: every person keeps their own account, progress, streak and rank, so nothing has to be reset between cohorts.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="globe"></span>Your domain is the roster</h3>
+          <p>Give us the domains your organization uses. Attribution is a database join against the email domain, so existing accounts attach the moment the domain goes live and every new sign-up lands in the right group automatically.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="activity"></span>The board maintains itself</h3>
+          <p>Member counts and respects are derived from real solves, not copied into a spreadsheet. When someone graduates or leaves, the numbers follow their account with no manual cleanup.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section uni-apply" id="apply">
+      <div class="uni-apply-copy">
+        <div class="eyebrow">Request <span class="slash">/</span> Seat program</div>
+        <h2>Open a seat program</h2>
+        <p class="page-sub">
+          Tell us the organization, the email domain and roughly how many seats you need. We confirm
+          the term price, activate the domain, and your board starts filling with the accounts already
+          on it.
+        </p>
+        <ul class="uni-checklist">
+          <li><span data-icon="check"></span>Existing accounts on the domain attach on activation</li>
+          <li><span data-icon="check"></span>New sign-ups are grouped automatically</li>
+          <li><span data-icon="check"></span>Members keep their own XP, streaks and rank</li>
+          <li><span data-icon="check"></span>One invoice per seat, per term</li>
+        </ul>
+        <p class="uni-note">
+          Need SSO, SCIM provisioning or a private instance? That is our enterprise track — say so in
+          the message and we will route the request there.
+        </p>
+      </div>
+
+      <form class="card uni-form" data-uni-form novalidate>
+        <div class="field">
+          <label class="field-label" for="uni-name">Organization name</label>
+          <input id="uni-name" name="name" type="text" maxlength="120" required
+            placeholder="National University of Sciences" autocomplete="organization">
+        </div>
+        <div class="field">
+          <label class="field-label" for="uni-kind">Type</label>
+          <select id="uni-kind" name="kind">
+            <option value="university">University or school</option>
+            <option value="company">Company or team</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="uni-domain">Email domain</label>
+          <input id="uni-domain" name="domain" type="text" maxlength="120" required
+            placeholder="university.edu" autocomplete="off" spellcheck="false">
+          <span class="field-help">Accounts already registered with this domain join immediately.</span>
+        </div>
+        <div class="field">
+          <label class="field-label" for="uni-seats">Seats</label>
+          <input id="uni-seats" name="seats" type="number" min="1" max="100000" step="1" required
+            placeholder="100" inputmode="numeric">
+        </div>
+        <div class="field">
+          <label class="field-label" for="uni-country">Country <span class="field-opt">optional</span></label>
+          <input id="uni-country" name="country" type="text" maxlength="80" placeholder="Pakistan"
+            autocomplete="country-name">
+        </div>
+        <div class="field">
+          <label class="field-label" for="uni-contact">Contact name <span class="field-opt">optional</span></label>
+          <input id="uni-contact" name="contactName" type="text" maxlength="120" placeholder="Program lead"
+            autocomplete="name">
+        </div>
+        <div class="field span-2">
+          <label class="field-label" for="uni-email">Contact email</label>
+          <input id="uni-email" name="contactEmail" type="email" maxlength="200" required
+            placeholder="you@university.edu" autocomplete="email">
+          <span class="field-help">Seat quotes and activation go to this address.</span>
+        </div>
+        <div class="field span-2">
+          <label class="field-label" for="uni-message">Anything we should know? <span class="field-opt">optional</span></label>
+          <textarea id="uni-message" name="message" maxlength="1500" rows="4"
+            placeholder="Cohort size, term dates, procurement requirements, SSO…"></textarea>
+        </div>
+        <div class="uni-form-foot span-2">
+          <button class="btn btn-primary" type="submit" data-uni-submit>Send seat request<span data-icon="arrowRight"></span></button>
+          <span class="form-hint">We reply by email. No payment is taken on this form.</span>
+        </div>
+        <div class="form-msg span-2" data-uni-msg role="alert" aria-live="polite"></div>
+      </form>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js?v=23"></script>
+  <script src="assets/js/shell.js?v=16"></script>
+  <script src="assets/js/universities.js?v=1"></script>
+</body>
+</html>
