@@ -594,7 +594,7 @@
     pricePkr: 500,
     periodDays: 30,
     features: [
-      "New labs on drop day, seven days before free accounts",
+      "New labs on drop day — free accounts wait for the Monday drop",
       "Every retired premium lab, permanently unlocked",
       "Hints and artifacts included",
       "Activated on this account — cancel any time",
@@ -732,28 +732,44 @@
     return "background-image:url(&quot;" + escapeHtml(safe) + "&quot;)";
   }
 
+  // Whole-day countdown used for the weekly Monday drops. Returns an empty
+  // string when the timestamp is missing or unreadable.
+  function dropCountdown(when) {
+    if (!when) return "";
+    const target = new Date(when);
+    if (isNaN(target.getTime())) return "";
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    target.setHours(0, 0, 0, 0);
+    const days = Math.round((target.getTime() - today.getTime()) / 86400000);
+    if (days <= 0) return "today";
+    if (days === 1) return "tomorrow";
+    return "in " + days + " days";
+  }
+
   function labCard(lab) {
     const type = typeMeta(lab.labType);
     const os = osMeta(lab.os);
     const points = Number(lab.points) || 0;
     const href = labHref(lab);
-    const thumb = thumbStyle(lab.thumbnail);
     const access = accessMeta(lab);
     const gated = access.state !== "open";
+    const accessLabel = access.state === "early" && access.opensAt
+      ? "Drop " + dropCountdown(access.opensAt)
+      : access.label;
     const solved = lab.solved
       ? '<span class="solved-mark">' + icon("check") + "Solved</span>"
       : "";
     return (
       '<article class="lab-card ' + type.tone + (lab.solved ? " is-solved" : "") +
         (gated ? " is-gated" : "") + '">' +
-        '<a class="lab-art' + (thumb ? " has-thumb" : "") + '" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
-          (thumb ? '<span class="lab-art-img" style="' + thumb + '" aria-hidden="true"></span>' : "") +
+        '<a class="lab-art" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
           '<span class="type-badge type-' + escapeHtml(lab.labType) + '">' +
             icon(type.icon) + escapeHtml(type.label) +
           "</span>" +
           (gated ? '<span class="access-mark access-' + escapeHtml(access.state) + '">' +
-            icon(access.icon) + escapeHtml(access.label) + "</span>" : solved) +
-          (thumb ? "" : '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>") +
+            icon(access.icon) + escapeHtml(accessLabel) + "</span>" : solved) +
+          '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>" +
           '<span class="lab-art-code">' + escapeHtml(lab.category || "Skeler Labs") + "</span>" +
         "</a>" +
         '<div class="lab-body">' +
@@ -1309,6 +1325,7 @@
     upgradeMessage: upgradeMessage,
     labHref: labHref,
     labCard: labCard,
+    dropCountdown: dropCountdown,
     thumbStyle: thumbStyle,
     skeletonCards: skeletonCards,
     emptyState: emptyState,

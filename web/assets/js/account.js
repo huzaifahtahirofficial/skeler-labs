@@ -122,7 +122,7 @@
         '<p class="membership-copy">' +
           (plan.expired
             ? "Your premium window ended on " + S.escape(expiry) + ". Renew to reopen the premium archive and early drops."
-            : "Free labs reach you after the early window. A membership opens them on drop day and unlocks every retired premium lab.") +
+            : "Free labs reach you on the weekly Monday drop. A membership opens them on drop day and unlocks every retired premium lab.") +
         "</p>" +
         '<div class="membership-price"><strong>' + S.escape(price.price) + "</strong><span>" +
           S.escape(price.period) + " · " + S.escape(pro.name) + "</span></div>" +
@@ -422,9 +422,7 @@
         "<thead><tr><th>Lab</th><th>Delivery</th><th>XP</th><th>Solved</th><th></th></tr></thead>" +
         "<tbody>" + solved.slice(0, 12).map(function (item) {
           const type = S.typeMeta(item.labType);
-          const art = item.thumbnail
-            ? '<span class="thumb thumb-img" style="' + S.thumbStyle(item.thumbnail) + '"></span>'
-            : '<span class="thumb">' + S.icon(type.glyph) + "</span>";
+          const art = '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>";
           return "<tr>" +
             '<td><a class="row-lab" href="' + S.labHref(item) + '">' +
               art +

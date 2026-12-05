@@ -1332,9 +1332,8 @@ kbd {
   display: block;
   aspect-ratio: 16 / 5;
   background:
-    radial-gradient(240px 150px at 78% 32%, rgba(229, 27, 35, 0.2), transparent 68%),
+    radial-gradient(240px 150px at 78% 32%, rgba(229, 27, 35, 0.16), transparent 68%),
     linear-gradient(145deg, #17171b, #0b0b0d);
-  border-bottom: 1px solid var(--line-soft);
   overflow: hidden;
 }
 
@@ -1346,17 +1345,6 @@ kbd {
     linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
   background-size: 22px 22px;
   mask-image: radial-gradient(circle at 70% 40%, #000, transparent 75%);
-}
-
-.lab-art::after {
-  content: "";
-  position: absolute;
-  right: -30px;
-  bottom: -52px;
-  width: 150px;
-  height: 150px;
-  border: 1px solid rgba(229, 27, 35, 0.22);
-  border-radius: 50%;
 }
 
 .type-badge {
@@ -1409,11 +1397,11 @@ kbd {
   right: 22px;
   top: 50%;
   transform: translateY(-50%);
-  color: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.12);
 }
 
 .lab-art-glyph svg { width: 62px; height: 62px; stroke-width: 1.1; }
-.lab-card:hover .lab-art-glyph { color: rgba(229, 27, 35, 0.32); }
+.lab-card:hover .lab-art-glyph { color: rgba(229, 27, 35, 0.38); }
 
 .lab-art-code {
   position: absolute;
@@ -1427,62 +1415,8 @@ kbd {
   text-transform: uppercase;
 }
 
-/* Custom machine artwork. The link is rendered as a background so a broken or
-   blocked image degrades to the card gradient instead of a broken-image icon.
-   The art is never cropped: it fits inside the frame and the card background
-   fills any leftover space. */
-.lab-art-img {
-  position: absolute;
-  inset: 0;
-  background-color: var(--bg);
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
-  filter: saturate(0.88) contrast(1.04);
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.lab-art.has-thumb::before { display: none; }
-
-.lab-art.has-thumb::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: auto;
-  height: auto;
-  right: 0;
-  bottom: 0;
-  border: 0;
-  border-radius: 0;
-  background: linear-gradient(180deg, rgba(5, 5, 7, 0.04) 0%, rgba(5, 5, 7, 0.38) 58%, rgba(5, 5, 7, 0.88) 100%);
-}
-
-.lab-cover {
-  position: relative;
-  aspect-ratio: 16 / 5;
-  margin: 0 0 16px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--bg);
-}
-
-.lab-cover::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 52%, rgba(5, 5, 7, 0.55) 100%);
-  pointer-events: none;
-}
-
-.lab-cover-img {
-  position: absolute;
-  inset: 0;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
-}
-
+/* Lab art is an icon field, not an image frame: the glyph, type badge and
+   category sit directly on the card gradient. */
 .lab-body {
   display: flex;
   flex-direction: column;
@@ -1544,7 +1478,6 @@ kbd {
 
 /* Gated drops: the artwork dims so locked and early labs read differently
    from the playable catalog at a glance. */
-.lab-card.is-gated .lab-art-img { filter: saturate(0.45) contrast(1.05) brightness(0.5); }
 .lab-card.is-gated .lab-art-glyph { color: rgba(229, 27, 35, 0.3); }
 
 .access-mark {
@@ -1939,19 +1872,10 @@ kbd {
   width: 32px;
   height: 32px;
   flex: 0 0 auto;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--bg);
   color: var(--red-bright);
 }
 
-.thumb svg { width: 15px; height: 15px; }
-
-.thumb.thumb-img {
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: cover;
-}
+.thumb svg { width: 18px; height: 18px; }
 
 .pts { color: var(--white); font-family: var(--font-mono); font-size: 10.5px; }
 .pts.zero { color: var(--muted-2); }
@@ -2026,6 +1950,14 @@ kbd {
 }
 
 .lab-hero-main { max-width: 780px; }
+
+.lab-hero-icon {
+  display: inline-flex;
+  margin-bottom: 8px;
+  color: var(--red-bright);
+}
+
+.lab-hero-icon svg { width: 30px; height: 30px; stroke-width: 1.3; }
 .lab-hero h1 { margin-top: 2px; font-size: clamp(26px, 3vw, 38px); }
 .lab-tagline-lg { margin-top: 10px; color: var(--muted); font-size: 14px; line-height: 1.6; }
 

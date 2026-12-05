@@ -170,9 +170,7 @@
     const points = Number(lab.points) || 0;
     const href = S.labHref(lab);
     const access = S.accessMeta(lab);
-    const art = lab.thumbnail
-      ? '<span class="thumb thumb-img" style="' + S.thumbStyle(lab.thumbnail) + '"></span>'
-      : '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>";
+    const art = '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>";
     const status = access.state !== "open"
       ? '<span class="access-pill access-' + access.state + '">' + S.icon(access.icon) + S.escape(access.label) + "</span>"
       : lab.solved

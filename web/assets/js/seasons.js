@@ -60,7 +60,7 @@
           '<div class="season-kicker">' +
             '<span>' + S.escape(dateRange(season)) + "</span>" +
             (season.earlyAccessDays
-              ? "<span>" + season.earlyAccessDays + "-day early access</span>"
+              ? "<span>" + season.earlyAccessDays + "-day early access · Mondays</span>"
               : "<span>Open season</span>") +
           "</div>" +
           '<h3><a href="' + href + '">' + S.escape(season.name) + "</a></h3>" +

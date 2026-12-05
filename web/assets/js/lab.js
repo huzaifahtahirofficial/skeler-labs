@@ -171,9 +171,11 @@
   }
 
   function renderHero(lab) {
+    const type = S.typeMeta(lab.labType);
     return (
       '<div class="lab-hero-main">' +
-        '<div class="eyebrow">' + S.escape(S.typeMeta(lab.labType).label) +
+        '<span class="lab-hero-icon" aria-hidden="true">' + S.icon(type.glyph) + "</span>" +
+        '<div class="eyebrow">' + S.escape(type.label) +
           ' <span class="slash">/</span> ' + S.escape(lab.category) + "</div>" +
         "<h1>" + S.escape(lab.title) + "</h1>" +
         '<p class="lab-tagline-lg">' + S.escape(lab.tagline) + "</p>" +
@@ -187,13 +189,7 @@
   }
 
   function renderMain(lab) {
-    let html = lab.thumbnail
-      ? '<figure class="lab-cover" aria-hidden="true">' +
-          '<span class="lab-cover-img" style="' + S.thumbStyle(lab.thumbnail) + '"></span>' +
-        "</figure>"
-      : "";
-
-    html +=
+    let html =
       '<section class="card info-card">' +
         "<h2>" + S.icon("info") + "Briefing</h2>" +
         (lab.narrative
@@ -277,9 +273,16 @@
     return '<div class="access-note">' + S.icon(iconName || "info") + "<span>" + text + "</span></div>";
   }
 
+  function dropLabel(access) {
+    const date = access.opensAt ? S.shortDate(access.opensAt) : "";
+    const countdown = S.dropCountdown(access.opensAt);
+    if (!date) return "shortly";
+    return countdown ? countdown + " · " + date : date;
+  }
+
   function gatePanel(lab) {
     const access = S.accessMeta(lab);
-    const opens = access.opensAt ? S.shortDate(access.opensAt) : "";
+    const drop = dropLabel(access);
     const pro = S.proPlan();
     const price = S.planPrice(pro);
     const accountLink = S.session()
@@ -322,11 +325,16 @@
         '<div class="gate-panel">' +
           '<div class="gate-head">' +
             '<span class="gate-icon">' + S.icon("clock") + "</span>" +
-            "<div><strong>Early access</strong><span>Public unlock " + S.escape(opens || "shortly") + "</span></div>" +
+            "<div><strong>Early access</strong><span>Free drop " + S.escape(drop) + "</span></div>" +
           "</div>" +
-          "<p>Subscribers are inside this lab now. Free accounts receive it on " +
-            S.escape(opens || "the public release date") + " at no cost.</p>" +
+          "<p>Subscribers are inside this lab now. Free accounts receive new machines on the weekly " +
+            "Monday drop — this one unlocks " + S.escape(drop) + " at no cost.</p>" +
           priceLine +
+          '<ul class="gate-list">' +
+            "<li>" + S.icon("clock") + "New machines drop every Monday for free accounts</li>" +
+            "<li>" + S.icon("layers") + "Every old premium lab, permanently unlocked</li>" +
+            "<li>" + S.icon("key") + "Hints and artifacts included with the lab</li>" +
+          "</ul>" +
           upgrade() + number + accountLink +
         "</div>"
       );
@@ -336,9 +344,9 @@
       '<div class="gate-panel">' +
         '<div class="gate-head">' +
           '<span class="gate-icon">' + S.icon("calendar") + "</span>" +
-          "<div><strong>Scheduled</strong><span>Unlocks " + S.escape(opens || "soon") + "</span></div>" +
+          "<div><strong>Scheduled</strong><span>Unlocks " + S.escape(drop) + "</span></div>" +
         "</div>" +
-        "<p>This lab is staged but not live yet. It joins the public catalog on its release date.</p>" +
+        "<p>This lab is staged but not live yet. It joins the public catalog on the next Monday drop.</p>" +
         '<a class="btn btn-ghost btn-block" href="labs.html">Back to catalog</a>' +
       "</div>"
     );

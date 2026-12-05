@@ -170,11 +170,24 @@ func (l *Lab) PubliclyOpen(now time.Time) bool {
 	if l.ReleaseAt.IsZero() {
 		return true
 	}
+	return !now.Before(l.FreeOpensAt())
+}
+
+// weeklyDropWeekday is the day free accounts receive new machines. Subscribers
+// get a lab on its release day; everyone else waits for the next Monday so
+// public releases land once a week instead of trickling out mid-week.
+const weeklyDropWeekday = time.Monday
+
+// FreeOpensAt is the first weekly drop on or after the lab's early-access
+// window, so a free account never unlocks on the same day as subscribers.
+func (l *Lab) FreeOpensAt() time.Time {
 	earlyDays := l.earlyDays
 	if earlyDays <= 0 {
 		earlyDays = 7
 	}
-	return !now.Before(l.ReleaseAt.AddDate(0, 0, earlyDays))
+	at := l.ReleaseAt.AddDate(0, 0, earlyDays)
+	delta := (int(weeklyDropWeekday) - int(at.Weekday()) + 7) % 7
+	return at.AddDate(0, 0, delta)
 }
 
 // ApplyAccess resolves the access state for one viewer and redacts anything
@@ -186,10 +199,6 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 		tier = "free"
 	}
 	paid := admin || plan == "premium"
-	earlyDays := l.earlyDays
-	if earlyDays <= 0 {
-		earlyDays = 7
-	}
 
 	release := l.ReleaseAt
 	state := "open"
@@ -207,7 +216,7 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 		state = "scheduled"
 		opensAt = &release
 	case tier == "free" && !paid && !release.IsZero():
-		publicAt := release.AddDate(0, 0, earlyDays)
+		publicAt := l.FreeOpensAt()
 		if now.Before(publicAt) {
 			state = "early"
 			opensAt = &publicAt

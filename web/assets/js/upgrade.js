@@ -134,7 +134,7 @@
 
     let name = "Free";
     let price = '<span class="tier-price">PKR 0<small> / month</small></span>';
-    let desc = "The public lab archive, seven days behind Pro.";
+    let desc = "The public lab archive, on the weekly Monday drop.";
     let features = FREE_FEATURES;
     let badge = '<span class="tier-badge">Entry</span>';
 

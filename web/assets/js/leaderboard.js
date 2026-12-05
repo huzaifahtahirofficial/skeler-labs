@@ -98,9 +98,7 @@
         "<thead><tr><th>Operation</th><th>Delivery</th><th>XP</th><th>Solved</th><th></th></tr></thead>" +
         "<tbody>" + solved.map(function (item) {
           const type = S.typeMeta(item.labType);
-          const art = item.thumbnail
-            ? '<span class="thumb thumb-img" style="' + S.thumbStyle(item.thumbnail) + '"></span>'
-            : '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>";
+          const art = '<span class="thumb ' + type.tone + '">' + S.icon(type.glyph) + "</span>";
           return (
             "<tr>" +
               '<td><a class="row-lab" href="' + S.labHref(item) + '">' +
