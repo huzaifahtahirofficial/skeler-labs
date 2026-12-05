@@ -208,11 +208,12 @@
           "<span><strong>Training use only.</strong> These environments exist for authorised practice, not production targets. " +
           "Flags are often embedded in the challenge file or artifact itself — inspect what the lab ships before pivoting to the network.</span>" +
         "</div>" +
-        '<div class="framework-ref">' +
-          '<a class="framework-ref-label" href="labs.html#framework-alignment">Framework alignment</a>' +
-          '<a href="https://attack.mitre.org/" target="_blank" rel="noopener noreferrer">Built around MITRE ATT&amp;CK</a>' +
-          '<span class="dot" aria-hidden="true"></span>' +
-          '<a href="https://www.enisa.europa.eu/" target="_blank" rel="noopener noreferrer">Operated to ENISA guidance</a>' +
+        '<div class="lab-mitre">' +
+          '<a class="framework-mark is-bare" href="https://attack.mitre.org/" target="_blank" rel="noopener noreferrer" aria-label="MITRE ATT&amp;CK — opens in a new tab">' +
+            '<img src="assets/img/mitre-attack-lockup.svg" alt="MITRE ATT&amp;CK" width="286" height="30" loading="lazy" decoding="async">' +
+          "</a>" +
+          '<p>Scenario behaviour maps to <strong>MITRE ATT&amp;CK</strong> tactics and techniques. ' +
+            "Skeler Labs is an independent training platform, not affiliated with MITRE.</p>" +
         "</div>" +
       "</section>";
 
