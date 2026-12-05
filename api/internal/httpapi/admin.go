@@ -20,6 +20,8 @@ type adminLabPayload struct {
 	Title       string  `json:"title"`
 	Tagline     string  `json:"tagline"`
 	Description string  `json:"description"`
+	Narrative   string  `json:"narrative"`
+	Objective   string  `json:"objective"`
 	Thumbnail   string  `json:"thumbnail"`
 	LabType     string  `json:"labType"`
 	Difficulty  string  `json:"difficulty"`
@@ -257,6 +259,8 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	p.Title = strings.TrimSpace(p.Title)
 	p.Tagline = strings.TrimSpace(p.Tagline)
 	p.Description = strings.TrimSpace(p.Description)
+	p.Narrative = strings.TrimSpace(p.Narrative)
+	p.Objective = strings.TrimSpace(p.Objective)
 	p.Thumbnail = strings.TrimSpace(p.Thumbnail)
 	p.LabType = strings.ToLower(strings.TrimSpace(p.LabType))
 	p.Difficulty = strings.ToLower(strings.TrimSpace(p.Difficulty))
@@ -286,6 +290,10 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		return store.AdminLabInput{}, "Tagline must be 240 characters or fewer."
 	case len(p.Description) > 20000:
 		return store.AdminLabInput{}, "Description is too long."
+	case len(p.Narrative) > 4000:
+		return store.AdminLabInput{}, "Narrative must be 4000 characters or fewer."
+	case len(p.Objective) > 800:
+		return store.AdminLabInput{}, "Objective must be 800 characters or fewer."
 	case len(p.Thumbnail) > 2048:
 		return store.AdminLabInput{}, "Thumbnail URL must be 2048 characters or fewer."
 	case p.Thumbnail != "" && !isThumbnailURL(p.Thumbnail):
@@ -354,8 +362,21 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	}
 	p.ReleaseDate = releaseAt.Format("2006-01-02")
 
-	if p.Category == "" {
-		p.Category = "General"
+	// category was free text historically; the standard fixes it to four
+	// canonical domains so the catalog filters stay meaningful.
+	switch strings.ToLower(p.Category) {
+	case "":
+		p.Category = "Web"
+	case "web":
+		p.Category = "Web"
+	case "network":
+		p.Category = "Network"
+	case "linux":
+		p.Category = "Linux"
+	case "windows":
+		p.Category = "Windows"
+	default:
+		return store.AdminLabInput{}, "Category must be Web, Network, Linux or Windows."
 	}
 
 	switch p.LabType {
@@ -427,6 +448,8 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		Title:          p.Title,
 		Tagline:        p.Tagline,
 		Description:    p.Description,
+		Narrative:      p.Narrative,
+		Objective:      p.Objective,
 		Thumbnail:      p.Thumbnail,
 		LabType:        p.LabType,
 		Difficulty:     p.Difficulty,

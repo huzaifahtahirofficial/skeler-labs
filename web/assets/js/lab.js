@@ -196,7 +196,15 @@
     html +=
       '<section class="card info-card">' +
         "<h2>" + S.icon("info") + "Briefing</h2>" +
+        (lab.narrative
+          ? '<div class="prose"><p><em>' + S.escape(lab.narrative) + "</em></p></div>"
+          : "") +
         '<div class="prose">' + renderDescription(lab.description || lab.tagline) + "</div>" +
+        (lab.objective
+          ? '<div class="access-note">' + S.icon("target") +
+              "<span><strong>Objective.</strong> " + S.escape(lab.objective) + "</span>" +
+            "</div>"
+          : "") +
         '<div class="access-note">' + S.icon("shield") +
           "<span><strong>Training use only.</strong> These environments exist for authorised practice, not production targets. " +
           "Flags are often embedded in the challenge file or artifact itself — inspect what the lab ships before pivoting to the network.</span>" +

@@ -106,6 +106,8 @@ type Lab struct {
 	Title       string    `json:"title"`
 	Tagline     string    `json:"tagline"`
 	Description string    `json:"description,omitempty"`
+	Narrative   string    `json:"narrative,omitempty"`
+	Objective   string    `json:"objective,omitempty"`
 	Thumbnail   string    `json:"thumbnail,omitempty"`
 	LabType     string    `json:"labType"`
 	Difficulty  string    `json:"difficulty"`
@@ -307,6 +309,32 @@ type Track struct {
 	Labs        []TrackLab `json:"labs"`
 }
 
+// LabPathLab is one entry in a learning path. It mirrors TrackLab but carries
+// the canonical category so the curriculum can label each step.
+type LabPathLab struct {
+	Slug       string `json:"slug"`
+	Title      string `json:"title"`
+	Difficulty string `json:"difficulty"`
+	Category   string `json:"category"`
+	LabType    string `json:"labType"`
+	Points     int    `json:"points"`
+	Solved     bool   `json:"solved"`
+}
+
+// LabPath is an ordered curriculum over the catalog.
+type LabPath struct {
+	Slug        string       `json:"slug"`
+	Title       string       `json:"title"`
+	Tagline     string       `json:"tagline"`
+	Description string       `json:"description"`
+	Difficulty  string       `json:"difficulty"`
+	Icon        string       `json:"icon"`
+	Accent      string       `json:"accent"`
+	LabCount    int          `json:"labCount"`
+	SolvedCount int          `json:"solvedCount"`
+	Labs        []LabPathLab `json:"labs"`
+}
+
 type Solve struct {
 	Slug      string    `json:"slug"`
 	Title     string    `json:"title"`
@@ -409,6 +437,8 @@ type AdminLab struct {
 	Title       string    `json:"title"`
 	Tagline     string    `json:"tagline"`
 	Description string    `json:"description"`
+	Narrative   string    `json:"narrative"`
+	Objective   string    `json:"objective"`
 	Thumbnail   string    `json:"thumbnail"`
 	LabType     string    `json:"labType"`
 	Difficulty  string    `json:"difficulty"`
@@ -475,6 +505,8 @@ type AdminLabInput struct {
 	Title       string
 	Tagline     string
 	Description string
+	Narrative   string
+	Objective   string
 	Thumbnail   string
 	LabType     string
 	Difficulty  string

@@ -1,9 +1,10 @@
 #!/bin/sh
 # Skeler Labs - openline
 #
-# Seeds the per-session proof into the telnet operator's home, removes it from
-# the environment, then starts the loopback telnet line, the loopback ttyd
-# terminal, and the public token gate under a hard TTL.
+# Seeds the per-session proof into an archived configuration outside the
+# operator's home, removes it from the environment, then starts the loopback
+# telnet line, the loopback ttyd terminal, and the public token gate under a
+# hard TTL.
 set -eu
 
 if [ -z "${LAB_FLAG:-}" ]; then
@@ -24,14 +25,16 @@ if ! printf '%s' "$LAB_TOKEN" | grep -Eq '^[0-9a-f]{32}$'; then
 fi
 
 # The browser shell runs as analyst, separate from the telnet login, so the
-# proof in /home/operator cannot be read straight from the terminal.
+# proof is not readable from the terminal. It also lives outside the operator's
+# home in a 700 backup directory, so `ls` alone will not find it.
 SHELL_UID="$(id -u analyst)"
 SHELL_GID="$(id -g analyst)"
 
-install -d -m 700 -o operator -g operator /home/operator
-printf '%s\n' "$LAB_FLAG" > /home/operator/flag.txt
-chown operator:operator /home/operator/flag.txt
-chmod 400 /home/operator/flag.txt
+install -d -m 755 /var/backups
+install -d -m 700 -o operator -g operator /var/backups/.meridian
+printf '%s\n' "$LAB_FLAG" > /var/backups/.meridian/network_config.bak
+chown operator:operator /var/backups/.meridian/network_config.bak
+chmod 400 /var/backups/.meridian/network_config.bak
 unset LAB_FLAG
 
 wait_port() {

@@ -10,6 +10,8 @@
   const gridEl = document.querySelector("[data-tracks]");
   const summaryEl = document.querySelector("[data-track-summary]");
   const countEl = document.querySelector("[data-track-count]");
+  const pathsEl = document.querySelector("[data-paths]");
+  const pathCountEl = document.querySelector("[data-path-count]");
 
   const TRACK_ICONS = {
     radar: "radar",
@@ -68,7 +70,71 @@
     return tracks.length + " " + S.plural(tracks.length, "track") + " · " + total + " " + S.plural(total, "operation");
   }
 
+  function renderPath(path) {
+    const iconName = TRACK_ICONS[path.icon] || "route";
+    const tone = "tone-" + (path.accent === "amber" || path.accent === "bone" ? path.accent : "blood");
+    const pct = S.percent(path.solvedCount, path.labCount);
+    const labs = path.labs || [];
+    const start = labs[0] ? S.labHref(labs[0]) : "labs.html";
+    return (
+      '<article class="track-card ' + tone + '">' +
+        '<div class="track-top">' +
+          '<span class="track-icon">' + S.icon(iconName) + "</span>" +
+          "<div><h3>" + S.escape(path.title) + "</h3>" +
+            '<p class="track-tagline">' + S.escape(path.tagline) + "</p></div>" +
+        "</div>" +
+        '<div class="track-body">' +
+          '<p class="track-desc">' + S.escape(path.description) + "</p>" +
+          "<div>" +
+            '<div class="track-progress-label"><span>Curriculum</span>' +
+              "<span>" + path.solvedCount + " / " + path.labCount + " · " + pct + "%</span></div>" +
+            '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+          "</div>" +
+          '<div class="track-lab-list">' +
+            (labs.length ? labs.map(function (lab, index) {
+              return '<a class="track-lab' + (lab.solved ? " done" : "") + '" href="' + S.labHref(lab) + '">' +
+                '<span class="t-dot" aria-hidden="true"></span>' +
+                '<span class="t-name">' + String(index + 1).padStart(2, "0") + '. ' + S.escape(lab.title) + "</span>" +
+                '<span class="t-pts">' + S.escape(lab.category || "Web") + "</span>" +
+              "</a>";
+            }).join("") : '<p class="muted" style="font-size:11px">No labs assigned yet.</p>') +
+          "</div>" +
+          '<div class="track-foot">' +
+            "<span>" + S.escape(S.diffLabel(path.difficulty)) + " path</span>" +
+            '<a class="btn btn-sm" href="' + start + '">Start path</a>' +
+          "</div>" +
+        "</div>" +
+      "</article>"
+    );
+  }
+
+  async function loadPaths() {
+    if (!pathsEl) return;
+    try {
+      const data = await S.api("/api/paths");
+      const paths = data.items || [];
+      if (!paths.length) {
+        pathsEl.innerHTML = S.emptyState("route", "No learning paths yet",
+          "Paths turn the catalog into an ordered curriculum. Create one through the API to see it here.",
+          '<a class="btn" href="labs.html">Browse the catalog</a>');
+        S.icons(pathsEl);
+        return;
+      }
+      pathsEl.innerHTML = paths.map(renderPath).join("");
+      S.icons(pathsEl);
+      if (pathCountEl) pathCountEl.textContent = String(paths.length);
+    } catch (err) {
+      pathsEl.innerHTML = S.emptyState("server", "Paths unavailable",
+        err.message || "The API did not respond.",
+        '<button class="btn" type="button" data-path-retry>Try again</button>');
+      S.icons(pathsEl);
+      const retry = pathsEl.querySelector("[data-path-retry]");
+      if (retry) retry.addEventListener("click", loadPaths);
+    }
+  }
+
   async function init() {
+    loadPaths();
     gridEl.innerHTML = '<div class="skel" style="height:400px"></div><div class="skel" style="height:400px"></div><div class="skel" style="height:400px"></div>';
     try {
       const data = await S.api("/api/tracks");

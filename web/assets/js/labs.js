@@ -38,11 +38,9 @@
 
   const DIFFS = [
     ["", "Any difficulty"],
-    ["very-easy", "Very easy"],
     ["easy", "Easy"],
     ["medium", "Medium"],
     ["hard", "Hard"],
-    ["insane", "Insane"],
   ];
 
   const OSES = [

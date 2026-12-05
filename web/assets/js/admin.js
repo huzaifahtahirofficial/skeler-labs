@@ -19,11 +19,15 @@
     ["challenge", "Challenge"],
   ];
   const DIFFS = [
-    ["very-easy", "Very easy"],
     ["easy", "Easy"],
     ["medium", "Medium"],
     ["hard", "Hard"],
-    ["insane", "Insane"],
+  ];
+  const CATEGORIES = [
+    ["Web", "Web"],
+    ["Network", "Network"],
+    ["Linux", "Linux"],
+    ["Windows", "Windows"],
   ];
   const SYSTEMS = [
     ["web", "Web"],
@@ -1634,11 +1638,13 @@
       title: lab.title || "",
       tagline: lab.tagline || "",
       description: lab.description || "",
+      narrative: lab.narrative || "",
+      objective: lab.objective || "",
       thumbnail: lab.thumbnail || "",
       labType: lab.labType || "challenge",
       difficulty: lab.difficulty || "medium",
       os: lab.os || "web",
-      category: lab.category || "General",
+      category: lab.category || "Web",
       points: Number(lab.points) || 0,
       rating: Number(lab.rating) || 0,
       badge: lab.badge || "",
@@ -1768,13 +1774,15 @@
       title: "",
       tagline: "",
       description: "",
+      narrative: "",
+      objective: "",
       thumbnail: "",
       // New labs open on the appliance flow so the payload upload is visible
       // immediately. Challenge and hosted creators switch the Delivery select.
       labType: "download",
       difficulty: "medium",
       os: "web",
-      category: "General",
+      category: "Web",
       points: 100,
       rating: 0,
       badge: "",
@@ -1810,11 +1818,13 @@
       title: lab.title || "",
       tagline: lab.tagline || "",
       description: lab.description || "",
+      narrative: lab.narrative || "",
+      objective: lab.objective || "",
       thumbnail: lab.thumbnail || "",
       labType: lab.labType || "challenge",
       difficulty: lab.difficulty || "medium",
       os: lab.os || "web",
-      category: lab.category || "General",
+      category: lab.category || "Web",
       points: Number(lab.points) || 0,
       rating: Number(lab.rating) || 0,
       badge: lab.badge || "",
@@ -2069,6 +2079,12 @@
           '<label class="field"><span class="field-label">Description</span>' +
             '<textarea name="description" placeholder="Briefing, scope, credentials and rules of engagement.">' +
             S.escape(d.description) + "</textarea></label>" +
+          '<label class="field"><span class="field-label">Narrative</span>' +
+            '<textarea name="narrative" placeholder="Why the machine exists — one short paragraph of story." maxlength="4000">' +
+            S.escape(d.narrative) + "</textarea></label>" +
+          '<label class="field"><span class="field-label">Objective</span>' +
+            '<textarea name="objective" placeholder="The single outcome the operator must prove." maxlength="800">' +
+            S.escape(d.objective) + "</textarea></label>" +
         "</div>" +
         '<div class="field-group">' +
           '<div class="field-group-title">Presentation</div>' +
@@ -2085,7 +2101,7 @@
             selectField("os", "Platform", d.os, SYSTEMS) +
           "</div>" +
           '<div class="field-row">' +
-            inputField("category", "Category", d.category, 'placeholder="General" maxlength="80"') +
+            selectField("category", "Category", d.category, CATEGORIES) +
             inputField("badge", "Badge", d.badge, 'placeholder="optional" maxlength="40"') +
           "</div>" +
           '<div class="field-row three">' +
@@ -2450,11 +2466,13 @@
       title: fieldValue(form, "title").trim(),
       tagline: fieldValue(form, "tagline").trim(),
       description: fieldValue(form, "description").trim(),
+      narrative: fieldValue(form, "narrative").trim(),
+      objective: fieldValue(form, "objective").trim(),
       thumbnail: fieldValue(form, "thumbnail").trim(),
       labType: labType,
       difficulty: fieldValue(form, "difficulty"),
       os: fieldValue(form, "os"),
-      category: fieldValue(form, "category").trim() || "General",
+      category: fieldValue(form, "category") || "Web",
       points: parseInt(fieldValue(form, "points"), 10) || 0,
       rating: parseFloat(fieldValue(form, "rating")) || 0,
       badge: fieldValue(form, "badge").trim(),

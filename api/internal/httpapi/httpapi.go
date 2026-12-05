@@ -115,6 +115,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/lab-sessions/{id}", a.requireAuth(a.handleGetLabSession))
 	mux.HandleFunc("DELETE /api/lab-sessions/{id}", a.requireAuth(a.handleStopLabSession))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
+	mux.HandleFunc("GET /api/paths", a.handlePaths)
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
 	mux.HandleFunc("GET /api/avatars", a.handleAvatars)
@@ -233,7 +234,7 @@ var (
 
 var (
 	validTypes = map[string]bool{"download": true, "hosted": true, "challenge": true}
-	validDiffs = map[string]bool{"very-easy": true, "easy": true, "medium": true, "hard": true, "insane": true}
+	validDiffs = map[string]bool{"easy": true, "medium": true, "hard": true}
 	validOS    = map[string]bool{"web": true, "linux": true, "windows": true, "android": true, "network": true, "multi": true}
 	validSort  = map[string]bool{"newest": true, "points": true, "rating": true, "az": true}
 )
@@ -256,6 +257,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/labs/{slug}/download",
 			"POST /api/labs/{slug}/download-ticket (bearer)",
 			"GET /api/tracks",
+			"GET /api/paths",
 			"GET /api/seasons",
 			"GET /api/plans",
 			"GET /api/avatars",
@@ -691,6 +693,18 @@ func (a *API) handleTracks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": tracks})
+}
+
+func (a *API) handlePaths(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	paths, err := a.store.Paths(ctx, clientID(r))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": paths})
 }
 
 func (a *API) handleProfile(w http.ResponseWriter, r *http.Request) {

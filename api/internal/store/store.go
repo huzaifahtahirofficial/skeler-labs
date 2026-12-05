@@ -58,7 +58,7 @@ type scanner interface {
 }
 
 const labColumns = `
-    l.id, l.slug, l.title, l.tagline, l.description, coalesce(l.thumbnail_url, ''),
+    l.id, l.slug, l.title, l.tagline, l.description, l.narrative, l.objective, coalesce(l.thumbnail_url, ''),
     l.lab_type, l.difficulty,
     l.os, l.category, l.points, l.rating::float8,
     (select count(*)::int from lab_ratings lr where lr.lab_id = l.id),
@@ -79,7 +79,7 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 	var l Lab
 	var seasonSlug, seasonName string
 	dest := []any{
-		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Thumbnail,
+		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Narrative, &l.Objective, &l.Thumbnail,
 		&l.LabType, &l.Difficulty,
 		&l.OS, &l.Category, &l.Points, &l.Rating, &l.RatingCount, &l.Solves,
 		&l.Likes, &l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo, &l.PublicOpen,
@@ -328,6 +328,71 @@ func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 		}
 	}
 	return tracks, memberRows.Err()
+}
+
+// Paths returns the curated learning paths with their ordered lab membership.
+func (s *Store) Paths(ctx context.Context, clientID string) ([]LabPath, error) {
+	rows, err := s.pool.Query(ctx, `
+		select slug, title, tagline, description, difficulty, icon, accent
+		from lab_paths order by sort_order, title`)
+	if err != nil {
+		return nil, fmt.Errorf("paths: %w", err)
+	}
+	defer rows.Close()
+
+	paths := make([]LabPath, 0, 4)
+	index := make(map[string]int, 4)
+	for rows.Next() {
+		var p LabPath
+		if err := rows.Scan(&p.Slug, &p.Title, &p.Tagline, &p.Description,
+			&p.Difficulty, &p.Icon, &p.Accent); err != nil {
+			return nil, fmt.Errorf("scan path: %w", err)
+		}
+		p.Labs = []LabPathLab{}
+		index[p.Slug] = len(paths)
+		paths = append(paths, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	solved := map[string]bool{}
+	if clientID != "" {
+		solved, err = s.solvedSlugs(ctx, clientID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	memberRows, err := s.pool.Query(ctx, `
+		select p.slug, l.slug, l.title, l.difficulty, l.category, l.lab_type, l.points
+		from lab_path_labs pl
+		join lab_paths p on p.id = pl.path_id
+		join labs l on l.id = pl.lab_id
+		where l.is_active and (l.release_at <= now() or l.public_open)
+		order by p.sort_order, pl.position`)
+	if err != nil {
+		return nil, fmt.Errorf("path labs: %w", err)
+	}
+	defer memberRows.Close()
+
+	for memberRows.Next() {
+		var pathSlug string
+		var lab LabPathLab
+		if err := memberRows.Scan(&pathSlug, &lab.Slug, &lab.Title,
+			&lab.Difficulty, &lab.Category, &lab.LabType, &lab.Points); err != nil {
+			return nil, fmt.Errorf("scan path lab: %w", err)
+		}
+		lab.Solved = solved[lab.Slug]
+		if i, ok := index[pathSlug]; ok {
+			paths[i].Labs = append(paths[i].Labs, lab)
+			paths[i].LabCount++
+			if lab.Solved {
+				paths[i].SolvedCount++
+			}
+		}
+	}
+	return paths, memberRows.Err()
 }
 
 func (s *Store) Profile(ctx context.Context, clientID string) (Profile, error) {

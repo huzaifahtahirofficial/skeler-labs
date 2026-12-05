@@ -8,7 +8,7 @@
 # This image holds a shell, so it is a Pro-tier lab: free Fly slots never run
 # it. The browser terminal lands as the unprivileged `analyst` account, which
 # has nmap and telnet but cannot read the proof; the telnet login lands as
-# `operator`, whose home holds the per-session proof.
+# `operator`, whose backup directory holds the per-session proof.
 #
 # TTL: entrypoint.sh runs node under `timeout` (LAB_TTL_SECONDS, default 3600).
 # On Fly, auto_destroy then deletes the Machine.
