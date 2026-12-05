@@ -6804,3 +6804,260 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .org-chip svg { width: 11px; height: 11px; flex: 0 0 auto; }
 .org-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-chip:hover { border-color: var(--red); }
+
+/* --------------------------------------------------- module / learning path */
+.path-hero {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  padding: 2px 0 22px;
+  border-bottom: 1px solid var(--line-soft);
+  flex-wrap: wrap;
+}
+
+.path-hero-mark {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  flex: 0 0 auto;
+}
+
+.path-hero-mark.is-img img {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+}
+
+.path-hero-mark .track-glyph { width: 86px; height: 86px; }
+.path-hero-mark .track-glyph svg { width: 38px; height: 38px; }
+
+.path-hero-copy { flex: 1 1 320px; min-width: 0; }
+
+.path-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.path-back svg { width: 12px; height: 12px; transform: rotate(180deg); }
+.path-back:hover { color: var(--white); }
+
+.path-hero .eyebrow { margin-top: 2px; }
+.path-hero h1 { margin-top: 4px; font-size: clamp(24px, 3vw, 36px); }
+.path-tagline { margin-top: 8px; max-width: 640px; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+
+.path-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 14px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.path-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; }
+
+.path-like {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), color 140ms var(--ease), background 140ms var(--ease);
+}
+
+.path-like svg { width: 14px; height: 14px; }
+.path-like:hover { border-color: var(--red-line); color: var(--white); }
+.path-like.is-liked { border-color: var(--red-line); background: var(--red-soft); color: var(--red-bright); }
+.path-like.is-liked svg { fill: currentColor; }
+.path-like:disabled { opacity: 0.6; cursor: progress; }
+.path-actions .btn:disabled { opacity: 0.6; cursor: progress; }
+
+.path-aside { display: flex; flex-direction: column; gap: 14px; position: sticky; top: calc(var(--topbar-h) + 16px); }
+
+.path-curriculum { padding: 0; overflow: hidden; }
+
+.path-curriculum-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.path-curriculum-head h2 { font-size: 16px; }
+.path-curriculum-head p { margin-top: 4px; color: var(--muted-2); font-size: 11px; }
+.path-curriculum-count {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.path-steps { margin: 0; padding: 0; list-style: none; }
+
+.path-step + .path-step { border-top: 1px solid var(--line-soft); }
+
+.path-step a {
+  display: grid;
+  grid-template-columns: 30px 38px minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px;
+  transition: background 130ms var(--ease);
+}
+
+.path-step a:hover { background: var(--surface-2); }
+
+.path-step-index {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.path-step-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.path-step-icon svg { width: 15px; height: 15px; }
+.path-step a:hover .path-step-icon { border-color: var(--red-line); color: var(--red-bright); }
+
+.path-step-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.path-step-body strong { color: var(--white); font-size: 13px; font-weight: 600; }
+.path-step-meta { color: var(--muted-2); font-size: 10px; }
+.path-step-xp {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.path-step-state { display: grid; place-items: center; color: var(--muted-2); }
+.path-step-state svg { width: 14px; height: 14px; }
+.path-step.is-solved .path-step-state { color: var(--red-bright); }
+.path-step.is-solved .path-step-index { color: var(--red-bright); }
+.path-step.is-solved .path-step-body strong { color: var(--muted); }
+
+.path-progress-card { padding: 20px 18px 18px; text-align: center; }
+
+.path-ring { position: relative; display: grid; place-items: center; width: 132px; height: 132px; margin: 0 auto 10px; }
+.path-ring svg { display: block; width: 132px; height: 132px; }
+.path-ring circle { fill: none; stroke-width: 7; }
+.path-ring-track { stroke: var(--line-soft); }
+.path-ring-fill { stroke: var(--red-bright); stroke-linecap: round; }
+
+.path-ring > span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.path-ring strong { color: var(--white); font-family: var(--font-display); font-size: 26px; line-height: 1; }
+.path-ring small { color: var(--muted-2); font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; }
+
+.path-progress-rows { display: flex; flex-direction: column; margin: 12px 0 14px; border-top: 1px solid var(--line-soft); }
+.path-progress-rows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--muted-2);
+  font-size: 10.5px;
+}
+.path-progress-rows strong { color: var(--white); font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; }
+
+.path-progress-note { margin-top: 11px; color: var(--muted-2); font-size: 10px; line-height: 1.55; text-align: left; }
+
+.path-about .prose { font-size: 12px; }
+.path-mix { display: flex; flex-direction: column; margin-top: 14px; border-top: 1px solid var(--line-soft); }
+.path-mix-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--muted-2);
+  font-size: 10.5px;
+}
+.path-mix-row svg { width: 13px; height: 13px; color: var(--red-bright); }
+.path-mix-row strong { margin-left: auto; color: var(--white); font-family: var(--font-mono); font-weight: 500; }
+
+.path-owner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.path-owner-glyph {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border: 1px solid var(--red-line);
+  border-radius: 50%;
+  background: var(--red-soft);
+  color: var(--red-bright);
+}
+.path-owner-glyph svg { width: 15px; height: 15px; }
+.path-owner > div { display: flex; flex-direction: column; }
+.path-owner strong { color: var(--white); font-size: 11.5px; }
+.path-owner span { color: var(--muted-2); font-size: 9.5px; }
+
+.related-card .path-owner-glyph { border-radius: 8px; }
+
+@media (max-width: 980px) {
+  .path-aside { position: static; }
+}
+
+@media (max-width: 620px) {
+  .path-hero { align-items: flex-start; }
+  .path-hero-mark { width: 68px; height: 68px; }
+  .path-hero-mark.is-img img { width: 68px; height: 68px; }
+  .path-hero-mark .track-glyph { width: 64px; height: 64px; }
+  .path-hero-mark .track-glyph svg { width: 28px; height: 28px; }
+  .path-hero-copy { flex: 1 1 100%; }
+  .path-actions { width: 100%; }
+  .path-actions .btn { flex: 1; }
+  .path-step a { grid-template-columns: 24px 32px minmax(0, 1fr) 16px; gap: 9px; padding: 12px 14px; }
+  .path-step-xp { display: none; }
+  .path-step-body strong { font-size: 12px; }
+  .path-curriculum-head { padding: 16px 14px 12px; }
+}

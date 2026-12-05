@@ -28,12 +28,9 @@
     const iconName = TRACK_ICONS[item.icon] || "route";
     const tone = "tone-" + (item.accent === "amber" || item.accent === "bone" ? item.accent : "blood");
     const pct = S.percent(item.solvedCount, item.labCount);
-    const labs = item.labs || [];
     const isPath = kind === "path";
-    const href = isPath
-      ? (labs[0] ? S.labHref(labs[0]) : "labs.html")
-      : "labs.html?track=" + encodeURIComponent(item.slug);
-    const action = isPath ? "Start path" : "Open track";
+    const href = (isPath ? "path/" : "module/") + encodeURIComponent(item.slug);
+    const action = isPath ? "Open path" : "Open module";
     const art = item.image
       ? '<img src="' + S.escape(item.image) + '" alt="" loading="lazy" decoding="async">'
       : '<span class="track-glyph" aria-hidden="true">' + S.icon(iconName) + "</span>";

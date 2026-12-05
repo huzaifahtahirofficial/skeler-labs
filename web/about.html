@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=32">
+  <link rel="stylesheet" href="assets/css/app.css?v=33">
 </head>
 <body>
   <main class="page" id="page">
@@ -237,7 +237,12 @@
               <tr><td class="ep"><span class="method get">GET</span><code>/api/labs</code></td><td>Filterable catalog</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}</code></td><td>Briefing, hints and tracks</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}/download</code></td><td>Artifact redirect or manifest, including presigned R2 payloads</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/tracks</code></td><td>Tracks plus your progress</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/tracks</code></td><td>Modules plus your progress, likes and enrollment</td></tr>
+              <tr><td class="ep"><span class="method get">GET</span><code>/api/paths</code></td><td>Learning paths plus your progress</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/tracks/{slug}/like</code></td><td>Toggle a module like</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/tracks/{slug}/enroll</code></td><td>Toggle module enrollment</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/paths/{slug}/like</code></td><td>Toggle a learning-path like</td></tr>
+              <tr><td class="ep"><span class="method post">POST</span><code>/api/paths/{slug}/enroll</code></td><td>Toggle learning-path enrollment</td></tr>
               <tr><td class="ep"><span class="method get">GET</span><code>/api/onboarding</code></td><td>Lab VM flash-card deck</td></tr>
             </tbody>
           </table>
@@ -371,7 +376,7 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=23"></script>
+  <script src="assets/js/core.js?v=24"></script>
   <script src="assets/js/shell.js?v=16"></script>
   <script src="assets/js/about.js?v=14"></script>
 </body>

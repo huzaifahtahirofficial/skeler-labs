@@ -291,7 +291,7 @@
     return tracks.slice(0, 3).map(function (track) {
       const progress = S.percent(track.solvedCount, track.labCount);
       return (
-        '<a class="side-module" href="labs.html?track=' + encodeURIComponent(track.slug) + '">' +
+        '<a class="side-module" href="module/' + encodeURIComponent(track.slug) + '">' +
           '<span class="side-module-icon">' + S.icon(track.icon || "route") + "</span>" +
           '<span class="side-module-body">' +
             '<span class="side-module-top"><strong>' + S.escape(track.title) + "</strong>" +

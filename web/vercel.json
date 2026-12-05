@@ -4,6 +4,8 @@
   "trailingSlash": false,
   "rewrites": [
     { "source": "/lab/:slug", "destination": "/lab.html?slug=:slug" },
+    { "source": "/module/:slug", "destination": "/path.html?kind=track&slug=:slug" },
+    { "source": "/path/:slug", "destination": "/path.html?kind=path&slug=:slug" },
     { "source": "/tracks/:slug", "destination": "/tracks.html?track=:slug" }
   ],
   "headers": [

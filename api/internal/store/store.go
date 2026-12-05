@@ -330,7 +330,21 @@ func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 			}
 		}
 	}
-	return tracks, memberRows.Err()
+	if err := memberRows.Err(); err != nil {
+		return nil, err
+	}
+
+	social, err := s.collectionSocialBySlug(ctx, TrackCollection, clientID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tracks {
+		stat := social[tracks[i].Slug]
+		tracks[i].Likes = stat.likes
+		tracks[i].Liked = stat.liked
+		tracks[i].Enrolled = stat.enrolled
+	}
+	return tracks, nil
 }
 
 // Paths returns the curated learning paths with their ordered lab membership.
@@ -395,7 +409,21 @@ func (s *Store) Paths(ctx context.Context, clientID string) ([]LabPath, error) {
 			}
 		}
 	}
-	return paths, memberRows.Err()
+	if err := memberRows.Err(); err != nil {
+		return nil, err
+	}
+
+	social, err := s.collectionSocialBySlug(ctx, PathCollection, clientID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range paths {
+		stat := social[paths[i].Slug]
+		paths[i].Likes = stat.likes
+		paths[i].Liked = stat.liked
+		paths[i].Enrolled = stat.enrolled
+	}
+	return paths, nil
 }
 
 func (s *Store) Profile(ctx context.Context, clientID string) (Profile, error) {

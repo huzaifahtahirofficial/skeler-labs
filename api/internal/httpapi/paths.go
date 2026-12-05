@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/skelersecurity/skeler-labs/internal/store"
 )
@@ -49,6 +50,99 @@ func (a *API) handleRecommended(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": slides, "total": len(slides)})
+}
+
+/* ------------------------------------------------- public reactions */
+
+// Likes and enrollment are collection reactions, so tracks and paths share the
+// same handlers with the kind fixed by the route.
+func (a *API) handleLikeTrack(w http.ResponseWriter, r *http.Request) {
+	a.toggleCollectionLike(w, r, store.TrackCollection)
+}
+
+func (a *API) handleLikePath(w http.ResponseWriter, r *http.Request) {
+	a.toggleCollectionLike(w, r, store.PathCollection)
+}
+
+func (a *API) handleEnrollTrack(w http.ResponseWriter, r *http.Request) {
+	a.toggleCollectionEnrollment(w, r, store.TrackCollection)
+}
+
+func (a *API) handleEnrollPath(w http.ResponseWriter, r *http.Request) {
+	a.toggleCollectionEnrollment(w, r, store.PathCollection)
+}
+
+func (a *API) toggleCollectionLike(w http.ResponseWriter, r *http.Request, kind store.CollectionKind) {
+	client := clientID(r)
+	if client == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized",
+			"Enable browser storage or sign in to like a module.")
+		return
+	}
+	slug, ok := a.reactionSlug(w, r)
+	if !ok {
+		return
+	}
+	if ok, retry := a.limiter.allow("like:"+client, 120, time.Hour); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many reactions. Try again later.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	likes, liked, err := a.store.ToggleCollectionLike(ctx, kind, slug, client)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "That collection no longer exists.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"likes": likes, "liked": liked})
+}
+
+func (a *API) toggleCollectionEnrollment(w http.ResponseWriter, r *http.Request, kind store.CollectionKind) {
+	client := clientID(r)
+	if client == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized",
+			"Enable browser storage or sign in to enroll in a module.")
+		return
+	}
+	slug, ok := a.reactionSlug(w, r)
+	if !ok {
+		return
+	}
+	if ok, retry := a.limiter.allow("enroll:"+client, 60, time.Hour); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many enrollment changes. Try again later.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	enrolled, err := a.store.ToggleCollectionEnrollment(ctx, kind, slug, client)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "That collection no longer exists.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"enrolled": enrolled})
+}
+
+func (a *API) reactionSlug(w http.ResponseWriter, r *http.Request) (string, bool) {
+	slug := strings.TrimSpace(r.PathValue("slug"))
+	if !slugPattern.MatchString(slug) {
+		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid collection slug.")
+		return "", false
+	}
+	return slug, true
 }
 
 /* ------------------------------------------------------------ admin: tracks */

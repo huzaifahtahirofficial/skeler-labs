@@ -316,6 +316,9 @@ type Track struct {
 	Accent      string     `json:"accent"`
 	LabCount    int        `json:"labCount"`
 	SolvedCount int        `json:"solvedCount"`
+	Likes       int        `json:"likes"`
+	Liked       bool       `json:"liked"`
+	Enrolled    bool       `json:"enrolled"`
 	Labs        []TrackLab `json:"labs"`
 }
 
@@ -343,6 +346,9 @@ type LabPath struct {
 	Accent      string       `json:"accent"`
 	LabCount    int          `json:"labCount"`
 	SolvedCount int          `json:"solvedCount"`
+	Likes       int          `json:"likes"`
+	Liked       bool         `json:"liked"`
+	Enrolled    bool         `json:"enrolled"`
 	Labs        []LabPathLab `json:"labs"`
 }
 

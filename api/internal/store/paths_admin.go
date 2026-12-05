@@ -15,14 +15,15 @@ var ErrInvalidCollectionLab = errors.New("unknown lab in collection")
 // CollectionKind names the table pair behind a track or learning path. Only
 // these fixed values are interpolated into SQL, never caller input.
 type CollectionKind struct {
+	Kind         string
 	Table        string
 	MemberTable  string
 	MemberColumn string
 }
 
 var (
-	TrackCollection = CollectionKind{"tracks", "track_labs", "track_id"}
-	PathCollection  = CollectionKind{"lab_paths", "lab_path_labs", "path_id"}
+	TrackCollection = CollectionKind{"track", "tracks", "track_labs", "track_id"}
+	PathCollection  = CollectionKind{"path", "lab_paths", "lab_path_labs", "path_id"}
 )
 
 const adminCollectionColumns = `
@@ -161,6 +162,13 @@ func (s *Store) AdminDeleteCollection(ctx context.Context, kind CollectionKind, 
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
+	}
+	for _, table := range []string{"collection_likes", "collection_enrollments"} {
+		if _, err := s.pool.Exec(ctx, fmt.Sprintf(
+			`delete from %s where kind = $1 and collection_id::text = $2`, table),
+			kind.Kind, id); err != nil {
+			return fmt.Errorf("clean %s: %w", table, err)
+		}
 	}
 	return nil
 }

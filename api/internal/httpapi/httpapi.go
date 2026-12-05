@@ -115,7 +115,11 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/lab-sessions/{id}", a.requireAuth(a.handleGetLabSession))
 	mux.HandleFunc("DELETE /api/lab-sessions/{id}", a.requireAuth(a.handleStopLabSession))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
+	mux.HandleFunc("POST /api/tracks/{slug}/like", a.handleLikeTrack)
+	mux.HandleFunc("POST /api/tracks/{slug}/enroll", a.handleEnrollTrack)
 	mux.HandleFunc("GET /api/paths", a.handlePaths)
+	mux.HandleFunc("POST /api/paths/{slug}/like", a.handleLikePath)
+	mux.HandleFunc("POST /api/paths/{slug}/enroll", a.handleEnrollPath)
 	mux.HandleFunc("GET /api/recommended", a.handleRecommended)
 	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
@@ -284,7 +288,11 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/labs/{slug}/download",
 			"POST /api/labs/{slug}/download-ticket (bearer)",
 			"GET /api/tracks",
+			"POST /api/tracks/{slug}/like (client)",
+			"POST /api/tracks/{slug}/enroll (client)",
 			"GET /api/paths",
+			"POST /api/paths/{slug}/like (client)",
+			"POST /api/paths/{slug}/enroll (client)",
 			"GET /api/recommended",
 			"GET /api/seasons",
 			"GET /api/plans",
