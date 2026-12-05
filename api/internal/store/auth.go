@@ -458,14 +458,15 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 func (s *Store) AdminUpdateUser(ctx context.Context, id, role, status, plan string, planExpiresAt *time.Time) (User, error) {
 	tag, err := s.pool.Exec(ctx, `
 		update users
-		   set role = $2, status = $3, plan = $4, plan_expires_at = $5,
+		   set role = $2, status = $3, plan = $4, plan_expires_at = $5::timestamptz,
 		       plan_tier = case
-		           when $4 <> 'premium' then 'free'
+		           when $4::text <> 'premium' then 'free'
 		           when plan_tier = 'squad' and subscription_ends_at is not null
 		                and subscription_ends_at > now() then 'squad'
 		           else 'pro' end,
-		       payment_status = case when $4 = 'premium' then 'active' else 'none' end,
-		       subscription_ends_at = case when $4 = 'premium' then $5 else null end,
+		       payment_status = case when $4::text = 'premium' then 'active' else 'none' end,
+		       subscription_ends_at = case
+		           when $4::text = 'premium' then $5::timestamptz else null end,
 		       updated_at = now()
 		 where id::text = $1`,
 		id, role, status, plan, planExpiresAt,
