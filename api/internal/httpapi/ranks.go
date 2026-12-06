@@ -9,9 +9,10 @@ import (
 	"github.com/skelersecurity/skeler-labs/internal/store"
 )
 
-// handleAdminRanks lists the whole ladder in order, including each rank's
-// level milestones and the override assigned to it (if any).
-func (a *API) handleAdminRanks(w http.ResponseWriter, r *http.Request) {
+// handleRanks lists the whole ladder in order, including each rank's level
+// milestones and its icon artwork. The same payload backs the public ladder
+// and the admin Ranks tab.
+func (a *API) handleRanks(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 

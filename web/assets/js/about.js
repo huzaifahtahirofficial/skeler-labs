@@ -1,32 +1,12 @@
 /* ==========================================================================
    Skeler Labs — about.js
-   Fills live values into the static manual: API base, status and examples.
+   Fills live values into the static manual: plan prices and platform status.
    ========================================================================== */
 (function () {
   "use strict";
 
   const S = window.Skeler;
   S.mountShell("manual", { public: true });
-
-  document.querySelectorAll("[data-api-base]").forEach(function (el) {
-    el.textContent = S.apiBase;
-  });
-
-  const exampleEl = document.querySelector("[data-api-example]");
-  if (exampleEl) {
-    exampleEl.textContent =
-      "# sign in and keep the 30-day bearer token\n" +
-      "TOKEN=$(curl -s -X POST " + S.apiBase + "/api/auth/login \\\n" +
-      "  -H 'Content-Type: application/json' \\\n" +
-      "  -d '{\"email\":\"you@example.com\",\"password\":\"...\"}' | jq -r .token)\n\n" +
-      "# catalog (public)\n" +
-      "curl -s '" + S.apiBase + "/api/labs?type=challenge'\n\n" +
-      "# submit a flag (authenticated)\n" +
-      "curl -s -X POST " + S.apiBase + "/api/labs/bone-vault/submit \\\n" +
-      "  -H \"Authorization: Bearer $TOKEN\" \\\n" +
-      "  -H 'Content-Type: application/json' \\\n" +
-      "  -d '{\"flag\":\"SKLER{...}\"}'";
-  }
 
   const copyBtn = document.querySelector("[data-copy-flag]");
   if (copyBtn) {
@@ -39,15 +19,22 @@
     });
   }
 
-  const copyBaseBtn = document.querySelector("[data-copy-base]");
-  if (copyBaseBtn) {
-    copyBaseBtn.addEventListener("click", function () {
-      S.copyText(S.apiBase).then(function () {
-        S.toast("API base URL copied.", "ok");
-      }).catch(function () {
-        S.toast("Could not copy the base URL.", "warn");
+  async function planPrices() {
+    const targets = document.querySelectorAll("[data-plan-price]");
+    if (!targets.length) return;
+    try {
+      const data = await S.api("/api/plans");
+      const items = Array.isArray(data.items) ? data.items : [];
+      const bySlug = {};
+      items.forEach(function (item) { bySlug[item.slug] = item; });
+      targets.forEach(function (el) {
+        const plan = bySlug[el.getAttribute("data-plan-price")];
+        if (!plan || !plan.pricePkr) return;
+        el.textContent = S.formatCount(plan.pricePkr) + " PKR";
       });
-    });
+    } catch (err) {
+      // Static prices stay in place when the API is unreachable.
+    }
   }
 
   async function status() {
@@ -74,5 +61,36 @@
     }
   }
 
+  async function rankIcons() {
+    const targets = document.querySelectorAll("[data-rank-icon]");
+    if (!targets.length) return;
+    let byRank = {};
+    try {
+      const data = await S.api("/api/ranks");
+      (data.items || []).forEach(function (item) {
+        if (item.rank && item.iconUrl) byRank[item.rank] = item.iconUrl;
+      });
+    } catch (err) {
+      return;
+    }
+    targets.forEach(function (el) {
+      const url = byRank[el.getAttribute("data-rank-icon")];
+      if (!url) return;
+      const glyph = el.firstElementChild;
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.addEventListener("error", function () {
+        if (glyph) el.replaceChildren(glyph);
+      });
+      el.classList.add("is-art");
+      el.replaceChildren(img);
+    });
+  }
+
+  planPrices();
+  rankIcons();
   status();
 })();

@@ -109,7 +109,7 @@
           '<div class="foot-links">' +
             '<a href="/about">Manual</a>' +
             '<a href="/account">Account</a>' +
-            '<a href="/about#api">API</a>' +
+            '<a href="/leaderboard">Leaderboard</a>' +
           "</div>" +
         "</div>" +
       "</aside>"
@@ -187,7 +187,7 @@
         '<a href="/tracks">Modules</a>' +
         '<a href="/universities">Universities</a>' +
         '<a href="/account">Account</a>' +
-        '<a href="/about#api">API</a>' +
+        '<a href="/leaderboard">Leaderboard</a>' +
       "</div>"
     );
   }

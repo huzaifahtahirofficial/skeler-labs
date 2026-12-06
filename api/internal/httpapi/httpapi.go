@@ -136,6 +136,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/subscription/squad-invites", a.requireAuth(a.handleSquadInvites))
 	mux.HandleFunc("GET /api/profile", a.requireAuth(a.handleProfile))
 	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
+	mux.HandleFunc("GET /api/ranks", a.handleRanks)
 
 	mux.HandleFunc("POST /api/auth/register", a.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
@@ -192,7 +193,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("PUT /api/admin/avatars/{id}", a.requireAdmin(a.handleAdminUpdateAvatar))
 	mux.HandleFunc("DELETE /api/admin/avatars/{id}", a.requireAdmin(a.handleAdminDeleteAvatar))
 
-	mux.HandleFunc("GET /api/admin/ranks", a.requireAdmin(a.handleAdminRanks))
+	mux.HandleFunc("GET /api/admin/ranks", a.requireAdmin(a.handleRanks))
 	mux.HandleFunc("PUT /api/admin/ranks/{rank}", a.requireAdmin(a.handleAdminSetRankIcon))
 	mux.HandleFunc("DELETE /api/admin/ranks/{rank}", a.requireAdmin(a.handleAdminClearRankIcon))
 
@@ -317,6 +318,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/subscription/squad-invites (bearer)",
 			"GET /api/profile (bearer)",
 			"GET /api/leaderboard",
+			"GET /api/ranks",
 			"POST /api/labs/{slug}/submit (bearer)",
 			"POST /api/labs/{slug}/complete (bearer)",
 			"POST /api/labs/{slug}/rate (bearer)",

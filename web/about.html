@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Manual · Skeler Labs</title>
-  <meta name="description" content="The Skeler Labs field manual: delivery types, accounts and sessions, XP, streaks, flag format, live status and the JSON API that powers the platform.">
+  <meta name="description" content="The Skeler Labs field manual: rank ladder, weekly drops, plans and fair use, hosted lab queues, university and corporate boards, flag format and live status.">
   <meta name="theme-color" content="#08080b">
   <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=33">
+  <link rel="stylesheet" href="assets/css/app.css?v=37">
 </head>
 <body>
   <main class="page" id="page">
@@ -28,14 +28,14 @@
           recorded against your operator account.
         </p>
         <div class="manual-facts" aria-label="Manual at a glance">
-          <span><span data-icon="layers"></span>3 delivery types</span>
-          <span><span data-icon="flag"></span>SKLER{...} flags</span>
-          <span><span data-icon="clock"></span>30-day sessions</span>
+          <span><span data-icon="trophy"></span>8 rank bands</span>
+          <span><span data-icon="calendar"></span>Monday drops</span>
+          <span><span data-icon="clock"></span>50 h fair use</span>
         </div>
       </div>
       <div class="head-actions">
-        <a class="btn" href="labs.html"><span data-icon="layers"></span>Open catalog</a>
-        <a class="btn btn-primary" href="lab.html?slug=bone-vault">Open Bone Vault<span data-icon="arrowRight"></span></a>
+        <a class="btn" href="/labs"><span data-icon="layers"></span>Open catalog</a>
+        <a class="btn btn-primary" href="/leaderboard">Find your rank<span data-icon="arrowRight"></span></a>
       </div>
     </div>
 
@@ -46,22 +46,22 @@
           <h2 id="kit-title">Pick your entry point.</h2>
         </div>
         <p>
-          Three mascots, three delivery types. The sticker on a lab card is the same signal:
+          Three stickers, three delivery types. The sticker on a lab card is the same signal:
           recon path, hosted range, or an appliance you take home.
         </p>
       </div>
       <div class="sticker-rail">
-        <a class="sticker-card" href="tracks.html">
-          <span class="sticker-art explorer"><img src="assets/img/skully-explorer.webp" width="2000" height="2000" decoding="sync" alt="Skully the skeleton explorer holding a compass and lantern"></span>
+        <a class="sticker-card" href="/tracks">
+          <span class="sticker-art explorer is-poster"><img src="/assets/img/skella-explore.webp" width="500" height="500" decoding="async" alt="Skella the pink-haired skeleton explorer holding a glowing map"></span>
           <span class="sticker-body">
             <span class="sticker-kicker"><span data-icon="radar"></span>Guided paths</span>
-            <strong>Skully Explorer</strong>
+            <strong>Skella Explorer</strong>
             <span class="sticker-copy">Maps the route through tracks so you stop guessing what to hack next.</span>
             <span class="sticker-go">Follow a track<span data-icon="arrowRight"></span></span>
           </span>
         </a>
-        <a class="sticker-card" href="labs.html?type=hosted">
-          <span class="sticker-art infrastructure"><img src="assets/img/skully-infrastructure.webp" width="2000" height="2000" decoding="sync" alt="Skully wiring together a rack of servers and monitors"></span>
+        <a class="sticker-card" href="/labs?type=hosted">
+          <span class="sticker-art infrastructure is-poster"><img src="/assets/img/skeler-infrastructure.webp" width="500" height="500" decoding="async" alt="A server rack behind a glowing security shield"></span>
           <span class="sticker-body">
             <span class="sticker-kicker"><span data-icon="server"></span>Hosted ranges</span>
             <strong>Infrastructure</strong>
@@ -69,8 +69,8 @@
             <span class="sticker-go">Browse hosted labs<span data-icon="arrowRight"></span></span>
           </span>
         </a>
-        <a class="sticker-card" href="labs.html?type=download">
-          <span class="sticker-art holding"><img src="assets/img/skully-holding-lab.webp" width="2000" height="2000" decoding="sync" alt="Skully sitting down and holding a small lab appliance"></span>
+        <a class="sticker-card" href="/labs?type=download">
+          <span class="sticker-art holding"><img src="/assets/img/skully-holding-lab.webp" width="2000" height="2000" decoding="sync" alt="Skully sitting down and holding a small lab appliance"></span>
           <span class="sticker-body">
             <span class="sticker-kicker"><span data-icon="box"></span>Take-home labs</span>
             <strong>Skully Holding a Lab</strong>
@@ -106,7 +106,7 @@
             <div><span>Runs on</span><strong>Your hardware</strong></div>
             <div><span>Flags</span><strong>User + root</strong></div>
           </div>
-          <a class="delivery-link" href="labs.html?type=download">Browse downloads<span data-icon="arrowRight"></span></a>
+          <a class="delivery-link" href="/labs?type=download">Browse downloads<span data-icon="arrowRight"></span></a>
         </article>
 
         <article class="card delivery-card">
@@ -125,7 +125,7 @@
             <div><span>Hosting</span><strong>Third party or Skeler</strong></div>
             <div><span>Flags</span><strong>Per environment</strong></div>
           </div>
-          <a class="delivery-link" href="labs.html?type=hosted">Browse hosted labs<span data-icon="arrowRight"></span></a>
+          <a class="delivery-link" href="/labs?type=hosted">Browse hosted labs<span data-icon="arrowRight"></span></a>
         </article>
 
         <article class="card delivery-card">
@@ -144,7 +144,7 @@
             <div><span>Attempts</span><strong>8 per minute</strong></div>
             <div><span>Reward</span><strong>XP + streak</strong></div>
           </div>
-          <a class="delivery-link" href="labs.html?type=challenge">Browse challenges<span data-icon="arrowRight"></span></a>
+          <a class="delivery-link" href="/labs?type=challenge">Browse challenges<span data-icon="arrowRight"></span></a>
         </article>
       </div>
       <p class="section-note">
@@ -195,11 +195,10 @@
           <button class="btn btn-sm" type="button" data-copy-flag><span data-icon="copy"></span>Copy demo flag</button>
         </div>
         <p class="form-hint">
-          The seeded Bone Vault challenge uses this flag. Submit it from the lab page to test XP end
-          to end. Replace it with a fresh hash before publishing a real challenge. Dual-flag labs
-          use two independent hashes — a user flag and a root flag in the same format.
+          The seeded Bone Vault challenge uses this flag, so you can test the format end to end.
+          Dual-flag labs use two independent hashes — a user flag and a root flag in the same format.
         </p>
-        <a class="btn btn-sm flag-open" href="lab.html?slug=bone-vault"><span data-icon="flag"></span>Open Bone Vault<span data-icon="arrowRight"></span></a>
+        <a class="btn btn-sm flag-open" href="/lab?slug=bone-vault"><span data-icon="flag"></span>Open Bone Vault<span data-icon="arrowRight"></span></a>
       </div>
       <ul class="flag-rules">
         <li><span data-icon="check"></span>Whitespace is trimmed, case is not.</li>
@@ -210,149 +209,278 @@
       </ul>
     </section>
 
-    <section class="section api-section" id="api" aria-labelledby="api-title">
+    <section class="section" id="ranks" aria-labelledby="ranks-title">
       <div class="section-head">
         <div>
-          <span class="eyebrow">Reference</span>
-          <h2 id="api-title">JSON API</h2>
+          <span class="eyebrow">Progression</span>
+          <h2 id="ranks-title">Eight ranks. Three grades each.</h2>
         </div>
-        <div class="api-base">
-          <span>Base URL</span>
-          <code data-api-base>http://localhost:8080</code>
-          <button class="api-copy" type="button" data-copy-base aria-label="Copy API base URL"><span data-icon="copy"></span></button>
-        </div>
+        <a class="btn btn-sm" href="/leaderboard"><span data-icon="trophy"></span>Open leaderboard</a>
       </div>
       <p class="section-lede">
-        All responses are JSON. Catalog reads are public. Profile, solves and submissions require an
-        <code>Authorization: Bearer &lt;token&gt;</code> header from <code>/api/auth/login</code>.
+        Every flag you submit awards XP once per account. XP sets your level, the level sets your
+        rank, and each rank carries three grades — I, II and III. The numbers under each rank are
+        the levels where that grade begins.
       </p>
-
-      <div class="api-groups">
-        <article class="card api-group">
-          <div class="api-group-head"><h3><span data-icon="layers"></span>Catalog</h3><span>Public</span></div>
-          <table class="endpoint-table">
-            <tbody>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/health</code></td><td>Service and database status</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/stats</code></td><td>Catalog counts by delivery</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs</code></td><td>Filterable catalog</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}</code></td><td>Briefing, hints and tracks</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/labs/{slug}/download</code></td><td>Artifact redirect or manifest, including presigned R2 payloads</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/tracks</code></td><td>Modules plus your progress, likes and enrollment</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/paths</code></td><td>Learning paths plus your progress</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/tracks/{slug}/like</code></td><td>Toggle a module like</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/tracks/{slug}/enroll</code></td><td>Toggle module enrollment</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/paths/{slug}/like</code></td><td>Toggle a learning-path like</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/paths/{slug}/enroll</code></td><td>Toggle learning-path enrollment</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/onboarding</code></td><td>Lab VM flash-card deck</td></tr>
-            </tbody>
-          </table>
+      <div class="ladder">
+        <article class="ladder-rung">
+          <span class="ladder-glyph" data-rank-icon="Newbie"><span data-icon="skull"></span></span>
+          <div class="ladder-body">
+            <strong>Newbie</strong>
+            <span class="ladder-grades"><b>I</b> 1 &middot; <b>II</b> 3 &middot; <b>III</b> 5</span>
+          </div>
+          <span class="ladder-no">01</span>
         </article>
-
-        <article class="card api-group">
-          <div class="api-group-head"><h3><span data-icon="fingerprint"></span>Account</h3><span>Session</span></div>
-          <table class="endpoint-table">
-            <tbody>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/auth/register</code></td><td>Create an operator</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/auth/login</code></td><td>Issue a 30-day token</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/auth/me</code></td><td>Current account and role</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/auth/logout</code></td><td>Revoke this session</td></tr>
-              <tr><td class="ep"><span class="method patch">PATCH</span><code>/api/auth/profile</code></td><td>Change your public handle</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/auth/password</code></td><td>Rotate password, revoke sessions</td></tr>
-            </tbody>
-          </table>
+        <article class="ladder-rung">
+          <span class="ladder-glyph" data-rank-icon="Prowler"><span data-icon="radar"></span></span>
+          <div class="ladder-body">
+            <strong>Prowler</strong>
+            <span class="ladder-grades"><b>I</b> 8 &middot; <b>II</b> 11 &middot; <b>III</b> 14</span>
+          </div>
+          <span class="ladder-no">02</span>
         </article>
-
-        <article class="card api-group">
-          <div class="api-group-head"><h3><span data-icon="activity"></span>Progress</h3><span>Bearer</span></div>
-          <table class="endpoint-table">
-            <tbody>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/submit</code></td><td><code>{"flag":"SKLER{...}"}</code> — challenges use one flag</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/submit</code></td><td><code>{"flag":"…","stage":"user"}</code> then <code>"stage":"root"</code></td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/labs/{slug}/session</code></td><td>Start a disposable lab. <code>202</code> while queued</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/lab-sessions/{id}</code></td><td>Poll status, queue position and URL</td></tr>
-              <tr><td class="ep"><span class="method delete">DELETE</span><code>/api/lab-sessions/{id}</code></td><td>Stop a session and free its slot</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/profile</code></td><td>XP, level, streak and solves</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/leaderboard</code></td><td>Top operators and your rank</td></tr>
-            </tbody>
-          </table>
+        <article class="ladder-rung">
+          <span class="ladder-glyph" data-rank-icon="Breaker"><span data-icon="target"></span></span>
+          <div class="ladder-body">
+            <strong>Breaker</strong>
+            <span class="ladder-grades"><b>I</b> 18 &middot; <b>II</b> 22 &middot; <b>III</b> 26</span>
+          </div>
+          <span class="ladder-no">03</span>
         </article>
-
-        <article class="card api-group">
-          <div class="api-group-head"><h3><span data-icon="key"></span>Upgrade</h3><span>Bearer</span></div>
-          <table class="endpoint-table">
-            <tbody>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/plans</code></td><td>Pro pricing, QR, till and note</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/upgrade/voucher</code></td><td>Redeem <code>{"code":"SKELER-…"}</code></td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/upgrade/payment</code></td><td>Upload a receipt screenshot (multipart)</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/upgrade/payments</code></td><td>Your latest payment proofs</td></tr>
-            </tbody>
-          </table>
+        <article class="ladder-rung">
+          <span class="ladder-glyph" data-rank-icon="Operator"><span data-icon="terminal"></span></span>
+          <div class="ladder-body">
+            <strong>Operator</strong>
+            <span class="ladder-grades"><b>I</b> 31 &middot; <b>II</b> 36 &middot; <b>III</b> 41</span>
+          </div>
+          <span class="ladder-no">04</span>
         </article>
-
-        <article class="card api-group">
-          <div class="api-group-head"><h3><span data-icon="lock"></span>Admin</h3><span>Admin only</span></div>
-          <table class="endpoint-table">
-            <tbody>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/users</code></td><td>Account directory</td></tr>
-              <tr><td class="ep"><span class="method patch">PATCH</span><code>/api/admin/users/{id}</code></td><td>Role and account status</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/payments</code></td><td>Review queue (pending, approved, rejected, purged)</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/payments/purge</code></td><td>Force-delete receipts past their 3-business-day window</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/payments/{id}/image</code></td><td>Receipt screenshot (private, 404 after retention)</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/payments/{id}/approve</code></td><td>Grant the months to the account</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/payments/{id}/reject</code></td><td>Reject with a note visible to the operator</td></tr>
-              <tr><td class="ep"><span class="method post">POST</span><code>/api/admin/storage/presign</code></td><td>Signed direct-to-R2 payload upload</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/labs/{slug}/payload</code></td><td>Signed download for a lab's stored payload</td></tr>
-              <tr><td class="ep"><span class="method get">GET</span><code>/api/admin/onboarding</code></td><td>Onboarding deck, including retired cards</td></tr>
-            </tbody>
-          </table>
-          <p class="api-group-note">Administrators see this group; other operators receive <code>403</code>.</p>
+        <article class="ladder-rung">
+          <span class="ladder-glyph" data-rank-icon="Reaper"><span data-icon="flame"></span></span>
+          <div class="ladder-body">
+            <strong>Reaper</strong>
+            <span class="ladder-grades"><b>I</b> 47 &middot; <b>II</b> 53 &middot; <b>III</b> 59</span>
+          </div>
+          <span class="ladder-no">05</span>
+        </article>
+        <article class="ladder-rung">
+          <span class="ladder-glyph" data-rank-icon="Ghost"><span data-icon="fingerprint"></span></span>
+          <div class="ladder-body">
+            <strong>Ghost</strong>
+            <span class="ladder-grades"><b>I</b> 66 &middot; <b>II</b> 73 &middot; <b>III</b> 80</span>
+          </div>
+          <span class="ladder-no">06</span>
+        </article>
+        <article class="ladder-rung">
+          <span class="ladder-glyph" data-rank-icon="Revenant"><span data-icon="spark"></span></span>
+          <div class="ladder-body">
+            <strong>Revenant</strong>
+            <span class="ladder-grades"><b>I</b> 88 &middot; <b>II</b> 96 &middot; <b>III</b> 104</span>
+          </div>
+          <span class="ladder-no">07</span>
+        </article>
+        <article class="ladder-rung is-elite">
+          <span class="ladder-glyph" data-rank-icon="Elite"><span data-icon="trophy"></span></span>
+          <div class="ladder-body">
+            <strong>Elite</strong>
+            <span class="ladder-grades">Lv 113 &middot; 125 &middot; 140<br>shown as #N</span>
+          </div>
+          <span class="ladder-no">08</span>
         </article>
       </div>
-
-      <div class="api-example">
-        <div class="api-example-head">
-          <h3>Quick start</h3>
-          <span class="chip">curl</span>
-        </div>
-        <div class="code-block" data-api-example>Loading example…</div>
+      <div class="ladder-foot">
+        <p>
+          <strong>How the curve works.</strong> Levels get progressively more expensive:
+          <code>xp(L) = 25&middot;(L&minus;1)&sup2; + (L&minus;1)&sup3;</code>. Reaper I opens at
+          level 47 — 150,236 XP. Elite I opens at level 113 — 1,718,528 XP. That is why the top of
+          the ladder stays rare.
+        </p>
+        <ul class="ladder-rules">
+          <li><span data-icon="check"></span>XP is awarded once per lab, per account.</li>
+          <li><span data-icon="check"></span>Hints cost time, never XP.</li>
+          <li><span data-icon="check"></span>A streak counts consecutive weeks with at least one solve; the current week stays open until it ends.</li>
+          <li><span data-icon="check"></span>Elite drops the grade and shows your board position instead, for example Elite #37.</li>
+        </ul>
       </div>
     </section>
 
-    <section class="section" aria-labelledby="demo-title">
+    <section class="section" id="plans" aria-labelledby="plans-title">
       <div class="section-head">
         <div>
-          <span class="eyebrow">Reality check</span>
-          <h2 id="demo-title">This is a demo catalog</h2>
+          <span class="eyebrow">Access</span>
+          <h2 id="plans-title">Drops, plans and the queue.</h2>
+        </div>
+        <span class="results-meta">Prices in PKR &middot; 30-day terms &middot; activated on the account</span>
+      </div>
+
+      <div class="drop-rail" aria-label="How a lab reaches your account">
+        <div class="drop-step">
+          <span class="drop-step-no">01</span>
+          <strong>Drop day</strong>
+          <p>Pro and Squad accounts open a new lab the day it ships.</p>
+        </div>
+        <div class="drop-step">
+          <span class="drop-step-no">02</span>
+          <strong>Next Monday</strong>
+          <p>Free accounts unlock the same lab on the next weekly drop. The lab card shows the exact date.</p>
+        </div>
+        <div class="drop-step">
+          <span class="drop-step-no">03</span>
+          <strong>Early access</strong>
+          <p>Operators can open a scheduled lab early, but a premium lab still needs a Pro ticket — free accounts never get through on an override.</p>
+        </div>
+      </div>
+
+      <div class="plan-grid">
+        <article class="plan-card">
+          <div class="plan-head"><span class="chip">Free</span><span class="plan-price">0 PKR</span></div>
+          <p class="plan-tagline">Everything you need to start climbing.</p>
+          <ul class="plan-list">
+            <li><span data-icon="check"></span>Every challenge and free lab</li>
+            <li><span data-icon="check"></span>Next-Monday unlocks for new drops</li>
+            <li><span data-icon="check"></span>35-minute shared hosted slots, queued when busy</li>
+            <li><span data-icon="check"></span>Rank, streaks and the leaderboard</li>
+          </ul>
+          <a class="plan-link" href="/labs">Browse the catalog<span data-icon="arrowRight"></span></a>
+        </article>
+        <article class="plan-card is-featured">
+          <div class="plan-head"><span class="chip hot">Pro</span><span class="plan-price" data-plan-price="pro">500 PKR</span></div>
+          <p class="plan-tagline">Drop-day access, dedicated machines, the archive.</p>
+          <ul class="plan-list">
+            <li><span data-icon="check"></span>New labs on drop day</li>
+            <li><span data-icon="check"></span>Every retired premium lab, permanently unlocked</li>
+            <li><span data-icon="check"></span>Hints and artifacts included</li>
+            <li><span data-icon="check"></span>2-hour dedicated container, no queue</li>
+            <li><span data-icon="check"></span>50 hours of lab time per month</li>
+          </ul>
+          <a class="plan-link" href="/upgrade">Upgrade to Pro<span data-icon="arrowRight"></span></a>
+        </article>
+        <article class="plan-card">
+          <div class="plan-head"><span class="chip">Squad</span><span class="plan-price" data-plan-price="squad">1,500 PKR</span></div>
+          <p class="plan-tagline">One bill, three Pro accounts.</p>
+          <ul class="plan-list">
+            <li><span data-icon="check"></span>Everything in Pro on your account</li>
+            <li><span data-icon="check"></span>Two one-time invite codes</li>
+            <li><span data-icon="check"></span>Each friend gets 30 days of Pro</li>
+            <li><span data-icon="check"></span>Sold as a shared monthly fair-use pool</li>
+          </ul>
+          <a class="plan-link" href="/upgrade">Compare plans<span data-icon="arrowRight"></span></a>
+        </article>
+      </div>
+
+      <div class="limit-split">
+        <figure class="limit-sticker">
+          <span class="limit-sticker-art"><img src="/assets/img/skully-money.webp" width="500" height="500" loading="lazy" decoding="async" alt="Skully in a hoodie holding a money bag and a coin"></span>
+          <figcaption>
+            <strong>Paid access follows the account.</strong>
+            Buy once and sign in anywhere — the plan is not tied to a device or a browser.
+          </figcaption>
+        </figure>
+        <div class="limit-copy">
+          <h3><span data-icon="server"></span>The queue, in plain terms</h3>
+          <div class="limit-rows">
+            <div><span>Free hosted slot</span><strong>35 min &middot; queued when full</strong></div>
+            <div><span>Queue estimate</span><strong>5 min per position, expires after 2 h</strong></div>
+            <div><span>Pro / Squad machine</span><strong>2 h dedicated &middot; no queue</strong></div>
+            <div><span>Fair use</span><strong>50 h / month, resets on the 1st</strong></div>
+            <div><span>Concurrent labs</span><strong>1 live machine per account</strong></div>
+            <div><span>Start limit</span><strong>6 launches per 10 min</strong></div>
+          </div>
+          <p class="limit-note">
+            Pressing start checks your plan and the lab's access state first. A free slot that is
+            busy queues the request and returns a queue position and estimate; stopping a session
+            frees the slot immediately. Pro accounts skip the shared slots entirely, and a premium
+            lab stays behind a ticket even when an operator opens it early.
+          </p>
+          <h3 class="limit-pay"><span data-icon="receipt"></span>Paying and proof</h3>
+          <p class="limit-note">
+            Pay by QR or into TILL <strong>860008826</strong>, redeem a <code>SKELER-&hellip;</code>
+            voucher, or upload a receipt with its transaction ID. Screenshots are deleted after
+            three business days; the payment record stays for accounting. Refunds are handled
+            manually and only within 48 hours of the payment.
+          </p>
+          <p class="limit-note">
+            A phone number is optional during sign-up. A US or Canada (+1) number can verify with a
+            one-time code and unlock 7 days of Pro; it is never shown to other operators.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="teams" aria-labelledby="teams-title">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Organizations</span>
+          <h2 id="teams-title">Campuses and companies, one board.</h2>
+        </div>
+        <a class="btn btn-sm" href="/universities"><span data-icon="trophy"></span>View the live board</a>
+      </div>
+      <p class="section-lede">
+        Universities and companies are ranked with the same math. An organization is a domain — or
+        up to twelve of them — and membership is a database join on verified email. No rosters,
+        invite links or separate logins.
+      </p>
+      <div class="org-split">
+        <figure class="org-sticker">
+          <span class="org-sticker-art"><img src="/assets/img/skully-university.webp" width="500" height="500" loading="lazy" decoding="async" alt="Skully as a student with a backpack, coffee and university books"></span>
+          <figcaption>
+            <strong>Two badges, one ladder.</strong>
+            The board filters between University and Company; the ranking columns are identical.
+          </figcaption>
+        </figure>
+        <div class="org-copy">
+          <div class="org-cards">
+            <article class="card org-card">
+              <h3><span data-icon="globe"></span>The domain is the roster</h3>
+              <p>Verification is what counts. Once an account verifies an email on a registered domain it joins the organization automatically, and existing accounts attach the moment the domain goes live. Domains are never published.</p>
+            </article>
+            <article class="card org-card">
+              <h3><span data-icon="activity"></span>Respects = member XP</h3>
+              <p>Both boards order by <strong>Respects</strong> — the sum of member XP. Ties break on member count, then name. Every member keeps their own rank, streak and solves; the organization only aggregates them.</p>
+            </article>
+            <article class="card org-card">
+              <h3><span data-icon="cap"></span>Seats are the billing unit</h3>
+              <p>Seats are sold per term, one invoice per seat. A seat is not a shared login. Request seats from the Universities page and the board fills with accounts already on the domain.</p>
+            </article>
+            <article class="card org-card">
+              <h3><span data-icon="building"></span>Corporate teams and campuses</h3>
+              <p>Companies use the same attribution and the same board under a Company badge. Use the filter chips to switch views; SSO, SCIM and private instances are handled as a separate enterprise track.</p>
+            </article>
+          </div>
+          <p class="section-note">
+            The public board shows organization name, country, member count and Respects. It never
+            shows member emails, billing details, seat prices or the domains behind an organization.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="status" aria-labelledby="status-title">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Platform</span>
+          <h2 id="status-title">Static front end. Live API.</h2>
         </div>
       </div>
       <div class="bottom-grid">
         <article class="card info-card">
           <div class="prose">
             <p>
-              Receipt screenshots are kept for three business days (Monday–Friday, Asia/Karachi), then
-              deleted automatically. The payment row itself survives for accounting and audit. Refunds
-              are only possible within 48 hours of the payment.
+              The catalog and your dossier are static assets; accounts, catalog data, sessions and
+              submissions come from the API on Render, backed by Neon Postgres. Download payloads
+              are handed out as short-lived signed links from private object storage.
             </p>
             <p>
-              When the real labs are ready, point the download entries at their artifacts and mark
-              them non-demo. No redeploy is needed — the API reads the row on every request.
+              If the uplink drops, the shell still loads and pages show a degraded state rather than
+              stale numbers. Hosted ranges run on third-party infrastructure we may not operate —
+              the lab briefing always names the provider.
             </p>
           </div>
-          <div class="code-block" style="margin-top:12px"><span class="c">-- publish a real artifact without touching the frontend</span>
-<span class="k">update</span> labs
-   <span class="k">set</span> download_url    = 'https://cdn.example.com/skelera-vm.ova',
-       download_size_mb = 2140,
-       download_sha256  = '&lt;sha256 of the artifact&gt;',
-       is_demo          = false
- <span class="k">where</span> slug = 'skelera-vm';</div>
-          <p class="form-hint" style="margin-top:10px">
-            Full deployment and seeding notes live in the repository README.
-          </p>
         </article>
 
-        <aside class="card status-card" aria-labelledby="status-title">
+        <aside class="card status-card" aria-labelledby="health-title">
           <div class="status-card-head">
-            <h3 id="status-title">Live status</h3>
+            <h3 id="health-title">Live status</h3>
             <span class="status-chip">
               <span class="dot" data-api-dot></span>
               <span data-api-status>Checking</span>
@@ -373,11 +501,12 @@
         </aside>
       </div>
     </section>
+
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=26"></script>
-  <script src="assets/js/shell.js?v=18"></script>
-  <script src="assets/js/about.js?v=14"></script>
+  <script src="assets/js/core.js?v=27"></script>
+  <script src="assets/js/shell.js?v=19"></script>
+  <script src="assets/js/about.js?v=16"></script>
 </body>
 </html>

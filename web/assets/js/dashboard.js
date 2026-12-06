@@ -84,7 +84,7 @@
             '<strong class="rank-name">' + S.escape(S.rankLabel(p)) + "</strong>" +
             '<span class="rank-level">Level <b>' + p.level + "</b></span>" +
           "</div>" +
-          '<span class="rank-crest" aria-hidden="true">' + S.rankInsignia(p, "skull") + "</span>" +
+          '<span class="rank-crest" aria-hidden="true">' + S.rankInsignia(p) + "</span>" +
         "</div>" +
         '<div class="dash-meter-block">' +
           '<div class="dash-meter-label"><span>Next level</span>' +
@@ -303,6 +303,12 @@
     }).join("");
   }
 
+  function rankIconMark(row) {
+    if (!row.rankIcon) return "";
+    return '<img class="side-lb-icon" src="' + S.escape(row.rankIcon) +
+      '" alt="" loading="lazy" decoding="async">';
+  }
+
   function renderLeaderboard(lb) {
     if (!lb || !lb.leaders || !lb.leaders.length) {
       return '<p class="side-empty">Leaderboard unavailable.</p>';
@@ -311,6 +317,7 @@
       return (
         '<a class="side-lb-row' + (row.you ? " is-you" : "") + '" href="leaderboard.html">' +
           '<span class="side-lb-rank">' + String(row.rank).padStart(2, "0") + "</span>" +
+          rankIconMark(row) +
           '<span class="side-lb-name">' + S.escape(row.handle) + "</span>" +
           '<span class="side-lb-xp">' + S.formatCount(row.xp) + "</span>" +
         "</a>"
@@ -321,6 +328,7 @@
       rows +=
         '<a class="side-lb-row is-you" href="leaderboard.html">' +
           '<span class="side-lb-rank">' + String(lb.you.rank).padStart(2, "0") + "</span>" +
+          rankIconMark(lb.you) +
           '<span class="side-lb-name">' + S.escape(lb.you.handle) + ' <span class="side-you">you</span></span>' +
           '<span class="side-lb-xp">' + S.formatCount(lb.you.xp) + "</span>" +
         "</a>";
@@ -530,11 +538,11 @@
         '<div class="dash-id-copy"><span class="eyebrow">Uplink</span>' +
           "<h1>Dashboard unavailable</h1><p class=\"dash-id-meta\">" + S.escape(message) + "</p></div>" +
       "</div>" +
-      '<div class="dash-head-actions"><a class="btn btn-primary btn-sm" href="about.html#api">' +
-        S.icon("terminal") + "Troubleshoot</a></div>";
+      '<div class="dash-head-actions"><a class="btn btn-primary btn-sm" href="/about#status">' +
+        S.icon("activity") + "Platform status</a></div>";
     topEl.innerHTML = "";
     opsEl.innerHTML = S.emptyState("server", "Could not load your operations", message,
-      '<a class="btn btn-primary" href="about.html#api">Check the API</a>');
+      '<a class="btn btn-primary" href="/about#status">Check platform status</a>');
     if (modulesEl) modulesEl.innerHTML = '<p class="side-empty">Unavailable.</p>';
     if (lbEl) lbEl.innerHTML = '<p class="side-empty">Unavailable.</p>';
     headEl.removeAttribute("aria-busy");
@@ -542,17 +550,40 @@
 
   /* ---------------------------------------------------------------- hero slider */
 
-  function heroSlide(slide) {
-    const href = slide.labSlug ? S.labHref({ slug: slide.labSlug }) : "labs.html";
+  // Recommended labs ship a purpose-built 1920x600 banner so the slide can be a
+  // full picture with no cropping. Slides without one fall back to the text card.
+  const HERO_BANNERS = {
+    "web-exposed-backup": "/assets/img/slides/exposed-backup.webp",
+    "openline": "/assets/img/slides/openline.webp",
+    "pixelshop": "/assets/img/slides/pixelshop.webp",
+  };
+
+  function heroSlide(slide, index) {
+    const href = slide.labSlug ? S.labHref({ slug: slide.labSlug }) : "/labs";
     const cta = S.escape(slide.ctaLabel || "Open lab");
+    const banner = slide.bannerUrl || HERO_BANNERS[slide.labSlug] || "";
+    const copy =
+      '<span class="hero-copy">' +
+        (slide.eyebrow ? '<span class="hero-eyebrow">' + S.escape(slide.eyebrow) + "</span>" : "") +
+        '<strong class="hero-title">' + S.escape(slide.title) + "</strong>" +
+        (slide.body ? '<span class="hero-body">' + S.escape(slide.body) + "</span>" : "") +
+        '<span class="hero-cta">' + cta + S.icon("arrowRight") + "</span>" +
+      "</span>";
+
+    if (banner) {
+      return (
+        '<a class="hero-slide is-picture" href="' + href + '" tabindex="-1">' +
+          '<img class="hero-picture" src="' + S.escape(banner) + '" width="1920" height="600" alt="" ' +
+            (index === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"') +
+            ' decoding="async">' +
+          copy +
+        "</a>"
+      );
+    }
+
     return (
       '<a class="hero-slide' + (slide.imageUrl ? "" : " is-text") + '" href="' + href + '" tabindex="-1">' +
-        '<span class="hero-copy">' +
-          (slide.eyebrow ? '<span class="hero-eyebrow">' + S.escape(slide.eyebrow) + "</span>" : "") +
-          '<strong class="hero-title">' + S.escape(slide.title) + "</strong>" +
-          (slide.body ? '<span class="hero-body">' + S.escape(slide.body) + "</span>" : "") +
-          '<span class="hero-cta">' + cta + S.icon("arrowRight") + "</span>" +
-        "</span>" +
+        copy +
         (slide.imageUrl
           ? '<span class="hero-art"><img src="' + S.escape(slide.imageUrl) + '" alt="' +
               S.escape(slide.imageAlt || "") + '" loading="eager" decoding="async"></span>'

@@ -424,8 +424,26 @@
     return profile.rank === "Elite" && position ? base + " #" + position : base;
   }
 
-  // Rank insignia: admin-assigned artwork when present, otherwise the default
-  // stamped glyph. Size and frame come from the calling surface's CSS.
+  // Each rung of the ladder carries the same glyph the Manual uses, so the
+  // dashboard crest reflects the current rank instead of one shared stamp.
+  const RANK_GLYPHS = {
+    Newbie: "skull",
+    Prowler: "radar",
+    Breaker: "target",
+    Operator: "terminal",
+    Reaper: "flame",
+    Ghost: "fingerprint",
+    Revenant: "spark",
+    Elite: "trophy",
+  };
+
+  function rankGlyph(profile) {
+    return (profile && RANK_GLYPHS[profile.rank]) || "skull";
+  }
+
+  // Rank insignia: admin-assigned artwork when present, otherwise the glyph
+  // this rank uses in the ladder. Size and frame come from the calling
+  // surface's CSS.
   function rankInsignia(profile, fallbackName, cls) {
     const url = profile && profile.rankIcon ? String(profile.rankIcon) : "";
     if (url) {
@@ -434,7 +452,7 @@
         '" alt="" loading="lazy" decoding="async">'
       );
     }
-    return icon(fallbackName || "skull", cls);
+    return icon(fallbackName || rankGlyph(profile), cls);
   }
 
   function formatSize(mb) {
