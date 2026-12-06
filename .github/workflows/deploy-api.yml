@@ -68,12 +68,14 @@ jobs:
           if [ -z "$service_id" ]; then
             echo "::error::No Render service named '${service_name}' is visible to this API key."
             echo "Services this key can see:"
-            printf '%s' "$lookup_body" | jq -r '.[]? | "  \(.service.name) (\(.service.id))"' || true
+            printf '%s' "$lookup_body" | jq -r '.[]? | "  \(.service.name) (\(.service.id)) -> \(.service.serviceDetails.url // "no url")"' || true
             echo "If the service has a different name, set a repository variable RENDER_SERVICE_NAME."
             exit 1
           fi
 
-          echo "Resolved ${service_name} -> ${service_id}"
+          service_url=$(printf '%s' "$lookup_body" | jq -r --arg name "$service_name" \
+            '[.[]? | .service | select(.name == $name)][0].serviceDetails.url // empty')
+          echo "Resolved ${service_name} -> ${service_id} (${service_url:-no url})"
 
           response=$(curl -sS -w '\n%{http_code}' -X POST \
             "https://api.render.com/v1/services/${service_id}/deploys" \
