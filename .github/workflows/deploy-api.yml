@@ -42,9 +42,11 @@ jobs:
 
           service_name="${RENDER_SERVICE_NAME:-skeler-labs-api}"
 
+          # Fetch every service the key can see and filter locally. Render's
+          # `name` query only returns exact matches, which hides useful context
+          # when the key belongs to the wrong workspace.
           lookup=$(curl -sS -w '\n%{http_code}' -G \
             "https://api.render.com/v1/services" \
-            --data-urlencode "name=${service_name}" \
             --data-urlencode "limit=100" \
             -H "Authorization: Bearer ${RENDER_API_KEY}" \
             -H "Accept: application/json")
