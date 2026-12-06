@@ -6492,13 +6492,16 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 .hero-slide.is-picture::after { display: none; }
 
+/* Show the whole admin-set banner. A 1920x600 image fills the frame exactly;
+   any other aspect ratio is letterboxed on the dark panel instead of cropped. */
 .hero-picture {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   object-position: center;
+  background: #08080b;
 }
 
 .hero-controls {
@@ -6635,6 +6638,30 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .path-admin-preview { display: flex; align-items: center; gap: 10px; min-height: 54px; }
 .path-admin-preview > span:last-child { color: var(--muted-2); font-size: 10px; line-height: 1.4; }
 
+/* Live 16:5 preview of the slider banner. The whole image is shown, matching
+   how the dashboard renders it. */
+.path-admin-preview.is-banner {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.slide-banner-frame {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 560px;
+  aspect-ratio: 1920 / 600;
+  overflow: hidden;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: #08080b;
+}
+
+.slide-banner-frame img { width: 100%; height: 100%; object-fit: contain; }
+.slide-banner-frame svg { width: 22px; height: 22px; color: var(--muted-2); }
+.slide-banner-note { color: var(--muted-2); font-size: 10px; line-height: 1.4; }
+
 .path-lab-picker {
   margin: 2px 0 0;
   padding: 12px;
@@ -6667,7 +6694,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .hero-art { display: none; }
   .hero-body { font-size: 11.5px; }
   .hero-slide.is-picture { padding: 0; aspect-ratio: auto; }
-  .hero-picture { position: static; height: auto; }
+  .hero-picture { position: static; width: 100%; height: auto; object-fit: contain; }
   .framework-ribbon { padding: 14px 16px; }
   .framework-mark.is-bare { width: 124px; }
   .framework-mark.is-plaque { width: 108px; height: 52px; padding: 6px; }

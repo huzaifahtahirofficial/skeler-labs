@@ -1208,6 +1208,20 @@
     return '<span class="path-admin-thumb is-glyph">' + S.icon(iconName || "route") + "</span>";
   }
 
+  // The dashboard slider is a 1920x600 (16:5) frame that shows the whole image.
+  // Mirror that here so an operator can paste a link and see the real fit.
+  function slideBannerPreview(url, note) {
+    const src = String(url || "").trim();
+    return (
+      '<span class="slide-banner-frame' + (src ? "" : " is-empty") + '">' +
+        (src
+          ? '<img src="' + S.escape(src) + '" alt="" loading="lazy" decoding="async">'
+          : S.icon("box")) +
+      "</span>" +
+      '<span class="slide-banner-note">' + S.escape(note) + "</span>"
+    );
+  }
+
   function renderCollections(kind) {
     const view = collectionState(kind);
     if (!view.el) return;
@@ -1538,14 +1552,13 @@
             '<textarea name="body" rows="3" maxlength="400" placeholder="Two lines on why this lab is worth the next hour.">' +
               S.escape(draft.body) + "</textarea></label>" +
           '<div class="field-row">' +
-            inputField("imageUrl", "Banner image · 1920 × 600", draft.imageUrl,
+            inputField("imageUrl", "Image link · 1920 × 600", draft.imageUrl,
               'maxlength="2048" placeholder="https://…/banner.webp or /assets/img/slides/lab.webp" spellcheck="false"') +
-            inputField("imageAlt", "Banner alt text", draft.imageAlt,
+            inputField("imageAlt", "Image alt text", draft.imageAlt,
               'maxlength="200" placeholder="Skully holding a lab machine"') +
           "</div>" +
-          '<div class="path-admin-preview" data-slide-preview>' +
-            collectionThumb(draft.imageUrl, "box") +
-            "<span>Shown as a pure 1920 × 600 picture on the dashboard, no text overlay.</span>" +
+          '<div class="path-admin-preview is-banner" data-slide-preview>' +
+            slideBannerPreview(draft.imageUrl, "") +
           "</div>" +
           checkField("isActive", "Show in the dashboard carousel", draft.isActive) +
         "</div>" +
@@ -1563,11 +1576,53 @@
     const saveBtn = form.querySelector("[data-slide-save]");
     const preview = form.querySelector("[data-slide-preview]");
     const imageInput = form.querySelector('input[name="imageUrl"]');
+    const previewHelp = "Paste a direct image link. 1920 × 600 fills the slider exactly; other sizes are shown whole, never cropped.";
+    let previewProbe = null;
+
+    function refreshSlidePreview() {
+      if (!imageInput || !preview) return;
+      const url = imageInput.value.trim();
+      if (!url) {
+        preview.innerHTML = slideBannerPreview("", previewHelp);
+        return;
+      }
+      if (url.indexOf("http://") === 0 && window.location.protocol === "https:") {
+        preview.innerHTML = slideBannerPreview("",
+          "Use https:// instead of http:// — browsers block insecure images on the live site.");
+        return;
+      }
+      preview.innerHTML = slideBannerPreview(url, "Checking image size…");
+      if (previewProbe) {
+        previewProbe.onload = null;
+        previewProbe.onerror = null;
+      }
+      const probe = new Image();
+      previewProbe = probe;
+      probe.onload = function () {
+        if (previewProbe !== probe) return;
+        const width = probe.naturalWidth;
+        const height = probe.naturalHeight;
+        let note;
+        if (width === 1920 && height === 600) {
+          note = "1920 × 600 — perfect fit, edge to edge.";
+        } else {
+          const ratio = height ? (width / height).toFixed(2) : "?";
+          note = width + " × " + height + " (" + ratio + ":1) — the whole image is shown and letterboxed. Use 1920 × 600 (16:5) to fill the slide.";
+        }
+        preview.innerHTML = slideBannerPreview(url, note);
+      };
+      probe.onerror = function () {
+        if (previewProbe !== probe) return;
+        preview.innerHTML = slideBannerPreview("",
+          "That link did not load. Use a direct image URL ending in .webp, .png, .jpg or .jpeg.");
+      };
+      probe.src = url;
+    }
+
     if (imageInput) {
-      imageInput.addEventListener("input", function () {
-        preview.innerHTML = collectionThumb(imageInput.value.trim(), "box") +
-          "<span>Shown as a pure 1920 × 600 picture on the dashboard, no text overlay.</span>";
-      });
+      imageInput.addEventListener("input", refreshSlidePreview);
+      imageInput.addEventListener("change", refreshSlidePreview);
+      refreshSlidePreview();
     }
 
     function close() {
