@@ -1392,23 +1392,26 @@ kbd {
 
 .solved-mark svg { width: 10px; height: 10px; }
 
+/* Scale with the 16:5 art panel instead of a fixed pixel box: the glyph stays
+   large on every card width but never clips when a three-column grid gets tight. */
 .lab-art-glyph {
-  --lab-glyph-size: 96px;
   position: absolute;
   right: 22px;
   top: 50%;
   transform: translateY(-50%);
-  color: rgba(255, 255, 255, 0.12);
+  height: 88%;
+  aspect-ratio: 1 / 1;
+  color: rgba(255, 255, 255, 0.32);
 }
 
-.lab-art-glyph svg { width: var(--lab-glyph-size); height: var(--lab-glyph-size); stroke-width: 0.9; }
-.lab-card:hover .lab-art-glyph { color: rgba(229, 27, 35, 0.38); }
+.lab-art-glyph svg { width: 100%; height: 100%; stroke-width: 0.9; }
+.lab-card:hover .lab-art-glyph { color: rgba(229, 27, 35, 0.58); }
 
 /* Admin-set icon link. No frame, no background — the artwork sits directly on
    the card texture. A broken link simply leaves the glyph slot empty. */
 .lab-art-glyph.is-img {
-  width: var(--lab-glyph-size);
-  height: var(--lab-glyph-size);
+  height: 88%;
+  aspect-ratio: 1 / 1;
   background-position: center;
   background-repeat: no-repeat;
   background-size: contain;
@@ -1504,7 +1507,7 @@ kbd {
 
 /* Gated drops: the artwork dims so locked and early labs read differently
    from the playable catalog at a glance. */
-.lab-card.is-gated .lab-art-glyph { color: rgba(229, 27, 35, 0.3); }
+.lab-card.is-gated .lab-art-glyph { color: rgba(229, 27, 35, 0.5); }
 
 .access-mark {
   position: absolute;
@@ -4101,7 +4104,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .api-base { flex-wrap: wrap; padding: 8px 8px 8px 10px; }
   .api-base code { white-space: normal; overflow-wrap: anywhere; }
   .api-group .endpoint-table td:last-child { width: auto; }
-  .lab-art-glyph { --lab-glyph-size: 78px; right: 18px; }
+  .lab-art-glyph { right: 18px; }
   .lab-grid { grid-template-columns: 1fr; }
   .modules-grid { grid-template-columns: 1fr; }
   .modules-grid .module-card:nth-child(3) { display: flex; }
