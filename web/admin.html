@@ -383,6 +383,28 @@
             <p class="muted">Loading vouchers…</p>
           </div>
         </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Price codes</span>
+              <h2>Discount codes</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-discounts-count></span>
+              <button class="btn btn-primary btn-sm" type="button" data-discount-new>New discount</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            A discount lowers the amount owed on a Pro or Squad receipt, by a percentage or a flat
+            PKR amount. The operator applies the code on the upgrade page and the server recomputes
+            the price when the receipt arrives. Each submitted receipt reserves one use; rejecting it
+            returns the use. Pause a code to stop new redemptions without deleting its history.
+          </p>
+          <div class="voucher-list" data-admin-discounts>
+            <p class="muted">Loading discount codes…</p>
+          </div>
+        </div>
       </section>
 
       <section class="admin-view" data-admin-view="users" role="tabpanel" aria-label="Accounts" hidden>

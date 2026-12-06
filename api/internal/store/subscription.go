@@ -27,6 +27,8 @@ type SubscriptionRequest struct {
 	PlanTier      string     `json:"planTier"`
 	Months        int        `json:"months"`
 	AmountPKR     int        `json:"amountPkr"`
+	DiscountCode  string     `json:"discountCode,omitempty"`
+	DiscountPKR   int        `json:"discountPkr"`
 	Method        string     `json:"method"`
 	Reference     string     `json:"reference"`
 	Note          string     `json:"note"`
@@ -51,6 +53,7 @@ type SubscriptionRequestInput struct {
 	PlanTier      string
 	Months        int
 	AmountPKR     int
+	DiscountCode  string
 	Method        string
 	Reference     string
 	Note          string
@@ -61,16 +64,17 @@ type SubscriptionRequestInput struct {
 
 const subscriptionRequestColumns = `
     r.id::text, r.user_id::text, u.email, u.handle, r.plan_tier, r.months,
-    r.amount_pkr, r.method, r.reference, r.note, r.screenshot_url,
-    (r.image_data is not null), r.status, r.review_note, r.reviewed_at,
-    coalesce(r.purge_after, r.created_at), r.purged_at, r.created_at`
+    r.amount_pkr, r.discount_code, r.discount_pkr, r.method, r.reference,
+    r.note, r.screenshot_url, (r.image_data is not null), r.status,
+    r.review_note, r.reviewed_at, coalesce(r.purge_after, r.created_at),
+    r.purged_at, r.created_at`
 
 func scanSubscriptionRequest(row scanner) (SubscriptionRequest, error) {
 	var r SubscriptionRequest
 	err := row.Scan(&r.ID, &r.UserID, &r.Email, &r.Handle, &r.PlanTier, &r.Months,
-		&r.AmountPKR, &r.Method, &r.Reference, &r.Note, &r.ScreenshotURL,
-		&r.HasScreenshot, &r.Status, &r.ReviewNote, &r.ReviewedAt,
-		&r.PurgeAfter, &r.PurgedAt, &r.CreatedAt)
+		&r.AmountPKR, &r.DiscountCode, &r.DiscountPKR, &r.Method, &r.Reference,
+		&r.Note, &r.ScreenshotURL, &r.HasScreenshot, &r.Status, &r.ReviewNote,
+		&r.ReviewedAt, &r.PurgeAfter, &r.PurgedAt, &r.CreatedAt)
 	if err != nil {
 		return r, err
 	}
@@ -87,16 +91,28 @@ func (s *Store) CreateSubscriptionRequest(ctx context.Context, in SubscriptionRe
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	amount := in.AmountPKR
+	discountCode := strings.ToUpper(strings.TrimSpace(in.DiscountCode))
+	discountPKR := 0
+	if discountCode != "" {
+		quote, qerr := consumeDiscount(ctx, tx, discountCode, in.PlanTier, in.Months, in.AmountPKR)
+		if qerr != nil {
+			return SubscriptionRequest{}, qerr
+		}
+		amount = quote.TotalPKR
+		discountPKR = quote.DiscountPKR
+	}
+
 	var id string
 	err = tx.QueryRow(ctx, `
 		insert into subscription_requests
-			(user_id, plan_tier, months, amount_pkr, method, reference, note,
-			 screenshot_url, image_mime, image_data)
-		values ($1::uuid, $2, $3, $4, $5, $6, $7, $8,
-		        nullif($9, ''), $10)
+			(user_id, plan_tier, months, amount_pkr, discount_code, discount_pkr,
+			 method, reference, note, screenshot_url, image_mime, image_data)
+		values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+		        nullif($11, ''), $12)
 		returning id::text`,
-		in.UserID, in.PlanTier, in.Months, in.AmountPKR, in.Method, in.Reference,
-		in.Note, in.ScreenshotURL, in.Mime, in.Image,
+		in.UserID, in.PlanTier, in.Months, amount, discountCode, discountPKR,
+		in.Method, in.Reference, in.Note, in.ScreenshotURL, in.Mime, in.Image,
 	).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -316,10 +332,10 @@ func (s *Store) RejectSubscription(ctx context.Context, requestID, reviewerID, n
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var userID, status string
+	var userID, status, discountCode string
 	err = tx.QueryRow(ctx, `
-		select user_id::text, status from subscription_requests
-		 where id::text = $1 for update`, requestID).Scan(&userID, &status)
+		select user_id::text, status, discount_code from subscription_requests
+		 where id::text = $1 for update`, requestID).Scan(&userID, &status, &discountCode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SubscriptionRequest{}, ErrNotFound
 	}
@@ -341,6 +357,9 @@ func (s *Store) RejectSubscription(ctx context.Context, requestID, reviewerID, n
 		update users set payment_status = 'rejected', updated_at = now()
 		 where id::text = $1 and payment_status = 'pending'`, userID); err != nil {
 		return SubscriptionRequest{}, fmt.Errorf("mark payment rejected: %w", err)
+	}
+	if err := releaseDiscount(ctx, tx, discountCode); err != nil {
+		return SubscriptionRequest{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return SubscriptionRequest{}, fmt.Errorf("commit reject upgrade: %w", err)

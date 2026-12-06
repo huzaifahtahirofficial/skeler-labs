@@ -27,6 +27,7 @@
   let selectedTier = "pro";
   let previewUrl = "";
   let squadInvites = [];
+  let appliedDiscount = null;
 
   if (helpLink) {
     helpLink.href = S.whatsappUrl("Hi Skeler Labs — I need help activating Pro or Squad access.");
@@ -185,6 +186,7 @@
     planEl.querySelectorAll("[data-tier]").forEach(function (button) {
       button.addEventListener("click", function () {
         selectedTier = button.getAttribute("data-tier") || "pro";
+        resetDiscount();
         paintTierSelection();
         renderPayment();
         updateUploadTier();
@@ -244,16 +246,92 @@
     return value >= 1 && value <= 24 ? value : 1;
   }
 
+  function resetDiscount() {
+    appliedDiscount = null;
+    const note = uploadEl && uploadEl.querySelector("[data-proof-discount-note]");
+    if (note) {
+      note.hidden = true;
+      note.innerHTML = "";
+    }
+    const input = uploadEl && uploadEl.querySelector("[data-proof-discount]");
+    if (input) input.value = "";
+  }
+
+  function renderDiscountNote() {
+    const note = uploadEl && uploadEl.querySelector("[data-proof-discount-note]");
+    if (!note) return;
+    if (!appliedDiscount) {
+      note.hidden = true;
+      note.innerHTML = "";
+      return;
+    }
+    note.hidden = false;
+    note.innerHTML =
+      "<span>" + S.icon("check") + " Code <strong>" + S.escape(appliedDiscount.code) +
+        "</strong> saves " + money(appliedDiscount.discountPkr) + "</span>" +
+      '<button type="button" class="btn btn-sm btn-ghost" data-proof-discount-remove>Remove</button>';
+    S.icons(note);
+  }
+
   function updateQuote() {
     const plan = planFor(selectedTier);
     if (!plan) return;
     const months = selectedMonths();
-    const total = (Number(plan.pricePkr) || 0) * months;
+    const base = (Number(plan.pricePkr) || 0) * months;
     const label = months === 1 ? "1 month" : months + " months";
+    const quote = appliedDiscount && appliedDiscount.months === months ? appliedDiscount : null;
+    const total = quote ? quote.totalPkr : base;
     const line = document.querySelector("[data-payment-price-line]");
-    if (line) line.textContent = money(total) + " for " + label + " of " + plan.name;
+    if (line) {
+      line.innerHTML = quote
+        ? "<s>" + money(base) + "</s> " + money(total) + " for " + label + " of " + S.escape(plan.name) +
+          " <em>" + S.escape(quote.code) + "</em>"
+        : S.escape(money(total)) + " for " + label + " of " + S.escape(plan.name);
+    }
     const amount = document.querySelector("[data-proof-amount]");
-    if (amount) amount.textContent = money(total) + " · " + label;
+    if (amount) {
+      amount.innerHTML = quote
+        ? "<s>" + money(base) + "</s> " + money(total) +
+          " <em>" + S.escape(quote.code) + " · −" + money(quote.discountPkr) + "</em>"
+        : money(total) + " · " + label;
+    }
+  }
+
+  async function applyDiscount(rawCode) {
+    const note = uploadEl && uploadEl.querySelector("[data-proof-discount-note]");
+    const input = uploadEl && uploadEl.querySelector("[data-proof-discount]");
+    const button = uploadEl && uploadEl.querySelector("[data-proof-discount-apply]");
+    const msg = uploadEl && uploadEl.querySelector("[data-proof-msg]");
+    const code = String(rawCode || (input ? input.value : "") || "").toUpperCase().trim();
+    if (!code) {
+      if (msg) setMsg(msg, "Enter a discount code first.", "bad");
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Checking…";
+    }
+    try {
+      const data = await S.api("/api/upgrade/discount", {
+        method: "POST",
+        body: JSON.stringify({ code: code, planTier: selectedTier, months: selectedMonths() }),
+      });
+      appliedDiscount = data.quote || null;
+      if (input && appliedDiscount) input.value = appliedDiscount.code;
+      renderDiscountNote();
+      updateQuote();
+      if (msg) setMsg(msg, "", "");
+    } catch (err) {
+      appliedDiscount = null;
+      if (note) renderDiscountNote();
+      updateQuote();
+      if (msg) setMsg(msg, err.message || "That code could not be applied.", "bad");
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Apply code";
+      }
+    }
   }
 
   function updateUploadTier() {
@@ -340,6 +418,7 @@
 
   function renderUpload() {
     if (!uploadEl) return;
+    appliedDiscount = null;
     uploadEl.setAttribute("aria-busy", "false");
     if (!user) {
       uploadEl.innerHTML = authPanel("Verify a payment",
@@ -375,6 +454,15 @@
             '<input type="text" name="reference" maxlength="120" placeholder="Transaction ID" ' +
               'autocomplete="off" data-proof-reference></label>' +
         "</div>" +
+        '<label class="field"><span class="field-label">Discount code <span class="field-opt">optional</span></span>' +
+          '<span class="discount-entry">' +
+            '<input type="text" name="discount" maxlength="40" placeholder="LAUNCH20" autocomplete="off" ' +
+              'spellcheck="false" data-proof-discount>' +
+            '<button class="btn btn-sm" type="button" data-proof-discount-apply>Apply code</button>' +
+          "</span>" +
+          '<span class="field-help">The amount below updates before you pay.</span>' +
+        "</label>" +
+        '<p class="discount-note" data-proof-discount-note hidden></p>' +
         '<label class="field"><span class="field-label">Receipt screenshot</span>' +
           '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" required data-proof-file>' +
           '<span class="field-help">PNG, JPEG or WebP · up to 5 MB · deleted after 3 business days.</span>' +
@@ -576,7 +664,29 @@
     const msg = uploadEl.querySelector("[data-proof-msg]");
     const clear = uploadEl.querySelector("[data-proof-clear]");
 
-    months.addEventListener("change", updateQuote);
+    months.addEventListener("change", function () {
+      updateQuote();
+      if (appliedDiscount) applyDiscount(appliedDiscount.code);
+    });
+
+    const applyBtn = uploadEl.querySelector("[data-proof-discount-apply]");
+    if (applyBtn) applyBtn.addEventListener("click", function () { applyDiscount(); });
+    const discountInput = uploadEl.querySelector("[data-proof-discount]");
+    if (discountInput) {
+      discountInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          applyDiscount();
+        }
+      });
+    }
+    form.addEventListener("click", function (event) {
+      if (event.target.closest("[data-proof-discount-remove]")) {
+        resetDiscount();
+        updateQuote();
+        setMsg(msg, "", "");
+      }
+    });
 
     fileInput.addEventListener("change", function () {
       const file = fileInput.files && fileInput.files[0];
@@ -615,6 +725,7 @@
       body.append("method", form.querySelector("[data-proof-method]").value);
       body.append("reference", form.querySelector("[data-proof-reference]").value.trim());
       body.append("note", form.querySelector("[data-proof-note]").value.trim());
+      if (appliedDiscount) body.append("discount", appliedDiscount.code);
       body.append("screenshot", file);
 
       const original = button.innerHTML;
@@ -627,6 +738,7 @@
         S.toast("Upgrade request submitted for review.", "ok");
         clearPreview();
         form.reset();
+        resetDiscount();
         updateQuote();
         loadHistory();
       } catch (err) {
@@ -645,6 +757,10 @@
         }
         if (err && err.code === "upgrade_pending") {
           S.toast("You already have a request under review.", "warn");
+        }
+        if (err && err.code === "discount_invalid") {
+          resetDiscount();
+          updateQuote();
         }
         setMsg(msg, err.message || "The receipt could not be uploaded. Try again.", "bad");
       } finally {

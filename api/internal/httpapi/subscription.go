@@ -103,6 +103,11 @@ func (a *API) handleRequestUpgrade(w http.ResponseWriter, r *http.Request) {
 			"You already have an upgrade request waiting for review. Wait for an administrator to approve or reject it.")
 		return
 	}
+	if errors.Is(err, store.ErrDiscountInvalid) {
+		writeError(w, http.StatusUnprocessableEntity, "discount_invalid",
+			"That discount code is no longer valid. Remove it and submit the receipt again.")
+		return
+	}
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -130,6 +135,7 @@ func parseUpgradeUpload(w http.ResponseWriter, r *http.Request, input *store.Sub
 	input.Reference = strings.TrimSpace(r.FormValue("reference"))
 	input.Note = strings.TrimSpace(r.FormValue("note"))
 	input.ScreenshotURL = strings.TrimSpace(firstValue(r.FormValue("screenshotUrl"), r.FormValue("screenshot_url")))
+	input.DiscountCode = strings.ToUpper(strings.TrimSpace(firstValue(r.FormValue("discount"), r.FormValue("discountCode"))))
 	if months, ok := parseInt(r.FormValue("months"), 1); ok {
 		input.Months = months
 	}
@@ -181,6 +187,8 @@ func parseUpgradeJSON(w http.ResponseWriter, r *http.Request, input *store.Subsc
 		Note          string `json:"note"`
 		ScreenshotURL string `json:"screenshotUrl"`
 		ScreenshotRaw string `json:"screenshot_url"`
+		Discount      string `json:"discount"`
+		DiscountCode  string `json:"discountCode"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	if err := dec.Decode(&body); err != nil {
@@ -197,6 +205,7 @@ func parseUpgradeJSON(w http.ResponseWriter, r *http.Request, input *store.Subsc
 	input.Reference = strings.TrimSpace(body.Reference)
 	input.Note = strings.TrimSpace(body.Note)
 	input.ScreenshotURL = strings.TrimSpace(firstValue(body.ScreenshotURL, body.ScreenshotRaw))
+	input.DiscountCode = strings.ToUpper(strings.TrimSpace(firstValue(body.Discount, body.DiscountCode)))
 	return true
 }
 

@@ -550,44 +550,32 @@
 
   /* ---------------------------------------------------------------- hero slider */
 
-  // Recommended labs ship a purpose-built 1920x600 banner so the slide can be a
-  // full picture with no cropping. Slides without one fall back to the text card.
-  const HERO_BANNERS = {
-    "web-exposed-backup": "/assets/img/slides/exposed-backup.webp",
-    "openline": "/assets/img/slides/openline.webp",
-    "pixelshop": "/assets/img/slides/pixelshop.webp",
-  };
-
+  // The admin sets one 1920x600 banner per slide, so the dashboard shows the
+  // artwork alone. A slide without a banner falls back to the copy card.
   function heroSlide(slide, index) {
     const href = slide.labSlug ? S.labHref({ slug: slide.labSlug }) : "/labs";
-    const cta = S.escape(slide.ctaLabel || "Open lab");
-    const banner = slide.bannerUrl || HERO_BANNERS[slide.labSlug] || "";
-    const copy =
-      '<span class="hero-copy">' +
-        (slide.eyebrow ? '<span class="hero-eyebrow">' + S.escape(slide.eyebrow) + "</span>" : "") +
-        '<strong class="hero-title">' + S.escape(slide.title) + "</strong>" +
-        (slide.body ? '<span class="hero-body">' + S.escape(slide.body) + "</span>" : "") +
-        '<span class="hero-cta">' + cta + S.icon("arrowRight") + "</span>" +
-      "</span>";
+    const banner = slide.imageUrl || "";
+    const label = S.escape(slide.imageAlt || slide.title || "Recommended lab");
 
     if (banner) {
       return (
-        '<a class="hero-slide is-picture" href="' + href + '" tabindex="-1">' +
-          '<img class="hero-picture" src="' + S.escape(banner) + '" width="1920" height="600" alt="" ' +
+        '<a class="hero-slide is-picture" href="' + href + '" aria-label="' + label + '">' +
+          '<img class="hero-picture" src="' + S.escape(banner) + '" width="1920" height="600" alt="' +
+            label + '" ' +
             (index === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"') +
             ' decoding="async">' +
-          copy +
         "</a>"
       );
     }
 
     return (
-      '<a class="hero-slide' + (slide.imageUrl ? "" : " is-text") + '" href="' + href + '" tabindex="-1">' +
-        copy +
-        (slide.imageUrl
-          ? '<span class="hero-art"><img src="' + S.escape(slide.imageUrl) + '" alt="' +
-              S.escape(slide.imageAlt || "") + '" loading="eager" decoding="async"></span>'
-          : "") +
+      '<a class="hero-slide is-text" href="' + href + '" tabindex="-1">' +
+        '<span class="hero-copy">' +
+          (slide.eyebrow ? '<span class="hero-eyebrow">' + S.escape(slide.eyebrow) + "</span>" : "") +
+          '<strong class="hero-title">' + S.escape(slide.title) + "</strong>" +
+          (slide.body ? '<span class="hero-body">' + S.escape(slide.body) + "</span>" : "") +
+          '<span class="hero-cta">' + S.escape(slide.ctaLabel || "Open lab") + S.icon("arrowRight") + "</span>" +
+        "</span>" +
       "</a>"
     );
   }

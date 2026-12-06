@@ -96,6 +96,9 @@
   const paymentsCountEl = document.querySelector("[data-admin-payments-count]");
   const vouchersEl = document.querySelector("[data-admin-vouchers]");
   const vouchersCountEl = document.querySelector("[data-admin-vouchers-count]");
+  const discountsEl = document.querySelector("[data-admin-discounts]");
+  const discountsCountEl = document.querySelector("[data-admin-discounts-count]");
+  const discountNewBtn = document.querySelector("[data-discount-new]");
   const upgradesEl = document.querySelector("[data-admin-upgrades]");
   const upgradesCountEl = document.querySelector("[data-admin-upgrades-count]");
   const voucherNewBtn = document.querySelector("[data-voucher-new]");
@@ -122,6 +125,7 @@
     subs: [],
     subsStats: null,
     vouchers: [],
+    discounts: [],
     payments: [],
     upgrades: [],
     upgradeShots: {},
@@ -1534,14 +1538,14 @@
             '<textarea name="body" rows="3" maxlength="400" placeholder="Two lines on why this lab is worth the next hour.">' +
               S.escape(draft.body) + "</textarea></label>" +
           '<div class="field-row">' +
-            inputField("imageUrl", "Image URL", draft.imageUrl,
-              'maxlength="2048" placeholder="https://…/slide.webp or /assets/img/art.webp" spellcheck="false"') +
-            inputField("imageAlt", "Image alt text", draft.imageAlt,
+            inputField("imageUrl", "Banner image · 1920 × 600", draft.imageUrl,
+              'maxlength="2048" placeholder="https://…/banner.webp or /assets/img/slides/lab.webp" spellcheck="false"') +
+            inputField("imageAlt", "Banner alt text", draft.imageAlt,
               'maxlength="200" placeholder="Skully holding a lab machine"') +
           "</div>" +
           '<div class="path-admin-preview" data-slide-preview>' +
             collectionThumb(draft.imageUrl, "box") +
-            "<span>Art sits on the dark panel without a frame.</span>" +
+            "<span>Shown as a pure 1920 × 600 picture on the dashboard, no text overlay.</span>" +
           "</div>" +
           checkField("isActive", "Show in the dashboard carousel", draft.isActive) +
         "</div>" +
@@ -1562,7 +1566,7 @@
     if (imageInput) {
       imageInput.addEventListener("input", function () {
         preview.innerHTML = collectionThumb(imageInput.value.trim(), "box") +
-          "<span>Art sits on the dark panel without a frame.</span>";
+          "<span>Shown as a pure 1920 × 600 picture on the dashboard, no text overlay.</span>";
       });
     }
 
@@ -4080,19 +4084,22 @@
   }
 
   async function loadBilling() {
-    if (!paymentsEl && !vouchersEl && !upgradesEl) return;
+    if (!paymentsEl && !vouchersEl && !upgradesEl && !discountsEl) return;
     try {
-      const [payments, vouchers, upgrades] = await Promise.all([
+      const [payments, vouchers, discounts, upgrades] = await Promise.all([
         adminApi("/api/admin/payments"),
         adminApi("/api/admin/vouchers"),
+        discountsEl ? adminApi("/api/admin/discounts") : Promise.resolve({ items: [] }),
         upgradesEl ? adminApi("/api/admin/subscription-requests") : Promise.resolve({ items: [] }),
       ]);
       state.payments = payments.items || [];
       state.vouchers = vouchers.items || [];
+      state.discounts = discounts.items || [];
       state.upgrades = upgrades.items || [];
       state.billingLoaded = true;
       renderPayments();
       renderVouchers();
+      renderDiscounts();
       renderUpgrades();
       updateTabCounts();
       renderOverview();
@@ -4104,6 +4111,9 @@
       }
       if (vouchersEl) {
         vouchersEl.innerHTML = '<p class="muted">Vouchers unavailable. ' + S.escape(err.message || "") + "</p>";
+      }
+      if (discountsEl) {
+        discountsEl.innerHTML = '<p class="muted">Discount codes unavailable. ' + S.escape(err.message || "") + "</p>";
       }
       if (upgradesEl) {
         upgradesEl.innerHTML = '<p class="muted">Upgrade requests unavailable. ' + S.escape(err.message || "") + "</p>";
@@ -4300,6 +4310,237 @@
     }
   }
 
+  /* ------------------------------------------------------- discount codes */
+
+  function discountState(discount) {
+    if (!discount.isActive) return { key: "paused", label: "Paused" };
+    if (discount.expiresAt && new Date(discount.expiresAt).getTime() < Date.now()) {
+      return { key: "expired", label: "Expired" };
+    }
+    if (discount.maxUses > 0 && discount.timesUsed >= discount.maxUses) {
+      return { key: "spent", label: "Fully used" };
+    }
+    return { key: "live", label: "Live" };
+  }
+
+  function discountValue(discount) {
+    return discount.kind === "flat"
+      ? "PKR " + S.formatCount(discount.amountOffPkr) + " off"
+      : discount.percentOff + "% off";
+  }
+
+  function discountScope(discount) {
+    if (discount.planTier === "pro") return "Pro only";
+    if (discount.planTier === "squad") return "Squad only";
+    return "All paid plans";
+  }
+
+  function discountRow(discount) {
+    const stateInfo = discountState(discount);
+    const limit = discount.maxUses;
+    const percent = limit > 0 ? Math.min(100, Math.round((discount.timesUsed / limit) * 100)) : 0;
+    return (
+      '<article class="voucher-item is-' + stateInfo.key + '">' +
+        '<div class="voucher-main">' +
+          '<div class="voucher-code">' +
+            "<code>" + S.escape(discount.code) + "</code>" +
+            '<span class="voucher-value">' + S.escape(discountValue(discount)) + "</span>" +
+          "</div>" +
+          '<div class="voucher-meta">' +
+            (discount.label ? "<span>" + S.escape(discount.label) + "</span>" : "") +
+            "<span>" + discountScope(discount) + "</span>" +
+            "<span>" + discount.timesUsed + " / " + (limit > 0 ? limit : "∞") + " used</span>" +
+            "<span>" + (discount.expiresAt ? "Expires " + S.escape(S.shortDate(discount.expiresAt)) : "No expiry") + "</span>" +
+          "</div>" +
+          (limit > 0 ? '<div class="voucher-bar" aria-hidden="true"><span style="width:' + percent + '%"></span></div>' : "") +
+        "</div>" +
+        '<div class="voucher-actions">' +
+          '<span class="admin-status' + (stateInfo.key === "live" ? " is-live" : "") + '">' +
+            stateInfo.label + "</span>" +
+          '<button class="btn btn-sm" type="button" data-discount-toggle data-id="' +
+            S.escape(discount.id) + '" data-active="' + (discount.isActive ? "false" : "true") + '">' +
+            (discount.isActive ? "Pause" : "Resume") + "</button>" +
+          '<button class="btn btn-sm btn-danger" type="button" data-discount-delete data-id="' +
+            S.escape(discount.id) + '">Delete</button>' +
+        "</div>" +
+      "</article>"
+    );
+  }
+
+  function renderDiscounts() {
+    if (!discountsEl) return;
+    if (discountsCountEl) {
+      const live = state.discounts.filter(function (d) {
+        return discountState(d).key === "live";
+      }).length;
+      discountsCountEl.textContent = state.discounts.length
+        ? live + " live · " + state.discounts.length + " total"
+        : "";
+    }
+    if (!state.discounts.length) {
+      discountsEl.innerHTML = '<p class="muted">No discount codes yet. Create one for a launch, a campus event or a win-back.</p>';
+      return;
+    }
+    discountsEl.innerHTML = state.discounts.map(discountRow).join("");
+  }
+
+  function openDiscountDialog() {
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card" role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title" novalidate>' +
+        '<span class="eyebrow">Price code</span>' +
+        '<h3 id="discount-dialog-title">Create a discount code</h3>' +
+        '<div class="modal-form">' +
+          '<div class="field-row">' +
+            '<label class="field"><span class="field-label">Code</span>' +
+              '<input name="code" maxlength="40" placeholder="LAUNCH20" autocomplete="off" spellcheck="false" required></label>' +
+            '<label class="field"><span class="field-label">Label <span class="field-opt">internal</span></span>' +
+              '<input name="label" maxlength="80" placeholder="Launch week" autocomplete="off"></label>' +
+          "</div>" +
+          '<div class="field-row three">' +
+            '<label class="field"><span class="field-label">Type</span>' +
+              '<select name="kind">' +
+                '<option value="percent" selected>Percent off</option>' +
+                '<option value="flat">Flat PKR off</option>' +
+              "</select></label>" +
+            '<label class="field"><span class="field-label" data-discount-value-label>Percent off</span>' +
+              '<input name="value" type="number" min="1" max="90" step="1" value="10"></label>' +
+            '<label class="field"><span class="field-label">Applies to</span>' +
+              '<select name="planTier">' +
+                '<option value="" selected>All paid plans</option>' +
+                '<option value="pro">Pro only</option>' +
+                '<option value="squad">Squad only</option>' +
+              "</select></label>" +
+          "</div>" +
+          '<div class="field-row">' +
+            '<label class="field"><span class="field-label">Max uses <span class="field-opt">0 = unlimited</span></span>' +
+              '<input name="maxUses" type="number" min="0" max="100000" step="1" value="0"></label>' +
+            '<label class="field"><span class="field-label">Expires <span class="field-opt">optional</span></span>' +
+              '<input name="expiresAt" type="date"></label>' +
+          "</div>" +
+          '<p class="form-hint">The server recomputes the price when the receipt is submitted. ' +
+            "A rejected receipt returns its use.</p>" +
+        "</div>" +
+        '<div class="form-msg" data-discount-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-discount-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-discount-save>Create code</button>' +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = scrim.querySelector("[data-discount-msg]");
+    const saveBtn = scrim.querySelector("[data-discount-save]");
+    const kindSelect = form.querySelector('select[name="kind"]');
+    const valueInput = form.querySelector('input[name="value"]');
+    const valueLabel = form.querySelector("[data-discount-value-label]");
+
+    function syncValueField() {
+      const flat = kindSelect.value === "flat";
+      valueLabel.textContent = flat ? "PKR off" : "Percent off";
+      valueInput.max = flat ? "1000000" : "90";
+      valueInput.value = flat ? "500" : "10";
+    }
+    kindSelect.addEventListener("change", syncValueField);
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-discount-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const code = fieldValue(form, "code").trim().toUpperCase();
+      const kind = kindSelect.value === "flat" ? "flat" : "percent";
+      const value = parseInt(fieldValue(form, "value"), 10) || 0;
+      const maxUses = parseInt(fieldValue(form, "maxUses"), 10) || 0;
+
+      if (!/^[A-Z0-9][A-Z0-9-]{2,39}$/.test(code)) {
+        setMsg(msg, "Use 3–40 letters, digits or dashes, starting with a letter or digit.", "bad");
+        return;
+      }
+      if (kind === "percent" ? value < 1 || value > 90 : value < 1 || value > 1000000) {
+        setMsg(msg, kind === "percent"
+          ? "Percentage must be between 1 and 90."
+          : "Flat discount must be between 1 and 1,000,000 PKR.", "bad");
+        return;
+      }
+      if (maxUses < 0 || maxUses > 100000) {
+        setMsg(msg, "Max uses must be between 0 and 100000.", "bad");
+        return;
+      }
+
+      const payload = {
+        code: code,
+        label: fieldValue(form, "label").trim(),
+        kind: kind,
+        percentOff: kind === "percent" ? value : 0,
+        amountOffPkr: kind === "flat" ? value : 0,
+        planTier: fieldValue(form, "planTier"),
+        maxUses: maxUses,
+        expiresAt: fieldValue(form, "expiresAt"),
+      };
+
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        await adminApi("/api/admin/discounts", { method: "POST", body: JSON.stringify(payload) });
+        close();
+        S.toast("Discount code " + code + " created.", "ok");
+        await loadBilling();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message || "Could not create the discount code.", "bad");
+      }
+    });
+
+    const codeInput = form.querySelector('input[name="code"]');
+    if (codeInput) codeInput.focus();
+  }
+
+  async function toggleDiscount(discount, active) {
+    try {
+      await adminApi("/api/admin/discounts/" + encodeURIComponent(discount.id), {
+        method: "PATCH",
+        body: JSON.stringify({ isActive: active }),
+      });
+      S.toast(active ? "Discount resumed." : "Discount paused.", "ok");
+      await loadBilling();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not update the discount.", "warn");
+    }
+  }
+
+  async function deleteDiscount(discount) {
+    const ok = await confirmDialog({
+      title: "Delete this discount code?",
+      body:
+        "<strong>" + S.escape(discount.code) + "</strong> stops working immediately. " +
+        "Submitted receipts keep the amount that was already quoted.",
+      confirm: "Delete code",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/discounts/" + encodeURIComponent(discount.id), { method: "DELETE" });
+      S.toast("Discount code deleted.", "ok");
+      await loadBilling();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not delete the discount.", "warn");
+    }
+  }
+
   if (paymentsEl) {
     paymentsEl.addEventListener("click", function (event) {
       const open = event.target.closest("[data-proof-open]");
@@ -4365,6 +4606,28 @@
       }
     });
   }
+
+  if (discountsEl) {
+    discountsEl.addEventListener("click", function (event) {
+      const toggle = event.target.closest("[data-discount-toggle]");
+      if (toggle) {
+        const discount = state.discounts.filter(function (d) {
+          return d.id === toggle.getAttribute("data-id");
+        })[0];
+        if (discount) toggleDiscount(discount, toggle.getAttribute("data-active") === "true");
+        return;
+      }
+      const remove = event.target.closest("[data-discount-delete]");
+      if (remove) {
+        const discount = state.discounts.filter(function (d) {
+          return d.id === remove.getAttribute("data-id");
+        })[0];
+        if (discount) deleteDiscount(discount);
+      }
+    });
+  }
+
+  if (discountNewBtn) discountNewBtn.addEventListener("click", openDiscountDialog);
 
   if (voucherNewBtn) voucherNewBtn.addEventListener("click", openVoucherDialog);
   if (billingRefreshBtn) {

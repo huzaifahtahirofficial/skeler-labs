@@ -128,6 +128,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/community", a.handleCommunity)
 	mux.HandleFunc("GET /api/universities", a.handleUniversities)
 	mux.HandleFunc("POST /api/universities/apply", a.handleUniversityApply)
+	mux.HandleFunc("POST /api/upgrade/discount", a.handleQuoteDiscount)
 	mux.HandleFunc("POST /api/upgrade/voucher", a.requireAuth(a.handleRedeemVoucher))
 	mux.HandleFunc("POST /api/upgrade/payment", a.requireAuth(a.handleCreatePayment))
 	mux.HandleFunc("GET /api/upgrade/payments", a.requireAuth(a.handleUserPayments))
@@ -175,6 +176,11 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/admin/vouchers", a.requireAdmin(a.handleAdminCreateVoucher))
 	mux.HandleFunc("PATCH /api/admin/vouchers/{id}", a.requireAdmin(a.handleAdminUpdateVoucher))
 	mux.HandleFunc("DELETE /api/admin/vouchers/{id}", a.requireAdmin(a.handleAdminDeleteVoucher))
+
+	mux.HandleFunc("GET /api/admin/discounts", a.requireAdmin(a.handleAdminDiscounts))
+	mux.HandleFunc("POST /api/admin/discounts", a.requireAdmin(a.handleAdminCreateDiscount))
+	mux.HandleFunc("PATCH /api/admin/discounts/{id}", a.requireAdmin(a.handleAdminUpdateDiscount))
+	mux.HandleFunc("DELETE /api/admin/discounts/{id}", a.requireAdmin(a.handleAdminDeleteDiscount))
 
 	mux.HandleFunc("GET /api/admin/payments", a.requireAdmin(a.handleAdminPayments))
 	mux.HandleFunc("POST /api/admin/payments/purge", a.requireMaintenance(a.handleAdminPurgePayments))
@@ -299,6 +305,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/plans",
 			"GET /api/avatars",
 			"GET /api/onboarding",
+			"POST /api/upgrade/discount",
 			"POST /api/upgrade/voucher (bearer)",
 			"POST /api/upgrade/payment (bearer, multipart)",
 			"GET /api/upgrade/payments (bearer)",
@@ -348,6 +355,10 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/vouchers (bearer)",
 			"PATCH /api/admin/vouchers/{id} (bearer)",
 			"DELETE /api/admin/vouchers/{id} (bearer)",
+			"GET /api/admin/discounts (bearer)",
+			"POST /api/admin/discounts (bearer)",
+			"PATCH /api/admin/discounts/{id} (bearer)",
+			"DELETE /api/admin/discounts/{id} (bearer)",
 			"GET /api/admin/payments (bearer)",
 			"POST /api/admin/payments/purge (bearer)",
 			"POST /api/admin/mail/drain (bearer)",

@@ -5641,6 +5641,35 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 }
 
 .proof-amount { color: var(--white); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.03em; }
+.proof-amount s,
+[data-payment-price-line] s { margin-right: 6px; color: var(--muted-2); }
+.proof-amount em,
+[data-payment-price-line] em {
+  margin-left: 6px;
+  color: var(--red-bright);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.discount-entry { display: flex; align-items: center; gap: 8px; }
+.discount-entry input { flex: 1 1 auto; min-width: 0; }
+.discount-entry .btn { flex: 0 0 auto; }
+
+.discount-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: -2px 0 14px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.discount-note strong { color: var(--white); font-family: var(--font-mono); letter-spacing: 0.04em; }
+.discount-note svg { width: 13px; height: 13px; vertical-align: -2px; }
+.discount-note .btn { margin-left: auto; }
 
 .history-list { display: flex; flex-direction: column; }
 
@@ -6452,8 +6481,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 .hero-slide:hover .hero-art img { transform: translateY(-3px) scale(1.015); }
 
-/* Picture slides use a purpose-built 1920x600 banner, so the full image shows
-   without cropping. The caption sits on the dark left canvas. */
+/* Picture slides are the admin-set 1920x600 banner shown as artwork alone. */
 .hero-slide.is-picture {
   display: block;
   min-height: 0;
@@ -6462,17 +6490,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   background: #08080b;
 }
 
-.hero-slide.is-picture::after {
-  inset: 0;
-  height: auto;
-  background: linear-gradient(
-    90deg,
-    rgba(6, 6, 9, 0.7) 0%,
-    rgba(6, 6, 9, 0.34) 38%,
-    rgba(6, 6, 9, 0) 62%
-  );
-  pointer-events: none;
-}
+.hero-slide.is-picture::after { display: none; }
 
 .hero-picture {
   position: absolute;
@@ -6482,17 +6500,6 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   object-fit: cover;
   object-position: center;
 }
-
-.hero-slide.is-picture .hero-copy {
-  position: absolute;
-  z-index: 2;
-  top: 50%;
-  left: clamp(22px, 4vw, 64px);
-  max-width: min(46%, 720px);
-  transform: translateY(-50%);
-}
-
-.hero-slide.is-picture .hero-title { font-size: clamp(24px, 2.9vw, 38px); }
 
 .hero-controls {
   display: flex;
@@ -6650,8 +6657,6 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .hero-slide { min-height: 210px; padding: 22px 24px; gap: 18px; }
   .hero-art { flex-basis: 190px; height: 164px; }
   .hero-slide.is-picture { min-height: 0; padding: 0; }
-  .hero-slide.is-picture .hero-copy { max-width: 54%; }
-  .hero-slide.is-picture .hero-title { font-size: clamp(20px, 3.4vw, 28px); }
   .framework-ribbon { flex-direction: column; align-items: flex-start; gap: 16px; }
   .framework-marks { gap: 20px; }
 }
@@ -6662,17 +6667,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .hero-art { display: none; }
   .hero-body { font-size: 11.5px; }
   .hero-slide.is-picture { padding: 0; aspect-ratio: auto; }
-  .hero-slide.is-picture::after { display: none; }
   .hero-picture { position: static; height: auto; }
-  .hero-slide.is-picture .hero-copy {
-    position: static;
-    max-width: none;
-    padding: 15px 18px 16px;
-    border-top: 1px solid var(--line-soft);
-    background: #0b0b10;
-    transform: none;
-  }
-  .hero-slide.is-picture .hero-title { font-size: 21px; }
   .framework-ribbon { padding: 14px 16px; }
   .framework-mark.is-bare { width: 124px; }
   .framework-mark.is-plaque { width: 108px; height: 52px; padding: 6px; }
