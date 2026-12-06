@@ -1393,6 +1393,7 @@ kbd {
 .solved-mark svg { width: 10px; height: 10px; }
 
 .lab-art-glyph {
+  --lab-glyph-size: 96px;
   position: absolute;
   right: 22px;
   top: 50%;
@@ -1400,14 +1401,14 @@ kbd {
   color: rgba(255, 255, 255, 0.12);
 }
 
-.lab-art-glyph svg { width: 62px; height: 62px; stroke-width: 1.1; }
+.lab-art-glyph svg { width: var(--lab-glyph-size); height: var(--lab-glyph-size); stroke-width: 0.9; }
 .lab-card:hover .lab-art-glyph { color: rgba(229, 27, 35, 0.38); }
 
 /* Admin-set icon link. No frame, no background — the artwork sits directly on
    the card texture. A broken link simply leaves the glyph slot empty. */
 .lab-art-glyph.is-img {
-  width: 62px;
-  height: 62px;
+  width: var(--lab-glyph-size);
+  height: var(--lab-glyph-size);
   background-position: center;
   background-repeat: no-repeat;
   background-size: contain;
@@ -4100,6 +4101,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .api-base { flex-wrap: wrap; padding: 8px 8px 8px 10px; }
   .api-base code { white-space: normal; overflow-wrap: anywhere; }
   .api-group .endpoint-table td:last-child { width: auto; }
+  .lab-art-glyph { --lab-glyph-size: 78px; right: 18px; }
   .lab-grid { grid-template-columns: 1fr; }
   .modules-grid { grid-template-columns: 1fr; }
   .modules-grid .module-card:nth-child(3) { display: flex; }
