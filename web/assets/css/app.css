@@ -1330,7 +1330,7 @@ kbd {
 .lab-art {
   position: relative;
   display: block;
-  aspect-ratio: 16 / 5;
+  aspect-ratio: 16 / 6;
   background:
     radial-gradient(240px 150px at 78% 32%, rgba(229, 27, 35, 0.16), transparent 68%),
     linear-gradient(145deg, #17171b, #0b0b0d);
@@ -1392,25 +1392,26 @@ kbd {
 
 .solved-mark svg { width: 10px; height: 10px; }
 
-/* Scale with the 16:5 art panel instead of a fixed pixel box: the glyph stays
-   large on every card width but never clips when a three-column grid gets tight. */
+/* Scale with the art panel instead of a fixed pixel box: the glyph stays large
+   on every card width but never clips when a three-column grid gets tight. A
+   16:6 panel gives the square icon more height than the old 16:5 banner did. */
 .lab-art-glyph {
   position: absolute;
   right: 22px;
   top: 50%;
   transform: translateY(-50%);
-  height: 88%;
+  height: 96%;
   aspect-ratio: 1 / 1;
-  color: rgba(255, 255, 255, 0.32);
+  color: rgba(255, 255, 255, 0.38);
 }
 
 .lab-art-glyph svg { width: 100%; height: 100%; stroke-width: 0.9; }
-.lab-card:hover .lab-art-glyph { color: rgba(229, 27, 35, 0.58); }
+.lab-card:hover .lab-art-glyph { color: rgba(229, 27, 35, 0.62); }
 
 /* Admin-set icon link. No frame, no background — the artwork sits directly on
    the card texture. A broken link simply leaves the glyph slot empty. */
 .lab-art-glyph.is-img {
-  height: 88%;
+  height: 96%;
   aspect-ratio: 1 / 1;
   background-position: center;
   background-repeat: no-repeat;
@@ -1418,7 +1419,7 @@ kbd {
 }
 
 /* Completed download labs trade the icon for the completion artwork. Cover
-   fills the 16:5 frame; the crop keeps the mascots in view. */
+   fills the 16:6 frame; the crop keeps the mascots in view. */
 .lab-art-bg {
   position: absolute;
   inset: 0;
@@ -1507,7 +1508,7 @@ kbd {
 
 /* Gated drops: the artwork dims so locked and early labs read differently
    from the playable catalog at a glance. */
-.lab-card.is-gated .lab-art-glyph { color: rgba(229, 27, 35, 0.5); }
+.lab-card.is-gated .lab-art-glyph { color: rgba(229, 27, 35, 0.52); }
 
 .access-mark {
   position: absolute;
