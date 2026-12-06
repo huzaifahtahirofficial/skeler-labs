@@ -24,23 +24,43 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      # The service is looked up by the blueprint name instead of trusting a
-      # pasted RENDER_SERVICE_ID. The ID is not part of the onrender.com
-      # hostname, and a wrong value shows up as "404 not found: service".
-      - name: Resolve the Render service and trigger a deploy
+      # A deploy hook is preferred: Render API keys are workspace-scoped, and
+      # the key used here cannot see services owned by another workspace. The
+      # hook belongs to exactly one service, so it works regardless of which
+      # workspace owns it. The API-key path remains for the default service.
+      - name: Trigger the Render deploy
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
           # Optional repository variable, defaults to the render.yaml name.
           RENDER_SERVICE_NAME: ${{ vars.RENDER_SERVICE_NAME }}
         run: |
           set -euo pipefail
 
-          if [ -z "${RENDER_API_KEY}" ]; then
-            echo "::error::RENDER_API_KEY is not set. Add it under Settings → Secrets and variables → Actions."
-            exit 1
+          service_name="${RENDER_SERVICE_NAME:-skeler-labs-api}"
+
+          if [ -n "${RENDER_DEPLOY_HOOK_URL}" ]; then
+            echo "Triggering ${service_name} through its Render deploy hook."
+            response=$(curl -sS -w '\n%{http_code}' -X POST "${RENDER_DEPLOY_HOOK_URL}")
+            status=$(printf '%s' "$response" | tail -n1)
+            body=$(printf '%s' "$response" | sed '$d')
+            echo "HTTP ${status}"
+            echo "$body"
+
+            case "$status" in
+              200|201|202) echo "Deploy triggered."; exit 0 ;;
+              *)
+                echo "::error::Render deploy hook refused the request (HTTP ${status})."
+                exit 1
+                ;;
+            esac
           fi
 
-          service_name="${RENDER_SERVICE_NAME:-skeler-labs-api}"
+          if [ -z "${RENDER_API_KEY}" ]; then
+            echo "::error::Set the RENDER_DEPLOY_HOOK_URL secret (preferred) or RENDER_API_KEY under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
 
           # Fetch every service the key can see and filter locally. Render's
           # `name` query only returns exact matches, which hides useful context
@@ -66,11 +86,21 @@ jobs:
             '[.[]? | .service | select(.name == $name)][0].id // empty')
 
           if [ -z "$service_id" ]; then
-            echo "::error::No Render service named '${service_name}' is visible to this API key."
-            echo "Services this key can see:"
+            echo "No service named '${service_name}' is visible; services this key can see:"
             printf '%s' "$lookup_body" | jq -r '.[]? | "  \(.service.name) (\(.service.id)) -> \(.service.serviceDetails.url // "no url")"' || true
-            echo "If the service has a different name, set a repository variable RENDER_SERVICE_NAME."
-            exit 1
+
+            # A direct ID can still work when the key can deploy the service but
+            # the list endpoint hides it. This also surfaces a stale ID as a
+            # clear 404 instead of a silent no-op.
+            if [ -n "${RENDER_SERVICE_ID}" ]; then
+              echo "Trying RENDER_SERVICE_ID=${RENDER_SERVICE_ID} directly."
+              service_id="${RENDER_SERVICE_ID}"
+            else
+              echo "::error::No Render service named '${service_name}' is visible to this API key."
+              echo "Add its Deploy Hook as the RENDER_DEPLOY_HOOK_URL repository secret,"
+              echo "or replace RENDER_API_KEY with a key from that workspace."
+              exit 1
+            fi
           fi
 
           service_url=$(printf '%s' "$lookup_body" | jq -r --arg name "$service_name" \
