@@ -116,8 +116,13 @@
         </button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="paths">
           <span class="admin-tab-icon" data-tab-icon="paths"></span>
-          <span class="admin-tab-copy"><strong>Paths</strong><span>Tracks, curricula, slider</span></span>
+          <span class="admin-tab-copy"><strong>Paths</strong><span>Tracks and curricula</span></span>
           <span class="admin-tab-count" data-tab-count="paths">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="slider">
+          <span class="admin-tab-icon" data-tab-icon="slider"></span>
+          <span class="admin-tab-copy"><strong>Slider</strong><span>Dashboard banners</span></span>
+          <span class="admin-tab-count" data-tab-count="slider">—</span>
         </button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="universities">
           <span class="admin-tab-icon" data-tab-icon="universities"></span>
@@ -521,7 +526,7 @@
         </div>
       </section>
 
-      <section class="admin-view" data-admin-view="paths" role="tabpanel" aria-label="Paths and slider" hidden>
+      <section class="admin-view" data-admin-view="paths" role="tabpanel" aria-label="Paths" hidden>
         <div class="card admin-panel">
           <div class="admin-panel-head">
             <div>
@@ -566,7 +571,10 @@
           </div>
         </div>
 
-        <div class="card admin-panel" style="margin-top:16px">
+      </section>
+
+      <section class="admin-view" data-admin-view="slider" role="tabpanel" aria-label="Dashboard slider" hidden>
+        <div class="card admin-panel">
           <div class="admin-panel-head">
             <div>
               <span class="eyebrow">Dashboard</span>
@@ -574,6 +582,7 @@
             </div>
             <div class="admin-head-tools">
               <span class="admin-count" data-admin-slides-count></span>
+              <a class="btn btn-sm btn-ghost" href="index.html" target="_blank" rel="noopener">Preview</a>
               <button class="btn btn-sm" type="button" data-slide-new>New slide</button>
             </div>
           </div>
@@ -697,6 +706,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=27"></script>
   <script src="assets/js/shell.js?v=19"></script>
-  <script src="assets/js/admin.js?v=26"></script>
+  <script src="assets/js/admin.js?v=27"></script>
 </body>
 </html>

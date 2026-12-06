@@ -231,7 +231,7 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks", "paths", "universities", "onboarding", "community"];
+  const VIEWS = ["overview", "labs", "seasons", "plans", "subscriptions", "billing", "users", "avatars", "ranks", "paths", "slider", "universities", "onboarding", "community"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
@@ -243,6 +243,7 @@
     avatars: "fingerprint",
     ranks: "shield",
     paths: "route",
+    slider: "box",
     universities: "cap",
     onboarding: "server",
     community: "chat",
@@ -258,6 +259,7 @@
     avatars: "Avatars",
     ranks: "Ranks",
     paths: "Paths",
+    slider: "Slider",
     universities: "Universities",
     onboarding: "Guide",
     community: "Community",
@@ -297,6 +299,7 @@
     if (name === "billing" && !state.billingLoaded) loadBilling();
     if (name === "ranks" && !state.ranksLoaded) loadRanks();
     if (name === "paths" && !state.pathsLoaded) loadPathsAdmin();
+    if (name === "slider" && !state.pathsLoaded) loadPathsAdmin();
     if (name === "universities" && !state.orgsLoaded) loadUniversitiesAdmin();
     if (name === "onboarding" && !state.onboardingLoaded) loadOnboarding();
     if (name === "community" && !state.communityLoaded) loadCommunity();
@@ -412,6 +415,8 @@
     setTabCount("onboarding", state.onboarding.length ? liveCards + "/" + state.onboarding.length : "0");
     const curriculum = state.tracksAdmin.length + state.pathsAdmin.length;
     setTabCount("paths", curriculum || "—");
+    const liveSlides = state.slides.filter(function (slide) { return slide.isActive; }).length;
+    setTabCount("slider", state.slides.length ? liveSlides + "/" + state.slides.length : "—");
     const newSeatRequests = state.orgApps.filter(function (app) { return app.status === "new"; }).length;
     setTabCount("universities", state.orgs.length
       ? state.orgs.length + (newSeatRequests ? " · " + newSeatRequests + " new" : "")
