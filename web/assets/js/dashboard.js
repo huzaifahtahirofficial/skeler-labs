@@ -596,8 +596,7 @@
     let index = 0;
     let timer = null;
     let paused = false;
-    const reduceMotion = window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const AUTOPLAY_MS = 5200;
 
     function show(next) {
       index = (next + slides.length) % slides.length;
@@ -615,16 +614,29 @@
     }
 
     function stop() {
-      if (timer) window.clearInterval(timer);
+      if (timer) window.clearTimeout(timer);
       timer = null;
     }
 
+    /* Advance on a chained timeout rather than a fixed interval, so pausing
+       mid-cycle is clean and the next slide always gets a full turn. */
     function start() {
       stop();
-      if (reduceMotion || slides.length < 2) return;
-      timer = window.setInterval(function () {
-        if (!paused) show(index + 1);
-      }, 7000);
+      if (paused || slides.length < 2) return;
+      timer = window.setTimeout(function () {
+        show(index + 1);
+        start();
+      }, AUTOPLAY_MS);
+    }
+
+    function pause() {
+      paused = true;
+      stop();
+    }
+
+    function resume() {
+      paused = false;
+      start();
     }
 
     heroDotsEl.addEventListener("click", function (event) {
@@ -640,11 +652,22 @@
       heroNextBtn.addEventListener("click", function () { show(index + 1); start(); });
     }
     if (heroEl) {
-      heroEl.addEventListener("pointerenter", function () { paused = true; });
-      heroEl.addEventListener("pointerleave", function () { paused = false; });
-      heroEl.addEventListener("focusin", function () { paused = true; });
-      heroEl.addEventListener("focusout", function () { paused = false; });
+      heroEl.addEventListener("pointerenter", function (event) {
+        if (event.pointerType === "mouse") pause();
+      });
+      heroEl.addEventListener("pointerleave", function (event) {
+        if (event.pointerType === "mouse") resume();
+      });
+      heroEl.addEventListener("focusin", pause);
+      heroEl.addEventListener("focusout", function (event) {
+        if (!heroEl.contains(event.relatedTarget)) resume();
+      });
     }
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) stop();
+      else if (!paused) start();
+    });
 
     let swipe = null;
     if (heroViewportEl) {
