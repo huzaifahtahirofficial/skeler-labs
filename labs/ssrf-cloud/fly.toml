@@ -1,0 +1,32 @@
+# Standalone deploy config for local testing / a single always-managed lab.
+# In production the Go API creates short-lived Machines in pre-created slot
+# apps, so this file is mainly for `fly deploy` smoke tests.
+#
+# Free plan reminder: 3 Machines max, shared IPv4 only, no dedicated IPv4.
+# Use `fly deploy --ha=false` so a deploy creates one Machine, not two.
+
+app = "skeler-lab-ssrf-cloud"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  # Smoke-test value only. The Go orchestrator overrides this per Machine with
+  # a freshly generated flag; a standalone deploy is not linked to the API and
+  # its flag will never validate on the platform.
+  LAB_FLAG = "SKLER{local_smoke_test_only}"
+  LAB_TTL_SECONDS = "2100"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = false
+  min_machines_running = 0
+  processes = ["app"]
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"
