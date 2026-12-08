@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/skelersecurity/skeler-labs/internal/config"
@@ -22,9 +23,10 @@ import (
 
 const (
 	// labLaunchClaimAge is how long a launcher may hold a session before the
-	// next request or the reaper may retry it. It must be shorter than the
-	// session TTL so a crash cannot strand a slot forever.
-	labLaunchClaimAge = 2 * time.Minute
+	// next request or the reaper may retry it. It sits just above the
+	// Northflank launch budget (start timeout plus the async context margin) so
+	// a slow but healthy deployment is not failed by the reaper mid-launch.
+	labLaunchClaimAge = 3 * time.Minute
 	// labOrphanGrace prevents the reaper from deleting a machine that was
 	// created seconds ago but whose database update has not landed yet.
 	labOrphanGrace = 5 * time.Minute
@@ -66,7 +68,11 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	premium := user.Premium(now)
 	admin := user.Role == "admin"
-	provider := a.cfg.LabProviderFor(premium, admin)
+	// Event mode is a database switch read through a short-lived cache. When
+	// the operator turns it on, every account launches on Northflank and the
+	// Fly queue is bypassed without restarting the API.
+	forcedNorthflank := a.forceNorthflankLabs(r.Context())
+	provider := a.cfg.LabProviderForMode(premium, admin, forcedNorthflank)
 	if provider == "" {
 		if a.cfg.PaidTier() && !premium && !admin {
 			writeError(w, http.StatusForbidden, "upgrade_required",
@@ -177,16 +183,31 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if session.Status == "starting" && !session.Launched() {
-		session, err = a.launchSession(ctx, session, a.labImage(provider, lab))
-		if err != nil {
-			slog.Error("launch lab session", "session", session.ID, "provider", provider, "err", err)
-			writeError(w, http.StatusBadGateway, "lab_launch_failed",
-				"The lab environment did not start. Try again in a moment.")
-			return
-		}
+		// Provision in the background and answer immediately. A Northflank
+		// deployment can take up to two minutes, which is longer than the
+		// server's write timeout; holding the request would blank the response
+		// for every user in an event room. The client polls the session row
+		// until it is running. The launch claim is atomic, so a double-click or
+		// a second API instance cannot create two services.
+		a.launchSessionAsync(session, a.labImage(provider, lab))
 	}
 
 	a.writeLabSession(w, session)
+}
+
+// launchSessionAsync runs one provider launch outside the request lifecycle.
+// The context survives a browser refresh or a closed tab, and its deadline
+// exceeds the provider start timeout plus a margin.
+func (a *API) launchSessionAsync(session store.LabSession, image string) {
+	timeout := a.cfg.LabStartTimeout(session.Provider) + 45*time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	go func() {
+		defer cancel()
+		if _, err := a.launchSession(ctx, session, image); err != nil {
+			slog.Error("async lab launch failed",
+				"session", session.ID, "provider", session.Provider, "err", err)
+		}
+	}()
 }
 
 // handleGetLabSession is the polling endpoint for the frontend. It also lets a
@@ -537,7 +558,9 @@ func (a *API) failLaunch(ctx context.Context, session store.LabSession, reason s
 
 func (a *API) runLabWorkers(ctx context.Context) {
 	promote := time.NewTicker(15 * time.Second)
-	reap := time.NewTicker(10 * time.Minute)
+	// Five-minute sweeps keep a lost Northflank service from billing much past
+	// its 35-minute TTL while staying gentle on the provider API.
+	reap := time.NewTicker(5 * time.Minute)
 	defer promote.Stop()
 	defer reap.Stop()
 
@@ -597,6 +620,11 @@ func (a *API) promoteQueuedLabs(ctx context.Context) {
 // app; Northflank services are checked by service ID. Both providers also set a
 // hard expiry, so a lost database row cannot run forever.
 func (a *API) reapLabs(ctx context.Context) {
+	// A sweep probes every live session's provider resource. Bound the whole
+	// pass so a slow provider cannot hold the ticker past its next run.
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+
 	// Monthly reset job: accounts that never sign in still get a fresh
 	// fair-use allowance on the first sweep of a new calendar month.
 	if reset, err := a.store.ResetStaleMonthlyLabUsage(ctx); err != nil {
@@ -726,6 +754,8 @@ func (a *API) reapFlyMachines(ctx context.Context, sessions []store.LabSession, 
 func (a *API) reapNorthflankServices(ctx context.Context, sessions []store.LabSession) {
 	activeNames := map[string]bool{}
 	activeIDs := map[string]bool{}
+	sessionByServiceID := map[string]store.LabSession{}
+	sessionByName := map[string]store.LabSession{}
 	for _, session := range sessions {
 		if session.Provider != config.ProviderNorthflank {
 			continue
@@ -733,26 +763,44 @@ func (a *API) reapNorthflankServices(ctx context.Context, sessions []store.LabSe
 		// The service may not have a recorded ID yet while it is starting, so
 		// remember the deterministic name as well. That keeps the orphan sweep
 		// from deleting a deployment in the middle of its launch.
-		activeNames[northflankServiceName(session.ID)] = true
+		name := northflankServiceName(session.ID)
+		activeNames[name] = true
+		sessionByName[name] = session
 		if session.NorthflankServiceID != "" {
 			activeIDs[session.NorthflankServiceID] = true
+			sessionByServiceID[session.NorthflankServiceID] = session
 		}
 	}
 
+	// Probe each recorded service in parallel. During an event there can be
+	// dozens; a sequential loop would let one slow API call stall the sweep.
+	const probeWorkers = 8
+	sem := make(chan struct{}, probeWorkers)
+	var probes sync.WaitGroup
 	for _, session := range sessions {
 		if session.Provider != config.ProviderNorthflank || session.NorthflankServiceID == "" {
 			continue
 		}
-		_, err := a.northflank.GetDeployment(ctx, session.NorthflankProjectID, session.NorthflankServiceID)
-		switch {
-		case errors.Is(err, northflank.ErrServiceNotFound):
-			if err := a.store.CloseLabSession(ctx, session.ID, "expired"); err != nil {
-				slog.Error("reaper close missing northflank service", "session", session.ID, "err", err)
+		session := session
+		probes.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer probes.Done()
+			defer func() { <-sem }()
+			probeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			_, err := a.northflank.GetDeployment(probeCtx, session.NorthflankProjectID, session.NorthflankServiceID)
+			switch {
+			case errors.Is(err, northflank.ErrServiceNotFound):
+				if err := a.store.CloseLabSession(probeCtx, session.ID, "expired"); err != nil {
+					slog.Error("reaper close missing northflank service", "session", session.ID, "err", err)
+				}
+			case err != nil:
+				slog.Error("reaper get northflank service", "session", session.ID, "err", err)
 			}
-		case err != nil:
-			slog.Error("reaper get northflank service", "session", session.ID, "err", err)
-		}
+		}()
 	}
+	probes.Wait()
 
 	// Northflank services deleted by a crash between create and the database
 	// update have no session ID to check. List the project and remove only
@@ -763,11 +811,49 @@ func (a *API) reapNorthflankServices(ctx context.Context, sessions []store.LabSe
 		slog.Error("reaper list northflank services", "err", err)
 		return
 	}
+	now := time.Now().UTC()
+	activeCount := 0
 	for _, service := range services {
 		if service.Description != northflankLabDescription {
 			continue
 		}
-		if activeIDs[service.ID] || activeNames[service.Name] || activeNames[service.ID] {
+		active := activeIDs[service.ID] || activeNames[service.Name] || activeNames[service.ID]
+		hasAge := !service.CreatedAt.IsZero()
+		age := time.Duration(0)
+		if hasAge {
+			age = now.Sub(service.CreatedAt)
+		}
+
+		// Hard TTL backstop. The provider expiry normally removes a service at
+		// 35 minutes; this closes the database row too if anything slipped
+		// through, so a dead URL is never left in the running state.
+		if active && hasAge && age > config.NorthflankLabTTL {
+			if err := a.northflank.DeleteDeployment(ctx, "", service.ID); err != nil &&
+				!errors.Is(err, northflank.ErrServiceNotFound) {
+				slog.Error("reaper destroy expired northflank service",
+					"service", service.ID, "err", err)
+				continue
+			}
+			session, ok := sessionByServiceID[service.ID]
+			if !ok {
+				session, ok = sessionByName[service.Name]
+			}
+			if ok {
+				if err := a.store.CloseLabSession(ctx, session.ID, "expired"); err != nil {
+					slog.Error("reaper close expired northflank session", "session", session.ID, "err", err)
+				}
+			}
+			slog.Warn("reaper destroyed expired northflank service",
+				"service", service.ID, "name", service.Name, "age", age.Round(time.Second))
+			continue
+		}
+		if active {
+			activeCount++
+			continue
+		}
+		// A service created seconds ago may still be waiting for its database
+		// update. Leave it for the next sweep.
+		if hasAge && age < labOrphanGrace {
 			continue
 		}
 		if err := a.northflank.DeleteDeployment(ctx, "", service.ID); err != nil &&
@@ -779,6 +865,7 @@ func (a *API) reapNorthflankServices(ctx context.Context, sessions []store.LabSe
 		slog.Warn("reaper destroyed orphan northflank service",
 			"service", service.ID, "name", service.Name)
 	}
+	slog.Info("reaper northflank sweep", "active", activeCount, "listed", len(services))
 }
 
 // destroySession tears down the provider resource for one session. It is

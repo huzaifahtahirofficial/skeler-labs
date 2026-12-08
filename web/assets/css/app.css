@@ -7499,3 +7499,32 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .ladder { grid-template-columns: minmax(0, 1fr); }
   .ladder-grades { white-space: normal; }
 }
+
+/* Admin event-mode switch (System Controls) */
+.system-switch { display: flex; align-items: flex-start; gap: 14px; margin: 4px 0 10px; cursor: pointer; }
+.switch { position: relative; flex: 0 0 auto; width: 44px; height: 24px; margin-top: 2px; }
+.switch input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch-track { position: absolute; inset: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-3); transition: background .18s ease, border-color .18s ease; }
+.switch-thumb { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted-2); transition: transform .18s ease, background .18s ease; }
+.switch input:checked + .switch-track { border-color: var(--red-bright); background: rgba(255, 59, 65, 0.18); }
+.switch input:checked + .switch-track .switch-thumb { transform: translateX(20px); background: var(--red-bright); }
+.switch input:focus-visible + .switch-track { outline: 2px solid var(--red-bright); outline-offset: 2px; }
+.switch input:disabled { cursor: not-allowed; }
+.switch input:disabled + .switch-track { opacity: 0.45; }
+.system-switch-copy { display: flex; flex-direction: column; gap: 3px; }
+.system-switch-copy strong { color: var(--white); font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }
+.system-switch-copy span { max-width: 70ch; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+
+/* Start-lab provisioning state */
+.runtime-provision { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin: 12px 0 0; }
+.runtime-provision-label { color: var(--muted); font-size: 12px; }
+.runtime-provision-clock { color: var(--white); font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.02em; }
+.runtime-provision-bar { position: relative; grid-column: 1 / -1; height: 3px; overflow: hidden; border-radius: 999px; background: var(--surface-3); }
+.runtime-provision-bar span { position: absolute; top: 0; bottom: 0; width: 40%; border-radius: inherit; background: linear-gradient(90deg, transparent, var(--red-bright), transparent); animation: runtime-sweep 1.4s ease-in-out infinite; }
+.btn .btn-spinner { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border: 2px solid rgba(255, 255, 255, 0.25); border-top-color: var(--white); border-radius: 50%; vertical-align: -2px; animation: btn-spin 0.7s linear infinite; }
+@keyframes runtime-sweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .runtime-provision-bar span { width: 100%; opacity: 0.6; animation: none; }
+  .btn .btn-spinner { animation-duration: 2s; }
+}

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=41">
+  <link rel="stylesheet" href="assets/css/app.css?v=42">
 </head>
 <body>
   <main class="page" id="page">
@@ -139,6 +139,28 @@
       <section class="admin-view" data-admin-view="overview" role="tabpanel" aria-label="Overview">
         <div class="admin-stats" data-admin-stats aria-label="Catalog overview"></div>
         <div class="admin-overview-grid" data-admin-overview></div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">System</span>
+              <h2>System controls</h2>
+            </div>
+            <span class="admin-count" data-system-state>Loading…</span>
+          </div>
+          <label class="system-switch" for="force-northflank-labs">
+            <span class="switch">
+              <input type="checkbox" id="force-northflank-labs" data-force-northflank>
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </span>
+            <span class="system-switch-copy">
+              <strong>Force All Labs to Northflank (Event Mode)</strong>
+              <span>Bypasses the Fly queue and provisions every launch as a dedicated
+                Northflank container. Takes effect on all API instances within five seconds.</span>
+            </span>
+          </label>
+          <p class="admin-note" data-system-note></p>
+        </div>
       </section>
 
       <section class="admin-view" data-admin-view="labs" role="tabpanel" aria-label="Lab catalog" hidden>
@@ -706,6 +728,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=27"></script>
   <script src="assets/js/shell.js?v=19"></script>
-  <script src="assets/js/admin.js?v=27"></script>
+  <script src="assets/js/admin.js?v=28"></script>
 </body>
 </html>

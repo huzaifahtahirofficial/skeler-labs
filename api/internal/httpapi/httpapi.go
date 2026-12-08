@@ -49,6 +49,10 @@ type API struct {
 	// message was queued while the worker was busy.
 	mailDrain      atomic.Bool
 	mailDrainAgain atomic.Bool
+
+	// settings caches the admin portal's runtime switches so a launch does not
+	// read the database on every request.
+	settings systemSettingsCache
 }
 
 // New builds the full middleware chain around the router.
@@ -154,6 +158,8 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/auth/verification/resend", a.requireAuth(a.handleResendVerification))
 
 	mux.HandleFunc("GET /api/admin/session", a.requireAdmin(a.handleAdminSession))
+	mux.HandleFunc("GET /api/admin/settings", a.requireAdmin(a.handleAdminSettings))
+	mux.HandleFunc("POST /api/admin/settings", a.requireAdmin(a.handleAdminUpdateSettings))
 	mux.HandleFunc("GET /api/admin/labs", a.requireAdmin(a.handleAdminLabs))
 	mux.HandleFunc("POST /api/admin/labs", a.requireAdmin(a.handleAdminCreateLab))
 	mux.HandleFunc("PUT /api/admin/labs/{id}", a.requireAdmin(a.handleAdminUpdateLab))
@@ -338,6 +344,8 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/admin/users (admin)",
 			"PATCH /api/admin/users/{id} (admin)",
 			"GET /api/admin/session (bearer)",
+			"GET /api/admin/settings (bearer)",
+			"POST /api/admin/settings (bearer)",
 			"GET /api/admin/labs (bearer)",
 			"POST /api/admin/labs (bearer)",
 			"PUT /api/admin/labs/{id} (bearer)",

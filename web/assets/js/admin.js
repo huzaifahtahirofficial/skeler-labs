@@ -103,6 +103,9 @@
   const upgradesCountEl = document.querySelector("[data-admin-upgrades-count]");
   const voucherNewBtn = document.querySelector("[data-voucher-new]");
   const billingRefreshBtn = document.querySelector("[data-billing-refresh]");
+  const systemForceEl = document.querySelector("[data-force-northflank]");
+  const systemStateEl = document.querySelector("[data-system-state]");
+  const systemNoteEl = document.querySelector("[data-system-note]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -132,6 +135,9 @@
     upgradeCodes: {},
     overview: null,
     community: null,
+    forceNorthflank: false,
+    settingsLoaded: false,
+    settingsBusy: false,
     plansLoaded: false,
     subsLoaded: false,
     billingLoaded: false,
@@ -338,7 +344,7 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";
@@ -2674,7 +2680,7 @@
   refreshBtn.addEventListener("click", async function () {
     refreshBtn.disabled = true;
     try {
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
       S.toast("Admin data reloaded.", "ok");
     } finally {
       refreshBtn.disabled = false;
@@ -4702,6 +4708,79 @@
     });
   }
 
+  /* -------------------------------------------------------------- system controls */
+
+  function renderSystemSettings() {
+    if (!systemForceEl) return;
+    systemForceEl.checked = state.forceNorthflank;
+    systemForceEl.disabled = !state.northflankConfigured || state.settingsBusy;
+    if (systemStateEl) {
+      systemStateEl.textContent = !state.settingsLoaded
+        ? "Loading…"
+        : state.forceNorthflank
+          ? "Event mode on"
+          : "Event mode off";
+    }
+    if (systemNoteEl) {
+      systemNoteEl.textContent = !state.northflankConfigured
+        ? "Northflank is not configured on this API. Set NORTHFLANK_API_KEY, NORTHFLANK_PROJECT_ID and NORTHFLANK_LAB_IMAGE before enabling event mode."
+        : state.forceNorthflank
+          ? "Every new launch goes to Northflank. Sessions already running on Fly finish normally."
+          : "Standard routing: paying accounts use Northflank and free accounts wait for a Fly slot.";
+    }
+  }
+
+  async function loadSettings() {
+    if (!systemForceEl) return;
+    try {
+      const data = await adminApi("/api/admin/settings");
+      state.forceNorthflank = !!(data.settings && data.settings.force_northflank_labs);
+      state.northflankConfigured = !!data.northflankConfigured;
+      state.settingsLoaded = true;
+    } catch (err) {
+      if (authExpired(err)) return;
+      state.settingsLoaded = false;
+      if (systemNoteEl) {
+        systemNoteEl.textContent = "System controls unavailable: " + (err.message || "unknown error");
+      }
+    }
+    renderSystemSettings();
+  }
+
+  async function saveForceNorthflank(next) {
+    if (!systemForceEl) return;
+    state.settingsBusy = true;
+    renderSystemSettings();
+    try {
+      const data = await adminApi("/api/admin/settings", {
+        method: "POST",
+        body: JSON.stringify({ key: "force_northflank_labs", value: next }),
+      });
+      state.forceNorthflank = !!(data.settings && data.settings.force_northflank_labs);
+      state.northflankConfigured = !!data.northflankConfigured;
+      state.settingsLoaded = true;
+      S.toast(
+        state.forceNorthflank
+          ? "Event Mode Enabled: All users will now route to Northflank."
+          : "Event Mode Disabled: Standard routing restored.",
+        "ok"
+      );
+    } catch (err) {
+      if (authExpired(err)) return;
+      systemForceEl.checked = state.forceNorthflank;
+      S.toast(err.message || "Could not update event mode.", "warn");
+    } finally {
+      state.settingsBusy = false;
+      renderSystemSettings();
+    }
+  }
+
+  if (systemForceEl) {
+    systemForceEl.addEventListener("change", function () {
+      saveForceNorthflank(systemForceEl.checked);
+    });
+  }
+
   /* --------------------------------------------------------------- community */
 
   const communityForm = document.querySelector("[data-community-form]");
@@ -5401,7 +5480,7 @@
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
       setView(viewFromHash());
       return;
     }
@@ -5415,7 +5494,7 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadSeasons(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";

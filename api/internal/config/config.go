@@ -17,6 +17,9 @@ type Config struct {
 	AllowedOrigins []string
 	AutoMigrate    bool
 	Version        string
+	// DBMaxConns caps the pgx pool. Event launches fan out many short queries
+	// at once, so the ceiling is configurable instead of a fixed small number.
+	DBMaxConns int
 	// AdminToken guards every /api/admin route for automation. Accounts with
 	// the admin role can also use the portal through their session.
 	AdminToken string
@@ -120,7 +123,7 @@ type Config struct {
 // NorthflankLabTTL is the hard lifetime of a paid lab container. It is fixed in
 // code rather than read from the environment: a fair-use cap only means
 // something if a misconfigured deployment cannot extend it.
-const NorthflankLabTTL = 2 * time.Hour
+const NorthflankLabTTL = 35 * time.Minute
 
 // Hosting providers used by lab_sessions.provider and the routing helpers.
 const (
@@ -154,6 +157,7 @@ func Load() Config {
 		)),
 		AutoMigrate:      env("AUTO_MIGRATE", "true") == "true",
 		Version:          version,
+		DBMaxConns:       clampInt(envInt("DB_MAX_CONNS", 20), 4, 60),
 		AdminToken:       strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
 		MaintenanceToken: strings.TrimSpace(os.Getenv("MAINTENANCE_TOKEN")),
 		// Bootstrap credentials must come from the environment; never bake a
@@ -234,8 +238,27 @@ func (c Config) PaidTier() bool {
 // Fly slot. On a paid-only deployment, only premium accounts and admins are
 // routed, and always to Northflank.
 func (c Config) LabProviderFor(premium, admin bool) string {
+	return c.LabProviderForMode(premium, admin, false)
+}
+
+// LabProviderForMode is LabProviderFor with the admin portal's event-mode
+// switch. forceNorthflank is read from system_settings and cached by the API,
+// so flipping it takes effect without a restart. When it is on and Northflank
+// is configured, every account is routed there and Fly is bypassed entirely.
+func (c Config) LabProviderForMode(premium, admin, forceNorthflank bool) string {
 	paid := premium || admin
 	northflank := c.NorthflankLabsEnabled()
+
+	if forceNorthflank {
+		// Event mode must never fall back to Fly. If Northflank is not
+		// configured the launch is refused rather than silently routed to the
+		// queue the operator asked to bypass. The admin endpoint already
+		// refuses to enable the switch in that state.
+		if northflank {
+			return ProviderNorthflank
+		}
+		return ""
+	}
 
 	if c.PaidTier() {
 		if paid && northflank {
@@ -271,6 +294,18 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+// clampInt keeps a value inside a safe range. Used for pool sizing, where a
+// huge typo would exhaust the database's own connection limit.
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 func env(key, fallback string) string {

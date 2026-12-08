@@ -37,8 +37,8 @@ func main() {
 		slog.Error("invalid DATABASE_URL", "err", err)
 		os.Exit(1)
 	}
-	poolCfg.MaxConns = 6
-	poolCfg.MinConns = 0
+	poolCfg.MaxConns = int32(cfg.DBMaxConns)
+	poolCfg.MinConns = 2
 	poolCfg.MaxConnIdleTime = 5 * time.Minute
 	poolCfg.MaxConnLifetime = 30 * time.Minute
 	poolCfg.HealthCheckPeriod = time.Minute

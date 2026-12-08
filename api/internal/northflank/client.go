@@ -114,6 +114,10 @@ type Deployment struct {
 	Description string `json:"description,omitempty"`
 	Status      string `json:"status,omitempty"`
 	URL         string `json:"url,omitempty"`
+	// CreatedAt lets the reaper apply the TTL and orphan grace without relying
+	// on a database row. Northflank omits it on some responses, so callers must
+	// treat the zero value as unknown rather than expired.
+	CreatedAt time.Time `json:"createdAt,omitempty"`
 }
 
 // APIError is a structured Northflank API failure.
@@ -231,6 +235,7 @@ func (c *Client) GetDeployment(ctx context.Context, projectID, serviceID string)
 		Description: envelope.Data.Description,
 		Status:      envelope.Data.Status.Deployment.Status,
 		URL:         publicURL(envelope.Data.Ports),
+		CreatedAt:   envelope.Data.CreatedAt,
 	}
 	if deployment.URL == "" {
 		ports, err := c.servicePorts(ctx, projectID, serviceID)
@@ -333,6 +338,7 @@ func (c *Client) ListDeployments(ctx context.Context, projectID string) ([]Deplo
 				Name:        service.Name,
 				Description: service.Description,
 				Status:      service.Status.Deployment.Status,
+				CreatedAt:   service.CreatedAt,
 			})
 		}
 		if !envelope.Pagination.HasNextPage || len(envelope.Data.Services) == 0 {
@@ -500,6 +506,7 @@ type serviceData struct {
 	Name        string     `json:"name"`
 	Description string     `json:"description"`
 	Ports       []portData `json:"ports"`
+	CreatedAt   time.Time  `json:"createdAt"`
 	Status      struct {
 		Deployment struct {
 			Status string `json:"status"`

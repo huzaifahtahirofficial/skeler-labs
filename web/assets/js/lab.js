@@ -25,6 +25,7 @@
   const RUNTIME_STORE_KEY = "skeler.labRuntime.v1";
   let lab = null;
   let runtimeTimer = 0;
+  let provisionTimer = 0;
 
   function renderDescription(text) {
     const blocks = String(text || "").trim().split(/\n\s*\n/);
@@ -478,7 +479,7 @@
   function runtimeLabel(status) {
     switch (status) {
       case "queued": return "Queued";
-      case "starting": return "Starting";
+      case "starting": return "Provisioning";
       case "running": return "Running";
       case "stopped": return "Stopped";
       case "failed": return "Failed";
@@ -520,11 +521,39 @@
     el.textContent = text || "";
   }
 
+  function stopProvisionClock() {
+    if (provisionTimer) {
+      window.clearInterval(provisionTimer);
+      provisionTimer = 0;
+    }
+  }
+
+  // The elapsed counter runs on the client while the session is provisioning.
+  // It ticks every second from the session's created_at, so a page refresh
+  // resumes the same count instead of restarting it.
+  function startProvisionClock(panel, startedAt) {
+    stopProvisionClock();
+    const clock = panel.querySelector("[data-provision-clock]");
+    const msg = panel.querySelector("[data-runtime-msg]");
+    const begin = startedAt || Date.now();
+    function tick() {
+      const seconds = Math.max(0, Math.round((Date.now() - begin) / 1000));
+      if (clock) clock.textContent = "(" + seconds + "s)";
+      if (msg) msg.textContent = "Provisioning your target machine… (" + seconds + "s)";
+    }
+    tick();
+    provisionTimer = window.setInterval(tick, 1000);
+  }
+
   function renderRuntime(panel, session, hint) {
     const stateEl = panel.querySelector("[data-runtime-state]");
     const rowsEl = panel.querySelector("[data-runtime-rows]");
     const actionsEl = panel.querySelector("[data-runtime-actions]");
     if (!stateEl || !rowsEl || !actionsEl || !session) return;
+
+    // Every render starts without the counter; only the starting state below
+    // restarts it, so running/failed panels never keep ticking.
+    stopProvisionClock();
 
     const status = String(session.status || "");
     const cancel = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Cancel</button>';
@@ -532,6 +561,7 @@
     let actions = runtimeStartButton();
     let message = "";
     let kind = "";
+    let provisionStart = 0;
 
     stateEl.textContent = runtimeLabel(status);
 
@@ -545,18 +575,25 @@
         '<button class="btn btn-primary btn-block" type="button" disabled>Waiting for a slot…</button>' + cancel;
       message = "All slots are busy. This page checks again every few seconds; leave it open.";
     } else if (status === "starting") {
-      rows = row("State", "Starting");
+      rows = row("State", "Provisioning") +
+        '<div class="runtime-provision">' +
+          '<span class="runtime-provision-label">Provisioning your target machine…</span>' +
+          '<span class="runtime-provision-clock" data-provision-clock>(0s)</span>' +
+          '<span class="runtime-provision-bar" aria-hidden="true"><span></span></span>' +
+        "</div>";
       actions =
-        '<button class="btn btn-primary btn-block" type="button" disabled>Booting the container…</button>' + cancel;
-      message = "The machine is starting. This usually takes under a minute.";
+        '<button class="btn btn-primary btn-block" type="button" disabled>' +
+          '<span class="btn-spinner" aria-hidden="true"></span>Provisioning…</button>' + cancel;
+      message = "Provisioning your target machine…";
+      provisionStart = (session.createdAt && Date.parse(session.createdAt)) || Date.now();
     } else if (status === "running") {
       rows = row("State", "Running");
       if (session.expiresAt) rows += row("Expires", S.escape(runtimeClock(session.expiresAt)));
       actions =
         '<a class="btn btn-primary btn-block" href="' + S.escape(session.url) + '" target="_blank" rel="noopener noreferrer">' +
-          S.icon("external") + "Open lab</a>" +
+          S.icon("terminal") + "Open Terminal</a>" +
         '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
-      message = "Use the environment in the new tab, then submit its flag in the form below.";
+      message = "The machine is ready. Open the terminal in a new tab, then submit its flag below.";
       kind = "ok";
     } else if (status === "failed") {
       rows = row("State", "Failed");
@@ -575,6 +612,9 @@
     actionsEl.innerHTML = actions;
     runtimeMessage(panel, kind, message);
     S.icons(panel);
+    // Start the counter only after the rows are in the DOM, otherwise it
+    // holds a reference to the replaced clock node and never ticks.
+    if (provisionStart) startProvisionClock(panel, provisionStart);
   }
 
   function scheduleRuntimeRefresh(lab, panel, id, delay) {
@@ -582,7 +622,7 @@
     runtimeTimer = window.setTimeout(function () {
       runtimeTimer = 0;
       refreshRuntime(lab, panel, id);
-    }, delay || 5000);
+    }, delay || 3000);
   }
 
   function applyRuntimePayload(lab, panel, payload) {
@@ -598,7 +638,7 @@
     }
     renderRuntime(panel, session, payload);
     if (session.status === "queued" || session.status === "starting") {
-      scheduleRuntimeRefresh(lab, panel, session.id, 5000);
+      scheduleRuntimeRefresh(lab, panel, session.id, 3000);
     }
   }
 
@@ -606,7 +646,8 @@
     const actionsEl = panel.querySelector("[data-runtime-actions]");
     if (actionsEl) {
       actionsEl.innerHTML =
-        '<button class="btn btn-primary btn-block" type="button" disabled>Reserving a slot…</button>';
+        '<button class="btn btn-primary btn-block" type="button" disabled>' +
+          '<span class="btn-spinner" aria-hidden="true"></span>Requesting a machine…</button>';
     }
     runtimeMessage(panel, "", "");
     try {
@@ -684,6 +725,7 @@
       window.clearTimeout(runtimeTimer);
       runtimeTimer = 0;
     }
+    stopProvisionClock();
     panel.addEventListener("click", function (event) {
       const start = event.target.closest("[data-start-lab]");
       if (start && !start.disabled) {

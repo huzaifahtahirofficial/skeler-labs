@@ -169,3 +169,37 @@ func TestLabStartTimeoutFollowsProvider(t *testing.T) {
 		t.Fatalf("northflank timeout = %s", got)
 	}
 }
+
+func TestLabProviderForModeForcesNorthflank(t *testing.T) {
+	both := Config{
+		AppTier:             "free",
+		FlyAPIToken:         "fly-token",
+		FlyLabImage:         "registry.fly.io/lab:latest",
+		FlyLabSlots:         []string{"slot-1"},
+		NorthflankAPIKey:    "nf-token",
+		NorthflankProjectID: "project-1",
+		NorthflankLabImage:  "ghcr.io/example/lab:latest",
+	}
+
+	// Event mode routes a free account to Northflank instead of the Fly queue.
+	if got := both.LabProviderForMode(false, false, true); got != ProviderNorthflank {
+		t.Fatalf("forced provider = %q, want %q", got, ProviderNorthflank)
+	}
+
+	// Without Northflank configured, forcing must not silently fall back to
+	// Fly: the operator asked for event routing, so the launch is refused.
+	flyOnly := Config{
+		AppTier:     "free",
+		FlyAPIToken: "fly-token",
+		FlyLabImage: "registry.fly.io/lab:latest",
+		FlyLabSlots: []string{"slot-1"},
+	}
+	if got := flyOnly.LabProviderForMode(false, false, true); got != "" {
+		t.Fatalf("forced provider without northflank = %q, want empty", got)
+	}
+
+	// The plain helper keeps the pre-event behaviour for existing callers.
+	if got := both.LabProviderFor(false, false); got != ProviderFly {
+		t.Fatalf("unforced free provider = %q, want %q", got, ProviderFly)
+	}
+}
