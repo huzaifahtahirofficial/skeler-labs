@@ -1129,98 +1129,98 @@
     return lines;
   }
 
-  // paintShareCard renders the 1200×630 LinkedIn-sized card. The palette is
-  // strict: near-black stock, red stamp, white type.
-  function paintShareCard(canvas, data) {
+  // The completion card uses the studio artwork as its stock. The copy sits in
+  // the empty left third of the piece; a soft scrim keeps it legible without
+  // covering the characters on the right.
+  let shareBackgroundPromise = null;
+  function loadShareBackground() {
+    if (!shareBackgroundPromise) {
+      shareBackgroundPromise = new Promise(function (resolve) {
+        const image = new Image();
+        image.decoding = "async";
+        image.onload = function () { resolve(image); };
+        image.onerror = function () { resolve(null); };
+        image.src = "/assets/img/background-completion-card.webp";
+      });
+    }
+    return shareBackgroundPromise;
+  }
+
+  function paintShareCard(canvas, data, image) {
     const ctx = canvas.getContext("2d");
     const w = canvas.width;
     const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = "#07070a";
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = "rgba(255,255,255,0.045)";
-    ctx.lineWidth = 1;
-    for (let x = 60; x < w; x += 60) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
-    }
-    for (let y = 60; y < h; y += 60) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    if (image && image.naturalWidth) {
+      const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight);
+      const dw = image.naturalWidth * scale;
+      const dh = image.naturalHeight * scale;
+      ctx.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
+
+      const left = ctx.createLinearGradient(0, 0, 620, 0);
+      left.addColorStop(0, "rgba(6,7,11,0.60)");
+      left.addColorStop(0.28, "rgba(6,7,11,0.44)");
+      left.addColorStop(0.52, "rgba(6,7,11,0.22)");
+      left.addColorStop(1, "rgba(6,7,11,0)");
+      ctx.fillStyle = left;
+      ctx.fillRect(0, 0, w, h);
+
+      const bottom = ctx.createLinearGradient(0, 430, 0, h);
+      bottom.addColorStop(0, "rgba(6,7,11,0)");
+      bottom.addColorStop(1, "rgba(6,7,11,0.50)");
+      ctx.fillStyle = bottom;
+      ctx.fillRect(0, 430, w, h - 430);
     }
 
-    // Right-side red slab.
-    ctx.fillStyle = "#c81018";
-    ctx.beginPath();
-    ctx.moveTo(w - 300, 0);
-    ctx.lineTo(w, 0);
-    ctx.lineTo(w, h);
-    ctx.lineTo(w - 150, h);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "rgba(0,0,0,0.16)";
-    ctx.beginPath();
-    ctx.moveTo(w - 170, 0);
-    ctx.lineTo(w - 60, 0);
-    ctx.lineTo(w - 210, h);
-    ctx.lineTo(w - 320, h);
-    ctx.closePath();
-    ctx.fill();
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
 
-    // Top rule and wordmark.
-    ctx.fillStyle = "#e51b23";
-    ctx.fillRect(0, 0, w, 10);
     ctx.fillStyle = "#ffffff";
     ctx.font = '600 22px "JetBrains Mono", monospace';
-    ctx.fillText("SKELER LABS // MACHINE SOLVED", 64, 78);
-
+    ctx.fillText("SKELERLABS.SECURITY", 64, 50);
     ctx.fillStyle = "#9a9aa6";
-    ctx.font = '400 20px "JetBrains Mono", monospace';
-    ctx.fillText(String(data.date || "").toUpperCase(), 64, 114);
+    ctx.font = '400 18px "JetBrains Mono", monospace';
+    ctx.fillText(String(data.date || "").toUpperCase(), 64, 82);
 
-    // Lab title.
+    ctx.fillStyle = "#ff2d36";
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    const eyebrow = "MACHINE SOLVED";
+    ctx.fillText(eyebrow, 64, 210);
+    ctx.fillRect(64, 236, Math.round(ctx.measureText(eyebrow).width), 2);
+
     ctx.fillStyle = "#ffffff";
-    ctx.font = '700 76px "Space Grotesk", Inter, sans-serif';
-    const lines = wrapCanvasText(ctx, data.title, 760, 2);
-    lines.forEach(function (line, index) {
-      ctx.fillText(line, 60, 260 + index * 88);
+    ctx.font = '700 58px "Space Grotesk", Inter, sans-serif';
+    const lines = wrapCanvasText(ctx, data.title, 372, 3);
+    let y = 266;
+    lines.forEach(function (line) {
+      ctx.fillText(line, 64, y);
+      y += 64;
     });
 
-    // Meta row.
-    const metaY = lines.length > 1 ? 470 : 380;
-    ctx.fillStyle = "#e51b23";
-    ctx.font = '600 22px "JetBrains Mono", monospace';
-    ctx.fillText((data.difficulty || "LAB").toUpperCase(), 64, metaY);
+    const metaY = Math.max(y + 22, 470);
+    ctx.fillStyle = "#ff2d36";
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    const tag = ([data.category, data.difficulty].filter(Boolean).join("  ·  ").toUpperCase() || "LAB");
+    ctx.fillText(tag, 64, metaY);
     ctx.fillStyle = "#ffffff";
-    ctx.font = '500 30px Inter, sans-serif';
-    ctx.fillText(data.handle || "operator", 64, metaY + 44);
-    ctx.fillStyle = "#9a9aa6";
-    ctx.font = '400 20px "JetBrains Mono", monospace';
-    ctx.fillText(data.points ? "+" + data.points + " XP" : "FLAG CAPTURED", 64, metaY + 80);
+    ctx.fillText(data.points ? "+" + data.points + " XP" : "FLAG CAPTURED",
+      64 + Math.round(ctx.measureText(tag).width) + 28, metaY);
 
-    // Solved stamp.
-    const cx = w - 420;
-    const cy = h - 150;
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 62, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = "#e51b23";
-    ctx.lineWidth = 10;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(cx - 28, cy + 2);
-    ctx.lineTo(cx - 6, cy + 26);
-    ctx.lineTo(cx + 32, cy - 24);
-    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '600 24px Inter, sans-serif';
+    ctx.fillText("@" + (data.handle || "operator"), 64, metaY + 34);
 
-    // Footer.
     ctx.fillStyle = "#ffffff";
     ctx.font = '600 18px "JetBrains Mono", monospace';
-    ctx.fillText("SKELERLABS.SECURITY", 64, h - 52);
+    ctx.fillText("SKELERLABS.SECURITY", 64, h - 58);
     ctx.fillStyle = "rgba(255,255,255,0.55)";
-    ctx.font = '400 18px "JetBrains Mono", monospace';
-    ctx.fillText("OPERATOR DOSSIER // VERIFIED FLAG", 300, h - 52);
+    ctx.font = '400 15px "JetBrains Mono", monospace';
+    ctx.textAlign = "right";
+    ctx.fillText("VERIFIED FLAG // OPERATOR DOSSIER", w - 64, h - 54);
+    ctx.textAlign = "left";
   }
 
   function shareWin(lab, result) {
@@ -1232,6 +1232,7 @@
       (points ? " — +" + points + " XP" : "") + "." + (url ? " " + url : "");
     const data = {
       title: lab.title || "Machine",
+      category: lab.category || "",
       difficulty: diffLabel(lab.difficulty),
       points: points,
       handle: account.handle || "operator",
@@ -1260,9 +1261,15 @@
     );
 
     const canvas = dialog.card.querySelector("canvas");
-    paintShareCard(canvas, data);
+    let cardImage = null;
+    const paint = function () { paintShareCard(canvas, data, cardImage); };
+    paint();
+    loadShareBackground().then(function (image) {
+      cardImage = image;
+      paint();
+    });
     if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(function () { paintShareCard(canvas, data); });
+      document.fonts.ready.then(paint);
     }
 
     const msg = dialog.card.querySelector("[data-share-msg]");
