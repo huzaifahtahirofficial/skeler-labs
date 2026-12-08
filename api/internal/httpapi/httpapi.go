@@ -459,6 +459,7 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	q := r.URL.Query()
+	plan, admin := viewerAccess(r)
 	filter := store.LabFilter{
 		Type:       strings.ToLower(strings.TrimSpace(q.Get("type"))),
 		Difficulty: strings.ToLower(strings.TrimSpace(q.Get("difficulty"))),
@@ -470,6 +471,7 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 		Limit:      clampInt(q.Get("limit"), 50, 1, 100),
 		Offset:     clampInt(q.Get("offset"), 0, 0, 100000),
 		ClientID:   clientID(r),
+		Admin:      admin,
 	}
 
 	switch {
@@ -501,7 +503,6 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	plan, admin := viewerAccess(r)
 	now := time.Now().UTC()
 	for i := range labs {
 		labs[i].ApplyAccess(now, plan, admin)
@@ -525,12 +526,12 @@ func (a *API) handleLab(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	lab, err := a.store.GetLab(ctx, slug, clientID(r))
+	plan, admin := viewerAccess(r)
+	lab, err := a.store.GetLab(ctx, slug, clientID(r), admin)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	plan, admin := viewerAccess(r)
 	lab.ApplyAccess(time.Now().UTC(), plan, admin)
 	writeJSON(w, http.StatusOK, lab)
 }
@@ -548,7 +549,8 @@ func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	lab, err := a.store.GetLab(ctx, slug, clientID(r))
+	plan, admin := viewerAccess(r)
+	lab, err := a.store.GetLab(ctx, slug, clientID(r), admin)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -559,7 +561,6 @@ func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
 	// a plain link cannot carry credentials. Free labs that have left their
 	// early window stay directly downloadable and shareable. Premium labs always
 	// take this branch, so their payload is never handed to anonymous visitors.
-	plan, admin := viewerAccess(r)
 	if !lab.PubliclyOpen(now) {
 		claim, ok := a.readDownloadTicket(slug, r.URL.Query().Get("ticket"))
 		if !ok {
@@ -882,11 +883,11 @@ var errLabLocked = errors.New("lab is not open to this account")
 // requireOpenLab is the server-side gate for flag submissions and completion
 // reports. It re-reads the lab so a stale client cannot assert access.
 func (a *API) requireOpenLab(ctx context.Context, slug string, r *http.Request) error {
-	lab, err := a.store.GetLab(ctx, slug, clientID(r))
+	plan, admin := viewerAccess(r)
+	lab, err := a.store.GetLab(ctx, slug, clientID(r), admin)
 	if err != nil {
 		return err
 	}
-	plan, admin := viewerAccess(r)
 	lab.ApplyAccess(time.Now().UTC(), plan, admin)
 	if lab.Access == nil || lab.Access.State != "open" {
 		return errLabLocked

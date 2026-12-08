@@ -37,7 +37,7 @@ func (s *Store) AdminSeasons(ctx context.Context) ([]Season, error) {
 func (s *Store) seasons(ctx context.Context, publicOnly bool) ([]Season, error) {
 	labFilter := ""
 	if publicOnly {
-		labFilter = " and l.is_active and (l.release_at <= now() or l.public_open)"
+		labFilter = " and l.is_active and not l.admin_only and (l.release_at <= now() or l.public_open)"
 	}
 	rows, err := s.pool.Query(ctx, `
 		select `+seasonColumns+`,

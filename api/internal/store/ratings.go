@@ -21,7 +21,7 @@ type LabRating struct {
 func (s *Store) RateLab(ctx context.Context, slug, clientID string, stars int) (LabRating, error) {
 	var labID string
 	err := s.pool.QueryRow(ctx,
-		`select id::text from labs where slug = $1 and is_active and (release_at <= now() or public_open)`, slug,
+		`select id::text from labs where slug = $1 and is_active and not admin_only and (release_at <= now() or public_open)`, slug,
 	).Scan(&labID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LabRating{}, ErrNotFound

@@ -109,7 +109,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		a.cfg.LabStartTimeout(provider)+45*time.Second)
 	defer cancel()
 
-	lab, err := a.store.GetLab(ctx, slug, user.ClientID)
+	lab, err := a.store.GetLab(ctx, slug, user.ClientID, admin)
 	if err != nil {
 		a.fail(w, err)
 		return

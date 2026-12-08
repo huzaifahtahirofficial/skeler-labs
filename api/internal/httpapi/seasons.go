@@ -305,7 +305,7 @@ func (a *API) handleDownloadTicket(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	lab, err := a.store.GetLab(ctx, slug, user.ClientID)
+	lab, err := a.store.GetLab(ctx, slug, user.ClientID, user.Role == "admin")
 	if err != nil {
 		a.fail(w, err)
 		return
