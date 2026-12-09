@@ -123,11 +123,41 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		return LabSession{}, fmt.Errorf("lease lock: %w", err)
 	}
 
+	// Close this account's expired rows before looking for a live one. The
+	// one-live-session unique index ignores status, so an expired row the
+	// reaper has not reached yet would otherwise block every new lease. Mirrors
+	// closeLabSession so a paid session still bills the time it used.
+	if _, err := tx.Exec(ctx, `
+		with closed as (
+			update lab_sessions as s
+			   set status = 'expired', ended_at = coalesce(s.ended_at, now()),
+			       launch_claimed_at = null, updated_at = now(), usage_recorded = true
+			 where s.user_id = $1::uuid
+			   and s.status in ('queued', 'starting', 'running')
+			   and s.expires_at <= now()
+			   and not s.usage_recorded
+			returning s.user_id, s.provider, s.started_at, s.expires_at,
+			          least(s.ended_at, s.expires_at) as ended_at
+		)
+		update users u
+		   set lab_usage_month = date_trunc('month', now())::date,
+		       monthly_lab_seconds =
+		           case when u.lab_usage_month = date_trunc('month', now())::date
+		                then u.monthly_lab_seconds else 0 end
+		           + case when c.provider = 'northflank' and c.started_at is not null
+		                  then greatest(0, extract(epoch from (c.ended_at - c.started_at))::int)
+		                  else 0 end
+		  from closed c
+		 where u.id = c.user_id`, in.UserID); err != nil {
+		return LabSession{}, fmt.Errorf("lease expire stale: %w", err)
+	}
+
 	existing, err := scanLabSession(tx.QueryRow(ctx, `
 		select `+labSessionColumns+`
 		from lab_sessions s
 		where s.user_id = $1::uuid and s.lab_id = $2::uuid
 		  and s.status in ('queued', 'starting', 'running')
+		  and s.expires_at > now()
 		order by s.created_at desc
 		limit 1`, in.UserID, in.LabID))
 	if err == nil {
@@ -144,6 +174,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		select `+labSessionColumns+`
 		from lab_sessions s
 		where s.user_id = $1::uuid and s.status in ('queued', 'starting', 'running')
+		  and s.expires_at > now()
 		order by s.created_at desc
 		limit 1`, in.UserID))
 	if err == nil {
@@ -225,11 +256,12 @@ func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, slots []string, t
 
 	session, err := scanLabSession(tx.QueryRow(ctx, `
 		update lab_sessions as s
-		   set status = 'starting', slot_app = $2, queue_position = 0,
-		       expires_at = $3, updated_at = now()
+		   set status = 'starting', slot_app = $1, queue_position = 0,
+		       expires_at = $2, updated_at = now()
 		 where id = (
 			select id from lab_sessions
 			 where status = 'queued' and provider = 'fly'
+			   and expires_at > now()
 			 order by created_at
 			 limit 1
 			 for update skip locked
@@ -594,7 +626,8 @@ func usedSlots(ctx context.Context, tx pgx.Tx) (map[string]bool, error) {
 		from lab_sessions
 		where status in ('starting', 'running')
 		  and provider = 'fly'
-		  and slot_app is not null`)
+		  and slot_app is not null
+		  and expires_at > now()`)
 	if err != nil {
 		return nil, fmt.Errorf("used slots: %w", err)
 	}

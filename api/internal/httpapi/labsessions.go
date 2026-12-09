@@ -232,6 +232,20 @@ func (a *API) handleGetLabSession(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	// The reaper sweeps every five minutes, so a poller can still read a
+	// running row past its TTL. End it here instead of handing out a URL to a
+	// container that is already due for teardown.
+	if session.Live() && !session.ExpiresAt.After(time.Now().UTC()) {
+		session.Status = "expired"
+		session.PublicURL = ""
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
+		if err := a.destroySession(cleanupCtx, session); err != nil {
+			slog.Error("expire lab session", "session", session.ID, "provider", session.Provider, "err", err)
+		} else if err := a.store.CloseLabSession(cleanupCtx, session.ID, "expired"); err != nil {
+			slog.Error("close expired lab session", "session", session.ID, "err", err)
+		}
+		cleanupCancel()
+	}
 	a.writeLabSession(w, session)
 }
 
@@ -417,7 +431,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, fmt.Errorf("wait for machine: %w", err)
 	}
 
-	publicURL := withAccessToken(slotURL(claimed.SlotApp), accessToken)
+	publicURL := sessionURL(slotURL(claimed.SlotApp), claimed, accessToken)
 	running, err := a.store.MarkLabSessionRunning(ctx, claimed.ID, store.RunningLabSession{
 		Provider:  config.ProviderFly,
 		MachineID: machine.ID,
@@ -514,7 +528,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		Provider:  config.ProviderNorthflank,
 		ServiceID: serviceID,
 		ProjectID: a.cfg.NorthflankProjectID,
-		PublicURL: withAccessToken(ready.URL, accessToken),
+		PublicURL: sessionURL(ready.URL, claimed, accessToken),
 	}, config.NorthflankLabTTL)
 	if err != nil {
 		a.destroyNorthflankService(context.WithoutCancel(ctx), a.cfg.NorthflankProjectID, serviceID)
@@ -968,6 +982,23 @@ func withAccessToken(rawURL, token string) string {
 	}
 	query := parsed.Query()
 	query.Set("token", token)
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
+}
+
+// sessionURL stamps a lab URL with the session and lab identity. Every free
+// session in a slot shares one hostname, so without this an old tab, bookmark
+// or cached URL can reopen whichever lab ran there before. The lab images
+// ignore the extra query parameters.
+func sessionURL(rawURL string, session store.LabSession, token string) string {
+	withToken := withAccessToken(rawURL, token)
+	parsed, err := url.Parse(withToken)
+	if err != nil {
+		return withToken
+	}
+	query := parsed.Query()
+	query.Set("lab", session.Slug)
+	query.Set("session", session.ID)
 	parsed.RawQuery = query.Encode()
 	return parsed.String()
 }

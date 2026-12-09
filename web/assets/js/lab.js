@@ -494,6 +494,11 @@
     return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
+  function runtimeExpired(session) {
+    const expires = session && session.expiresAt ? Date.parse(session.expiresAt) : 0;
+    return Boolean(expires) && expires <= Date.now();
+  }
+
   function runtimeStartButton() {
     return '<button class="btn btn-primary btn-block" type="button" data-start-lab>' +
       S.icon("terminal") + "Start lab</button>";
@@ -607,6 +612,7 @@
         : "Session stopped.";
     }
 
+    if (rows && session.labSlug) rows += row("Lab", S.escape(session.labSlug));
     rowsEl.innerHTML = rows;
     rowsEl.hidden = !rows;
     actionsEl.innerHTML = actions;
@@ -631,13 +637,26 @@
       renderRuntime(panel, { status: "stopped" });
       return;
     }
-    if (session.status === "running" || session.status === "queued" || session.status === "starting") {
-      rememberRuntime(lab.slug, session.id);
+    if (session.labSlug && session.labSlug !== lab.slug) {
+      forgetRuntime(lab.slug);
+      renderRuntime(panel, { status: "stopped" });
+      runtimeMessage(panel, "bad", "That saved session belongs to another lab. Start a fresh one.");
+      return;
+    }
+    // A polling client can outlive its TTL before the reaper closes the row.
+    // Never offer the terminal for a session that has already expired.
+    let view = session;
+    if (session.status === "queued" || session.status === "starting" || session.status === "running") {
+      if (runtimeExpired(session)) {
+        view = Object.assign({}, session, { status: "expired", url: "" });
+      }
+      if (view.status === "expired") forgetRuntime(lab.slug);
+      else rememberRuntime(lab.slug, session.id);
     } else {
       forgetRuntime(lab.slug);
     }
-    renderRuntime(panel, session, payload);
-    if (session.status === "queued" || session.status === "starting") {
+    renderRuntime(panel, view, payload);
+    if (view.status === "queued" || view.status === "starting") {
       scheduleRuntimeRefresh(lab, panel, session.id, 3000);
     }
   }
