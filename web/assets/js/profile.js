@@ -10,7 +10,22 @@
   S.mountShell("profile", { public: true });
 
   const rootEl = document.querySelector("[data-profile]");
-  const handle = String(S.param("u", "") || "").trim();
+
+  // /u/{handle} is rewritten server-side; the browser URL keeps the path and
+  // never sees ?u=, so fall back to the pathname.
+  function handleFromLocation() {
+    const fromQuery = String(S.param("u", "") || "").trim();
+    if (fromQuery) return fromQuery;
+    const match = window.location.pathname.match(/^\/u\/([^/]+)\/?$/i);
+    if (!match) return "";
+    try {
+      return decodeURIComponent(match[1]);
+    } catch (err) {
+      return match[1];
+    }
+  }
+
+  const handle = handleFromLocation();
   let profile = null;
 
   function monthStamp(value) {
@@ -28,7 +43,7 @@
   function orgChip(org) {
     if (!org) return "";
     return (
-      '<a class="org-chip" href="universities">' +
+      '<a class="org-chip" href="/universities">' +
         S.icon(org.kind === "company" ? "building" : "cap") +
         "<span>" + S.escape(org.name) + "</span>" +
       "</a>"
@@ -50,7 +65,7 @@
               '<span class="pf-tag">' + S.icon("calendar") +
                 "Member since " + S.escape(monthStamp(p.memberSince)) + "</span>" +
               (self
-                ? '<a class="pf-tag is-self" href="account">' + S.icon("fingerprint") + "This is you · edit profile</a>"
+                ? '<a class="pf-tag is-self" href="/account">' + S.icon("fingerprint") + "This is you · edit profile</a>"
                 : "") +
             "</div>" +
           "</div>" +
@@ -123,7 +138,7 @@
         "flag",
         "No machines cleared yet",
         "@" + (p.handle || "operator") + " has not popped a machine on record. The chain is waiting.",
-        '<a class="btn btn-sm" href="roadmap">Open the roadmap</a>'
+        '<a class="btn btn-sm" href="/roadmap">Open the roadmap</a>'
       );
     }
     return (
@@ -180,8 +195,8 @@
       "No operator goes by that handle",
       "The profile link may be outdated or the handle changed. The leaderboard lists every active operator.",
       '<div class="pf-actions-inline">' +
-        '<a class="btn btn-sm" href="leaderboard">Open leaderboard</a>' +
-        '<a class="btn btn-sm btn-primary" href="login?mode=register">Claim a handle</a>' +
+        '<a class="btn btn-sm" href="/leaderboard">Open leaderboard</a>' +
+        '<a class="btn btn-sm btn-primary" href="/login?mode=register">Claim a handle</a>' +
       "</div>"
     );
     S.icons(rootEl);
