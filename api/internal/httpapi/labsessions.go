@@ -273,6 +273,7 @@ func (a *API) handleStopLabSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !session.Live() {
+		session.PublicURL = ""
 		writeJSON(w, http.StatusOK, labSessionPayload{Session: session})
 		return
 	}
@@ -289,10 +290,16 @@ func (a *API) handleStopLabSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session.Status = "stopped"
+	session.PublicURL = ""
 	writeJSON(w, http.StatusOK, labSessionPayload{Session: session})
 }
 
 func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
+	// A terminal session's slot URL points at whatever machine occupies that
+	// slot next, so never hand it back once the session is over.
+	if !session.Live() {
+		session.PublicURL = ""
+	}
 	status := http.StatusOK
 	payload := labSessionPayload{Session: session}
 	switch session.Status {
