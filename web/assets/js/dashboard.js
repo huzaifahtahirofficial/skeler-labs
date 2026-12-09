@@ -24,7 +24,7 @@
   const heroPrevBtn = document.querySelector("[data-hero-prev]");
   const heroNextBtn = document.querySelector("[data-hero-next]");
   const heroPrevIconEl = document.querySelector("[data-hero-prev-icon]");
-  const season = S.config.season || "Season 01";
+  const monthLabel = S.currentMonthLabel();
 
   const EMPTY_STATS = { total: 0, downloads: 0, hosted: 0, challenges: 0, pointsAvailable: 0 };
 
@@ -57,7 +57,7 @@
       '<div class="dash-identity">' +
         S.avatar(p, "lg") +
         '<div class="dash-id-copy">' +
-          '<span class="eyebrow">' + S.escape(season) + ' <span class="slash">/</span> Operator</span>' +
+          '<span class="eyebrow">' + S.escape(monthLabel) + ' <span class="slash">/</span> Operator</span>' +
           "<h1>" + S.escape(p.handle) + "</h1>" +
           orgChip +
           '<p class="dash-id-meta">Level ' + p.level + " · " + S.formatXP(p.xp) + " banked · " +
@@ -65,7 +65,10 @@
         "</div>" +
       "</div>" +
       '<div class="dash-head-actions">' +
-        '<a class="btn btn-sm" href="account.html">' + S.icon("fingerprint") + "View profile</a>" +
+        '<a class="btn btn-sm" href="/u/' + encodeURIComponent(p.handle) + '">' +
+          S.icon("fingerprint") + "Public profile</a>" +
+        '<button class="btn btn-sm" type="button" data-dash-share>' +
+          S.icon("share") + "Share</button>" +
         continueAction +
       "</div>"
     );
@@ -743,6 +746,12 @@
     lbEl.innerHTML = renderLeaderboard(lb);
     S.icons(document);
   }
+
+  headEl.addEventListener("click", function (event) {
+    if (event.target.closest("[data-dash-share]") && state.profile) {
+      S.shareProfile(state.profile);
+    }
+  });
 
   init();
 })();

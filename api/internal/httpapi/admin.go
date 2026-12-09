@@ -33,7 +33,6 @@ type adminLabPayload struct {
 	ReleaseDate string  `json:"releaseDate"`
 	ReleaseAt   string  `json:"releaseAt"`
 	AccessTier  string  `json:"accessTier"`
-	SeasonID    string  `json:"seasonId"`
 	Featured    bool    `json:"featured"`
 	IsActive    bool    `json:"isActive"`
 	IsDemo      bool    `json:"isDemo"`
@@ -270,7 +269,6 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	p.ReleaseDate = strings.TrimSpace(p.ReleaseDate)
 	p.ReleaseAt = strings.TrimSpace(p.ReleaseAt)
 	p.AccessTier = strings.ToLower(strings.TrimSpace(p.AccessTier))
-	p.SeasonID = strings.TrimSpace(p.SeasonID)
 	p.DownloadURL = strings.TrimSpace(p.DownloadURL)
 	p.DownloadFormat = strings.TrimSpace(p.DownloadFormat)
 	p.DownloadSHA256 = strings.ToLower(strings.TrimSpace(p.DownloadSHA256))
@@ -314,8 +312,6 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		return store.AdminLabInput{}, "Badge must be 40 characters or fewer."
 	case p.AccessTier != "" && p.AccessTier != "free" && p.AccessTier != "premium":
 		return store.AdminLabInput{}, "Access must be free or premium."
-	case p.SeasonID != "" && !uuidPattern.MatchString(p.SeasonID):
-		return store.AdminLabInput{}, "Choose a valid season."
 	case p.DownloadSizeMB < 0 || p.DownloadSizeMB > 1048576:
 		return store.AdminLabInput{}, "Download size is out of range."
 	case len(p.DownloadSHA256) > 128:
@@ -344,7 +340,7 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	}
 
 	// releaseAt is the authoritative timestamp: paid subscribers get access
-	// from this moment, free accounts after the season's early window. Accept
+	// from this moment, free accounts after the seven-day early window. Accept
 	// RFC3339 from the browser and a naive YYYY-MM-DDTHH:MM as a fallback.
 	releaseAt := time.Time{}
 	if p.ReleaseAt != "" {
@@ -461,7 +457,6 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		ReleaseDate:    p.ReleaseDate,
 		ReleaseAt:      releaseAt,
 		AccessTier:     p.AccessTier,
-		SeasonID:       p.SeasonID,
 		Featured:       p.Featured,
 		IsActive:       p.IsActive,
 		IsDemo:         p.IsDemo,
@@ -523,8 +518,6 @@ func (a *API) adminFail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "flags_required", "Hosted and download labs need both a user flag and a root flag.")
 	case errors.Is(err, store.ErrInvalidTrack):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_track", "One of the selected tracks no longer exists.")
-	case errors.Is(err, store.ErrSeasonSlugTaken):
-		writeError(w, http.StatusConflict, "season_exists", "That season slug is already in use.")
 	default:
 		a.fail(w, err)
 	}

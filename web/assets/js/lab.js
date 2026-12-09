@@ -88,8 +88,8 @@
       '<span class="chip" data-rating-chip>' + S.icon("star") + S.escape(ratingLabel(lab)) + "</span>",
       '<span class="chip">' + S.icon("users") + S.formatCount(lab.solves) + " solves</span>",
     ];
-    if (lab.season) {
-      chips.push('<span class="chip">' + S.icon("spark") + S.escape(lab.season.name) + "</span>");
+    if (S.monthLabel(lab)) {
+      chips.push('<span class="chip">' + S.icon("calendar") + S.escape(S.monthLabel(lab)) + "</span>");
     }
     if (access.state === "locked") {
       chips.push('<span class="chip hot">' + S.icon("lock") + "Premium lab</span>");
@@ -842,7 +842,9 @@
         "</span>");
     }
 
-    rows += row("Season", lab.season ? S.escape(lab.season.name) : '<span class="muted">Unassigned</span>');
+    rows += row("Month", S.monthLabel(lab)
+      ? '<a class="mono" href="/roadmap#month-' + S.escape(lab.month) + '">' + S.escape(S.monthLabel(lab)) + "</a>"
+      : '<span class="muted">Unscheduled</span>');
     rows += row("Access",
       open
         ? '<span class="gate-open">' + S.icon("check") + "Open</span>"

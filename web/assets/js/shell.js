@@ -57,11 +57,11 @@
               S.icon("layers") + "<span>Labs</span>" +
               '<span class="nav-badge" data-count-total>—</span>' +
             "</a>" +
-            '<a class="nav-item" data-nav="seasons" href="/seasons">' +
-              S.icon("calendar") + "<span>Seasons</span>" +
+            '<a class="nav-item" data-nav="roadmap" href="/roadmap">' +
+              S.icon("route") + "<span>Roadmap</span>" +
             "</a>" +
             '<a class="nav-item" data-nav="tracks" href="/tracks">' +
-              S.icon("route") + "<span>Modules</span>" +
+              S.icon("cap") + "<span>Modules</span>" +
             "</a>" +
             '<a class="nav-item" data-nav="leaderboard" href="/leaderboard">' +
               S.icon("trophy") + "<span>Leaderboard</span>" +
@@ -161,8 +161,8 @@
         "<kbd>Ctrl /</kbd>" +
       "</form>" +
       '<div class="top-meta">' +
-        '<span class="season-chip" data-season-chip>' + S.icon("spark") +
-          '<span data-season-name>' + S.escape(S.config.season || "Season 01") + "</span>" +
+        '<span class="month-chip" data-month-chip>' + S.icon("calendar") +
+          '<span data-month-name>' + S.escape(S.currentMonthLabel()) + "</span>" +
         "</span>" +
         '<span class="status-chip" data-health-chip>' +
           '<span class="dot"></span><span data-health-text>Uplink</span>' +
@@ -183,7 +183,7 @@
       "<span>© " + year + " Skeler Security · Train on your own terms.</span>" +
       '<div class="f-links">' +
         '<a href="/about">Manual</a>' +
-        '<a href="/seasons">Seasons</a>' +
+        '<a href="/roadmap">Roadmap</a>' +
         '<a href="/tracks">Modules</a>' +
         '<a href="/universities">Universities</a>' +
         '<a href="/account">Account</a>' +
@@ -222,16 +222,6 @@
     setText("[data-agent-handle-pill]", profile.handle);
     setText("[data-agent-meta]", "Level " + profile.level + " · " + S.rankLabel(profile) + " · " + S.formatXP(profile.xp));
     setText("[data-agent-level]", "LVL " + profile.level);
-  }
-
-  function applySeasons(seasons) {
-    const items = (seasons && seasons.items) || [];
-    S.state.seasons = items;
-    const active = items.filter(function (season) { return season.isActive; })[0];
-    if (!active) return;
-    setText("[data-season-name]", active.name);
-    const chip = document.querySelector("[data-season-chip]");
-    if (chip) chip.setAttribute("title", active.tagline || active.name);
   }
 
   function applyPlans(plans) {
@@ -287,7 +277,6 @@
       const requests = [
         S.api("/api/stats"),
         S.api("/api/health"),
-        S.api("/api/seasons"),
         S.api("/api/plans"),
       ];
       if (signedIn) requests.push(S.api("/api/profile"));
@@ -297,10 +286,9 @@
       if (results[0].status === "fulfilled") applyStats(results[0].value);
       if (results[1].status === "fulfilled") applyHealth(results[1].value, latency);
       else applyHealth({ database: "down" }, 0);
-      if (results[2].status === "fulfilled") applySeasons(results[2].value);
-      if (results[3].status === "fulfilled") applyPlans(results[3].value);
-      if (signedIn && results[4] && results[4].status === "fulfilled") {
-        applyProfile(results[4].value);
+      if (results[2].status === "fulfilled") applyPlans(results[2].value);
+      if (signedIn && results[3] && results[3].status === "fulfilled") {
+        applyProfile(results[3].value);
       }
       if (signedIn) {
         try {

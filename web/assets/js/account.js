@@ -32,6 +32,7 @@
   const avatarMsg = document.querySelector("[data-avatar-msg]");
 
   let avatars = [];
+  let profileData = null;
 
   let user = S.currentUser();
   const session = S.session();
@@ -74,7 +75,7 @@
         "</div>" +
         '<p class="membership-copy">' +
           (admin
-            ? "Every lab, season and premium drop is open to your account."
+            ? "Every lab, monthly drop and premium machine is open to your account."
             : squad
               ? "Pro access plus two friend codes. The premium archive and early drops are unlocked."
               : "New labs open on drop day and the retired premium archive is unlocked. Free accounts join later.") +
@@ -357,6 +358,7 @@
   }
 
   function renderProfile(p) {
+    profileData = p;
     const clearance = S.percent(p.solves, S.state.stats ? S.state.stats.total : 0);
     const orgChip = p.organization
       ? '<a class="org-chip" href="universities.html" title="' +
@@ -392,7 +394,13 @@
       "</div>" +
       '<div class="profile-foot">' +
         '<span class="mono">ID ' + S.escape(p.clientId) + "</span>" +
-        '<button class="btn btn-sm btn-ghost" type="button" data-copy-id>Copy ID</button>' +
+        '<div class="profile-foot-actions">' +
+          '<a class="btn btn-sm btn-ghost" href="/u/' + encodeURIComponent(p.handle) + '">' +
+            S.icon("fingerprint") + "Public profile</a>" +
+          '<button class="btn btn-sm btn-ghost" type="button" data-share-profile>' +
+            S.icon("share") + "Share</button>" +
+          '<button class="btn btn-sm btn-ghost" type="button" data-copy-id>Copy ID</button>' +
+        "</div>" +
       "</div>" +
       '<div class="profile-mascot">' +
         '<img src="assets/img/skully-plush.webp" width="2000" height="2000" decoding="async" alt="Skully the skull plush waving">' +
@@ -405,6 +413,9 @@
       }).catch(function () {
         S.toast("Could not copy the ID.", "warn");
       });
+    });
+    profileEl.querySelector("[data-share-profile]").addEventListener("click", function () {
+      if (profileData) S.shareProfile(profileData);
     });
   }
 

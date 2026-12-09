@@ -598,8 +598,13 @@
     };
   }
 
-  function seasonLabel(lab) {
-    return lab && lab.season && lab.season.name ? lab.season.name : "";
+  function monthLabel(lab) {
+    return lab && lab.monthLabel ? lab.monthLabel : "";
+  }
+
+  // The current calendar month, used for chapter labels in the shell.
+  function currentMonthLabel() {
+    return new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
   }
 
   function whatsappUrl(message) {
@@ -812,7 +817,7 @@
         '<div class="lab-body">' +
           '<div class="lab-kicker">' +
             '<span class="diff diff-' + escapeHtml(lab.difficulty) + '">' + escapeHtml(diffLabel(lab.difficulty)) + "</span>" +
-            (seasonLabel(lab) ? '<span class="lab-season">' + escapeHtml(seasonLabel(lab)) + "</span>" : "") +
+            (monthLabel(lab) ? '<span class="lab-month">' + escapeHtml(monthLabel(lab)) + "</span>" : "") +
             '<span class="lab-points' + (points ? "" : " zero") + '">' +
               (points ? "+" + formatCount(points) + " XP" : "PRACTICE") +
             "</span>" +
@@ -1223,8 +1228,185 @@
     ctx.textAlign = "left";
   }
 
-  function shareWin(lab, result) {
-    const account = currentUser() || {};
+  function profileShareURL(handle) {
+    try {
+      return new URL("/u/" + encodeURIComponent(handle), window.location.origin).href;
+    } catch (err) {
+      return "https://skelerlabs.vercel.app/u/" + encodeURIComponent(handle || "");
+    }
+  }
+
+  // The operator dossier card reuses the studio artwork. The left third holds
+  // the handle, rank and totals; the characters stay clear on the right.
+  function paintProfileCard(canvas, data, image) {
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#07070a";
+    ctx.fillRect(0, 0, w, h);
+
+    if (image && image.naturalWidth) {
+      const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight);
+      const dw = image.naturalWidth * scale;
+      const dh = image.naturalHeight * scale;
+      ctx.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
+
+      const left = ctx.createLinearGradient(0, 0, 700, 0);
+      left.addColorStop(0, "rgba(6,7,11,0.62)");
+      left.addColorStop(0.3, "rgba(6,7,11,0.46)");
+      left.addColorStop(0.56, "rgba(6,7,11,0.22)");
+      left.addColorStop(1, "rgba(6,7,11,0)");
+      ctx.fillStyle = left;
+      ctx.fillRect(0, 0, w, h);
+
+      const bottom = ctx.createLinearGradient(0, 430, 0, h);
+      bottom.addColorStop(0, "rgba(6,7,11,0)");
+      bottom.addColorStop(1, "rgba(6,7,11,0.52)");
+      ctx.fillStyle = bottom;
+      ctx.fillRect(0, 430, w, h - 430);
+    }
+
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '600 22px "JetBrains Mono", monospace';
+    ctx.fillText("SKELERLABS.SECURITY", 64, 50);
+    ctx.fillStyle = "#9a9aa6";
+    ctx.font = '400 18px "JetBrains Mono", monospace';
+    ctx.fillText("MEMBER SINCE " + String(data.memberSince || "—").toUpperCase(), 64, 82);
+
+    ctx.fillStyle = "#ff2d36";
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    const eyebrow = "OPERATOR DOSSIER";
+    ctx.fillText(eyebrow, 64, 196);
+    ctx.fillRect(64, 222, Math.round(ctx.measureText(eyebrow).width), 2);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '700 60px "Space Grotesk", Inter, sans-serif';
+    ctx.fillText("@" + String(data.handle || "operator"), 64, 246);
+
+    ctx.fillStyle = "#ff2d36";
+    ctx.font = '600 20px "JetBrains Mono", monospace';
+    ctx.fillText(String(data.rank || "").toUpperCase(), 64, 322);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '600 20px "JetBrains Mono", monospace';
+    ctx.fillText("LEVEL " + (data.level || 1), 64 + Math.round(ctx.measureText(String(data.rank || "")).width) + 22, 322);
+
+    const stats = [
+      [formatCount(data.xp || 0), "TOTAL XP"],
+      [formatCount(data.solves || 0), "SOLVES"],
+      [formatCount(data.streak || 0), "WEEK STREAK"],
+      [formatCount(data.rankPosition || 0) || "—", "GLOBAL RANK"],
+    ];
+    let x = 64;
+    stats.forEach(function (pair) {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = '700 36px "Space Grotesk", Inter, sans-serif';
+      ctx.fillText(String(pair[0]), x, 382);
+      ctx.fillStyle = "#9a9aa6";
+      ctx.font = '400 14px "JetBrains Mono", monospace';
+      ctx.fillText(pair[1], x, 430);
+      x += 190;
+    });
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    ctx.fillText("SKELERLABS.SECURITY", 64, h - 58);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.font = '400 15px "JetBrains Mono", monospace';
+    ctx.textAlign = "right";
+    ctx.fillText("VERIFIED PROGRESS // OPERATOR PROFILE", w - 64, h - 54);
+    ctx.textAlign = "left";
+  }
+
+  function shareProfile(profile) {
+    const handle = profile.handle || "operator";
+    const url = profileShareURL(handle);
+    const caption =
+      "@" + handle + " on Skeler Labs — " + (profile.rankLabel || "Operator") +
+      ", level " + (profile.level || 1) + ", " + formatCount(profile.xp || 0) + " XP across " +
+      formatCount(profile.solves || 0) + " machines." + (url ? " " + url : "");
+    const data = {
+      handle: handle,
+      rank: profile.rankLabel || "",
+      level: Number(profile.level) || 1,
+      xp: Number(profile.xp) || 0,
+      solves: Number(profile.solves) || 0,
+      streak: Number(profile.streakWeeks) || 0,
+      rankPosition: Number(profile.rankPosition) || 0,
+      memberSince: profile.memberSince
+        ? new Date(profile.memberSince).toLocaleDateString("en-GB", { month: "short", year: "numeric" })
+        : "",
+    };
+
+    const dialog = openDialog(
+      '<div class="modal-head">' +
+        '<div><div class="eyebrow">Operator <span class="slash">/</span> Share</div>' +
+          "<h3>Share your dossier</h3></div>" +
+        '<button class="icon-btn" type="button" data-share-close aria-label="Close">' + icon("x") + "</button>" +
+      "</div>" +
+      '<p class="modal-lead">Download the card or share the public profile link.</p>' +
+      '<div class="share-card-wrap"><canvas class="share-canvas" width="1200" height="630" ' +
+        'aria-label="Dossier card for @' + escapeHtml(handle) + '"></canvas></div>' +
+      '<p class="share-caption">' + escapeHtml(caption) + "</p>" +
+      '<div class="share-actions">' +
+        '<button class="btn btn-primary" type="button" data-share-download>' + icon("download") + "Download PNG</button>" +
+        '<a class="btn" data-share-linkedin target="_blank" rel="noopener noreferrer" ' +
+          'href="https://www.linkedin.com/sharing/share-offsite/?url=' + encodeURIComponent(url) + '">' +
+          icon("share") + "LinkedIn</a>" +
+        '<button class="btn btn-ghost" type="button" data-share-copy>' + icon("copy") + "Copy caption</button>" +
+      "</div>" +
+      '<div class="form-msg" data-share-msg role="status"></div>',
+      { wide: true }
+    );
+
+    const canvas = dialog.card.querySelector("canvas");
+    let cardImage = null;
+    const paint = function () { paintProfileCard(canvas, data, cardImage); };
+    paint();
+    loadShareBackground().then(function (image) {
+      cardImage = image;
+      paint();
+    });
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(paint);
+    }
+
+    const msg = dialog.card.querySelector("[data-share-msg]");
+    dialog.card.querySelector("[data-share-close]").addEventListener("click", function () {
+      dialog.close(null);
+    });
+    dialog.card.querySelector("[data-share-download]").addEventListener("click", function () {
+      canvas.toBlob(function (blob) {
+        if (!blob) {
+          msg.textContent = "The card could not be generated. Try again.";
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "skeler-" + handle + ".png";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 5000);
+        msg.textContent = "Card downloaded.";
+        msg.className = "form-msg show ok";
+      }, "image/png");
+    });
+    dialog.card.querySelector("[data-share-copy]").addEventListener("click", function () {
+      copyText(caption).then(function () {
+        msg.textContent = "Caption copied. Paste it with the card.";
+        msg.className = "form-msg show ok";
+      }).catch(function () {
+        msg.textContent = "Could not copy the caption.";
+        msg.className = "form-msg show bad";
+      });
+    });
+  }
+
+  function shareWin(lab, result) {    const account = currentUser() || {};
     const points = Number((result && result.pointsAwarded) || lab.points) || 0;
     const url = labShareURL(lab);
     const caption =
@@ -1308,7 +1490,7 @@
     stats: null,
     profile: null,
     health: null,
-    seasons: [],
+    months: [],
     plans: [],
     proPlan: null,
   };
@@ -1355,7 +1537,8 @@
     diffLabel: diffLabel,
     osMeta: osMeta,
     accessMeta: accessMeta,
-    seasonLabel: seasonLabel,
+    monthLabel: monthLabel,
+    currentMonthLabel: currentMonthLabel,
     whatsappUrl: whatsappUrl,
     proPlan: proPlan,
     planBySlug: planBySlug,
@@ -1366,6 +1549,8 @@
     openDialog: openDialog,
     verifyPhone: verifyPhone,
     shareWin: shareWin,
+    shareProfile: shareProfile,
+    profileShareURL: profileShareURL,
     upgradeMessage: upgradeMessage,
     labHref: labHref,
     labCard: labCard,

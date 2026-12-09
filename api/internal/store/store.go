@@ -68,7 +68,6 @@ const labColumns = `
     l.solves_count, l.likes,
     coalesce(l.badge, ''), l.release_date::text, l.release_at, l.featured, l.is_demo, l.public_open,
     coalesce(l.access_tier, 'free'),
-    coalesce(s.slug, ''), coalesce(s.name, ''), coalesce(s.early_access_days, 7),
     coalesce(l.download_url, ''), coalesce(l.download_format, ''),
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
     coalesce(l.download_key, ''),
@@ -80,13 +79,12 @@ const labColumns = `
 
 func scanLab(row scanner, extra ...any) (Lab, error) {
 	var l Lab
-	var seasonSlug, seasonName string
 	dest := []any{
 		&l.ID, &l.Slug, &l.Title, &l.Tagline, &l.Description, &l.Narrative, &l.Objective, &l.Thumbnail,
 		&l.LabType, &l.Difficulty,
 		&l.OS, &l.Category, &l.Points, &l.Rating, &l.RatingCount, &l.Solves,
 		&l.Likes, &l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo, &l.PublicOpen,
-		&l.AccessTier, &seasonSlug, &seasonName, &l.earlyDays,
+		&l.AccessTier,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
 		&l.dlKey,
 		&l.hostedURL, &l.hostedProvider, &l.runtimeImage, &l.hasFlag, &l.flagsReady, &l.hintCount,
@@ -95,9 +93,6 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 	err := row.Scan(dest...)
 	if err != nil {
 		return Lab{}, err
-	}
-	if seasonSlug != "" {
-		l.Season = &SeasonRef{Slug: seasonSlug, Name: seasonName}
 	}
 	l.derive()
 	return l, nil
@@ -110,11 +105,12 @@ type LabFilter struct {
 	OS         string
 	Query      string
 	Track      string
-	Season     string
-	Sort       string
-	Limit      int
-	Offset     int
-	ClientID   string
+	// Month filters by UTC calendar month in "YYYY-MM" form.
+	Month    string
+	Sort     string
+	Limit    int
+	Offset   int
+	ClientID string
 	// Admin widens visibility to entries reserved for the operator. Admin-only
 	// labs never surface to ordinary viewers even after their release time.
 	Admin bool
@@ -141,9 +137,12 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 		args = append(args, f.OS)
 		where = append(where, fmt.Sprintf("l.os = $%d", len(args)))
 	}
-	if f.Season != "" {
-		args = append(args, f.Season)
-		where = append(where, fmt.Sprintf("s.slug = $%d", len(args)))
+	if f.Month != "" {
+		args = append(args, f.Month+"-01")
+		where = append(where, fmt.Sprintf(
+			"l.release_at >= $%d::date and l.release_at < $%d::date + interval '1 month'",
+			len(args), len(args),
+		))
 	}
 	if f.Query != "" {
 		args = append(args, "%"+f.Query+"%")
@@ -177,7 +176,7 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 
 	args = append(args, f.Limit, f.Offset)
 	query := "select " + labColumns + ", count(*) over()::int as total_rows from labs l " +
-		"left join seasons s on s.id = l.season_id where " + whereSQL +
+		"where " + whereSQL +
 		fmt.Sprintf(" order by %s limit $%d offset $%d", order, len(args)-1, len(args))
 
 	rows, err := s.pool.Query(ctx, query, args...)
@@ -240,7 +239,6 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string, admin bool) (
 			exists(select 1 from solves s where s.client_id = $2 and s.lab_id = l.id),
 			coalesce((select r.stars from lab_ratings r where r.client_id = $2 and r.lab_id = l.id), 0)
 		from labs l
-		left join seasons s on s.id = l.season_id
 		where l.slug = $1 and `+visibility, slug, clientID)
 
 	var hintsJSON, tracksJSON []byte

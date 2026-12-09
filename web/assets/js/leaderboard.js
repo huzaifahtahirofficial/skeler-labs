@@ -11,13 +11,19 @@
   const dossierEl = document.querySelector("[data-dossier]");
   const solvesEl = document.querySelector("[data-solves]");
   const solvedCountEl = document.querySelector("[data-solved-count]");
+  let lastProfile = null;
+
+  function profileHref(handle) {
+    return "/u/" + encodeURIComponent(handle || "");
+  }
 
   function rowHTML(row) {
     return (
       '<div class="lb-row' + (row.you ? " you" : "") + '">' +
         '<span class="lb-rank">' + String(row.rank).padStart(2, "0") + "</span>" +
         '<span class="lb-handle">' + S.avatar(row.handle, "xs") +
-          "<strong>" + S.escape(row.handle) + "</strong>" +
+          '<strong><a class="lb-handle-link" href="' + S.escape(profileHref(row.handle)) + '">' +
+            S.escape(row.handle) + "</a></strong>" +
           (row.country ? '<span class="country">' + S.escape(row.country) + "</span>" : "") +
           (row.you ? '<span class="lb-you-label">YOU</span>' : "") +
         "</span>" +
@@ -52,6 +58,7 @@
   }
 
   function renderDossier(p) {
+    lastProfile = p;
     const clearance = S.percent(p.solves, S.state.stats ? S.state.stats.total : 0);
     dossierEl.innerHTML =
       S.rankInsignia(p, "skull", "sigil") +
@@ -69,11 +76,14 @@
         '<div class="mini-stat"><strong>' + p.streakWeeks + "</strong><span>Week streak</span></div>" +
       "</div>" +
       '<div class="access-rows" style="margin-top:4px;width:100%">' +
-        '<div class="access-row"><span>Handle</span><strong>' + S.escape(p.handle) + "</strong></div>" +
+        '<div class="access-row"><span>Handle</span><strong><a class="mono" href="' +
+          S.escape(profileHref(p.handle)) + '">@' + S.escape(p.handle) + "</a></strong></div>" +
         '<div class="access-row"><span>Email</span><strong>' + S.escape(S.currentUser() ? S.currentUser().email : "—") + "</strong></div>" +
       "</div>" +
       '<div class="head-actions" style="width:100%;margin-top:2px">' +
         '<a class="btn btn-sm" href="account.html">Account settings</a>' +
+        '<button class="btn btn-sm btn-primary" type="button" data-share-profile>' +
+          S.icon("share") + "Share profile</button>" +
       "</div>" +
       '<p class="form-hint" style="text-align:left;margin-top:2px">' +
         "XP, solves and streaks belong to this account and follow you to any device. Sessions last 30 days and can be revoked from account settings." +
@@ -118,6 +128,12 @@
       "</table></div>";
     S.icons(solvesEl);
   }
+
+  dossierEl.addEventListener("click", function (event) {
+    if (event.target.closest("[data-share-profile]") && lastProfile) {
+      S.shareProfile(lastProfile);
+    }
+  });
 
   async function init() {
     boardEl.innerHTML = '<div class="skel" style="height:300px;border:0;background:transparent"></div>';

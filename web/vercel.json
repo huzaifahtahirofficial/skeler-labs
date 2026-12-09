@@ -6,7 +6,8 @@
     { "source": "/lab/:slug", "destination": "/lab?slug=:slug" },
     { "source": "/module/:slug", "destination": "/path?kind=track&slug=:slug" },
     { "source": "/path/:slug", "destination": "/path?kind=path&slug=:slug" },
-    { "source": "/tracks/:slug", "destination": "/tracks?track=:slug" }
+    { "source": "/tracks/:slug", "destination": "/tracks?track=:slug" },
+    { "source": "/u/:handle", "destination": "/profile?u=:handle" }
   ],
   "headers": [
     {

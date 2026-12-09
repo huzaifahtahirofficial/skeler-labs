@@ -26,7 +26,6 @@ const adminColumns = `
     coalesce(l.badge, ''), l.release_date::text, l.release_at, l.featured, l.is_demo, l.is_active,
     l.public_open,
     coalesce(l.access_tier, 'free'),
-    coalesce(l.season_id::text, ''), coalesce(s.slug, ''), coalesce(s.name, ''),
     coalesce(l.download_url, ''), coalesce(l.download_format, ''),
     coalesce(l.download_size_mb, 0), coalesce(l.download_sha256, ''),
     coalesce(l.download_key, ''),
@@ -44,7 +43,7 @@ func scanAdminLab(row scanner) (AdminLab, error) {
 		&l.LabType, &l.Difficulty, &l.OS, &l.Category, &l.Points, &l.Rating,
 		&l.Badge, &l.ReleaseDate, &l.ReleaseAt, &l.Featured, &l.IsDemo, &l.IsActive,
 		&l.PublicOpen,
-		&l.AccessTier, &l.SeasonID, &l.SeasonSlug, &l.SeasonName,
+		&l.AccessTier,
 		&l.DownloadURL, &l.DownloadFormat, &l.DownloadSizeMB, &l.DownloadSHA256, &l.DownloadKey,
 		&l.HostedURL, &l.HostedProvider, &l.FlagSet, &l.UserFlagSet, &l.RootFlagSet, &l.Solves,
 		&l.CreatedAt, &l.UpdatedAt,
@@ -63,7 +62,7 @@ func scanAdminLab(row scanner) (AdminLab, error) {
 // AdminLabs returns every catalog entry, including drafts, newest edit first.
 func (s *Store) AdminLabs(ctx context.Context) ([]AdminLab, error) {
 	rows, err := s.pool.Query(ctx,
-		"select "+adminColumns+" from labs l left join seasons s on s.id = l.season_id order by l.updated_at desc, l.title asc")
+		"select "+adminColumns+" from labs l order by l.updated_at desc, l.title asc")
 	if err != nil {
 		return nil, fmt.Errorf("admin labs: %w", err)
 	}
@@ -124,7 +123,7 @@ func (s *Store) AdminLabs(ctx context.Context) ([]AdminLab, error) {
 // AdminLabByID returns one entry with hints and track membership.
 func (s *Store) AdminLabByID(ctx context.Context, id string) (AdminLab, error) {
 	row := s.pool.QueryRow(ctx,
-		"select "+adminColumns+" from labs l left join seasons s on s.id = l.season_id where l.id::text = $1", id)
+		"select "+adminColumns+" from labs l where l.id::text = $1", id)
 	lab, err := scanAdminLab(row)
 	if err != nil {
 		return AdminLab{}, err
@@ -230,21 +229,21 @@ func (s *Store) AdminCreateLab(ctx context.Context, in AdminLabInput) (AdminLab,
 			slug, title, tagline, description, narrative, objective, thumbnail_url,
 			lab_type, difficulty, os, category,
 			points, rating, badge, release_date, release_at, featured, is_demo, is_active,
-			public_open, access_tier, season_id,
+			public_open, access_tier,
 			download_url, download_format, download_size_mb, download_sha256, download_key,
 			hosted_url, hosted_provider, flag_sha256, user_flag_sha256, root_flag_sha256
 		) values (
 			$1, $2, $3, $4, $5, $6, nullif($7, ''), $8, $9, $10, $11,
 			$12, $13, nullif($14, ''), $15::date, $16, $17, $18, $19,
-			$20, $21, nullif($22, '')::uuid,
-			nullif($23, ''), nullif($24, ''), nullif($25, 0), nullif($26, ''),
-			nullif($27, ''),
-			nullif($28, ''), nullif($29, ''), nullif($30, ''), nullif($31, ''), nullif($32, '')
+			$20, $21,
+			nullif($22, ''), nullif($23, ''), nullif($24, 0), nullif($25, ''),
+			nullif($26, ''),
+			nullif($27, ''), nullif($28, ''), nullif($29, ''), nullif($30, ''), nullif($31, '')
 		)
 		returning id::text`,
 		in.Slug, in.Title, in.Tagline, in.Description, in.Narrative, in.Objective, in.Thumbnail,
 		in.LabType, in.Difficulty, in.OS, in.Category, in.Points, in.Rating, in.Badge, releaseDate,
-		release, in.Featured, in.IsDemo, in.IsActive, in.PublicOpen, in.AccessTier, in.SeasonID,
+		release, in.Featured, in.IsDemo, in.IsActive, in.PublicOpen, in.AccessTier,
 		in.DownloadURL, in.DownloadFormat, in.DownloadSizeMB, in.DownloadSHA256, in.DownloadKey,
 		in.HostedURL, in.HostedProvider, in.FlagHash, in.UserFlagHash, in.RootFlagHash,
 	).Scan(&id)
@@ -328,18 +327,18 @@ func (s *Store) AdminUpdateLab(ctx context.Context, id string, in AdminLabInput)
 			points = $13, rating = $14, badge = nullif($15, ''),
 			release_date = $16::date, release_at = $17, featured = $18,
 			is_demo = $19, is_active = $20, public_open = $21,
-			access_tier = $22, season_id = nullif($23, '')::uuid,
-			download_url = nullif($24, ''), download_format = nullif($25, ''),
-			download_size_mb = nullif($26, 0), download_sha256 = nullif($27, ''),
-			download_key = nullif($28, ''),
-			hosted_url = nullif($29, ''), hosted_provider = nullif($30, ''),
-			flag_sha256 = nullif($31, ''), user_flag_sha256 = nullif($32, ''),
-			root_flag_sha256 = nullif($33, ''), updated_at = now()
+			access_tier = $22,
+			download_url = nullif($23, ''), download_format = nullif($24, ''),
+			download_size_mb = nullif($25, 0), download_sha256 = nullif($26, ''),
+			download_key = nullif($27, ''),
+			hosted_url = nullif($28, ''), hosted_provider = nullif($29, ''),
+			flag_sha256 = nullif($30, ''), user_flag_sha256 = nullif($31, ''),
+			root_flag_sha256 = nullif($32, ''), updated_at = now()
 		where id::text = $1`,
 		id, in.Slug, in.Title, in.Tagline, in.Description, in.Narrative, in.Objective, in.Thumbnail,
 		in.LabType, in.Difficulty, in.OS, in.Category, in.Points, in.Rating,
 		in.Badge, releaseDate, release, in.Featured, in.IsDemo, in.IsActive, in.PublicOpen,
-		in.AccessTier, in.SeasonID, in.DownloadURL, in.DownloadFormat,
+		in.AccessTier, in.DownloadURL, in.DownloadFormat,
 		in.DownloadSizeMB, in.DownloadSHA256, in.DownloadKey, in.HostedURL, in.HostedProvider,
 		finalFlag, finalUser, finalRoot,
 	)

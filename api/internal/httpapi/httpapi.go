@@ -125,7 +125,9 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/paths/{slug}/like", a.handleLikePath)
 	mux.HandleFunc("POST /api/paths/{slug}/enroll", a.handleEnrollPath)
 	mux.HandleFunc("GET /api/recommended", a.handleRecommended)
-	mux.HandleFunc("GET /api/seasons", a.handleSeasons)
+	mux.HandleFunc("GET /api/months", a.handleMonths)
+	mux.HandleFunc("GET /api/roadmap", a.handleRoadmap)
+	mux.HandleFunc("GET /api/u/{handle}", a.handlePublicProfile)
 	mux.HandleFunc("GET /api/plans", a.handlePlans)
 	mux.HandleFunc("GET /api/avatars", a.handleAvatars)
 	mux.HandleFunc("GET /api/onboarding", a.handleOnboarding)
@@ -166,11 +168,6 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/labs/{id}", a.requireAdmin(a.handleAdminDeleteLab))
 	mux.HandleFunc("GET /api/admin/users", a.requireAdmin(a.handleAdminUsers))
 	mux.HandleFunc("PATCH /api/admin/users/{id}", a.requireAdmin(a.handleAdminUpdateUser))
-
-	mux.HandleFunc("GET /api/admin/seasons", a.requireAdmin(a.handleAdminSeasons))
-	mux.HandleFunc("POST /api/admin/seasons", a.requireAdmin(a.handleAdminCreateSeason))
-	mux.HandleFunc("PUT /api/admin/seasons/{id}", a.requireAdmin(a.handleAdminUpdateSeason))
-	mux.HandleFunc("DELETE /api/admin/seasons/{id}", a.requireAdmin(a.handleAdminDeleteSeason))
 
 	mux.HandleFunc("GET /api/admin/plans", a.requireAdmin(a.handleAdminPlans))
 	mux.HandleFunc("PUT /api/admin/plans/{slug}", a.requireAdmin(a.handleAdminUpdatePlan))
@@ -274,6 +271,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 var (
 	clientIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 	slugPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,80}$`)
+	monthPattern    = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
 )
 
 var (
@@ -307,7 +305,9 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/paths/{slug}/like (client)",
 			"POST /api/paths/{slug}/enroll (client)",
 			"GET /api/recommended",
-			"GET /api/seasons",
+			"GET /api/months",
+			"GET /api/roadmap",
+			"GET /api/u/{handle}",
 			"GET /api/plans",
 			"GET /api/avatars",
 			"GET /api/onboarding",
@@ -350,10 +350,6 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/labs (bearer)",
 			"PUT /api/admin/labs/{id} (bearer)",
 			"DELETE /api/admin/labs/{id} (bearer)",
-			"GET /api/admin/seasons (bearer)",
-			"POST /api/admin/seasons (bearer)",
-			"PUT /api/admin/seasons/{id} (bearer)",
-			"DELETE /api/admin/seasons/{id} (bearer)",
 			"GET /api/admin/plans (bearer)",
 			"PUT /api/admin/plans/{slug} (bearer)",
 			"GET /api/admin/subscriptions (bearer)",
@@ -474,7 +470,7 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 		OS:         strings.ToLower(strings.TrimSpace(q.Get("os"))),
 		Query:      strings.TrimSpace(q.Get("q")),
 		Track:      strings.TrimSpace(q.Get("track")),
-		Season:     strings.TrimSpace(q.Get("season")),
+		Month:      strings.TrimSpace(q.Get("month")),
 		Sort:       strings.ToLower(strings.TrimSpace(q.Get("sort"))),
 		Limit:      clampInt(q.Get("limit"), 50, 1, 100),
 		Offset:     clampInt(q.Get("offset"), 0, 0, 100000),
@@ -501,8 +497,8 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 	case filter.Track != "" && !slugPattern.MatchString(filter.Track):
 		writeError(w, http.StatusBadRequest, "invalid_track", "Invalid track slug.")
 		return
-	case filter.Season != "" && !slugPattern.MatchString(filter.Season):
-		writeError(w, http.StatusBadRequest, "invalid_season", "Invalid season slug.")
+	case filter.Month != "" && !monthPattern.MatchString(filter.Month):
+		writeError(w, http.StatusBadRequest, "invalid_month", "Month must use the YYYY-MM format.")
 		return
 	}
 

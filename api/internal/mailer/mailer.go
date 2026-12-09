@@ -422,7 +422,7 @@ func renderFallback(out Outbound) fallbackDoc {
 				[2]string{"Amount", "amount"},
 				[2]string{"Active until", "expiry"},
 			),
-			outro:   "Every lab, season drop and the retired premium archive are open on your account.",
+			outro:   "Every lab, monthly drop and the retired premium archive are open on your account.",
 			link:    get("accountUrl"),
 			linkCap: "View membership",
 		}

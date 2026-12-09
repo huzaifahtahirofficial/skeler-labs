@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin · Skeler Labs</title>
-  <meta name="description" content="Skeler Labs admin portal — manage labs, seasons, plans, subscriptions, accounts and the avatar library from one control room.">
+  <meta name="description" content="Skeler Labs admin portal — manage labs, monthly drops, plans, subscriptions, accounts and the avatar library from one control room.">
   <meta name="theme-color" content="#08080b">
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=42">
+  <link rel="stylesheet" href="assets/css/app.css?v=43">
 </head>
 <body>
   <main class="page" id="page">
@@ -24,9 +24,9 @@
         <div class="eyebrow">Admin <span class="slash">/</span> Control room</div>
         <h1>Operate the range.</h1>
         <p class="page-sub">
-          One workspace per concern — catalog, seasons, plans, subscriptions, billing, accounts
-          and identity. Flags are hashed server-side and are never returned by the API once
-          stored.
+          One workspace per concern — catalog, monthly drops, plans, subscriptions, billing,
+          accounts and identity. Flags are hashed server-side and are never returned by the API
+          once stored.
         </p>
       </div>
       <div class="head-actions">
@@ -73,11 +73,6 @@
           <span class="admin-tab-icon" data-tab-icon="labs"></span>
           <span class="admin-tab-copy"><strong>Labs</strong><span>Catalog, delivery, flags</span></span>
           <span class="admin-tab-count" data-tab-count="labs">—</span>
-        </button>
-        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="seasons">
-          <span class="admin-tab-icon" data-tab-icon="seasons"></span>
-          <span class="admin-tab-copy"><strong>Seasons</strong><span>Rotation and artwork</span></span>
-          <span class="admin-tab-count" data-tab-count="seasons">—</span>
         </button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="plans">
           <span class="admin-tab-icon" data-tab-icon="plans"></span>
@@ -207,40 +202,15 @@
           </div>
         </div>
         <p class="admin-note" style="margin-top:14px">
-          Assign a lab to a season inside the editor. Challenges need one flag; hosted and download
-          labs need a user flag and a root flag, and only count as solved once both stages are in.
-          Drafts stay out of the public catalog, track listings and leaderboard totals until
-          published. Deleting a lab also removes its solves, hints and track membership.
+          A lab joins its month's drop from the release time — that release also stamps the Monday
+          it appears on the public roadmap. Challenges need one flag; hosted and download labs need
+          a user flag and a root flag, and only count as solved once both stages are in. Drafts stay
+          out of the public catalog, roadmap, track listings and leaderboard totals until published.
+          Deleting a lab also removes its solves, hints and track membership.
           <strong>Open now</strong> skips the release time and the early-access window. Premium
           labs still open to Pro subscribers only — switch Access to Free to release them to
           everyone permanently.
         </p>
-      </section>
-
-      <section class="admin-view" data-admin-view="seasons" role="tabpanel" aria-label="Seasons" hidden>
-        <div class="card admin-panel">
-          <div class="admin-panel-head">
-            <div>
-              <span class="eyebrow">Release planning</span>
-              <h2>Seasons</h2>
-            </div>
-            <div class="admin-head-tools">
-              <span class="admin-count" data-admin-seasons-count></span>
-              <button class="btn btn-sm" type="button" data-season-new>
-                New season
-              </button>
-            </div>
-          </div>
-          <p class="admin-note">
-            Each season carries a themed thumbnail shown on the public archive. Assign labs to a
-            season in the lab editor. Free labs open to subscribers on the release time; free
-            accounts wait out the season's early-access window. Premium labs stay locked to free
-            accounts permanently. Only one season can be active at a time.
-          </p>
-          <div class="season-list" data-admin-seasons>
-            <p class="muted">Loading seasons…</p>
-          </div>
-        </div>
       </section>
 
       <section class="admin-view" data-admin-view="plans" role="tabpanel" aria-label="Subscription plans" hidden>
@@ -726,8 +696,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=28"></script>
-  <script src="assets/js/shell.js?v=19"></script>
-  <script src="assets/js/admin.js?v=28"></script>
+  <script src="assets/js/core.js?v=29"></script>
+  <script src="assets/js/shell.js?v=20"></script>
+  <script src="assets/js/admin.js?v=29"></script>
 </body>
 </html>

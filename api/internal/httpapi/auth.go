@@ -169,7 +169,8 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.Handle == "" {
+	autoHandle := body.Handle == ""
+	if autoHandle {
 		body.Handle = store.HandleFromEmail(body.Email)
 	}
 
@@ -182,9 +183,13 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	user, err := a.store.CreateUser(ctx, body.Email, body.Handle, string(hash), "member", browserClientID(r))
+	user, err := a.store.CreateUser(ctx, body.Email, body.Handle, string(hash), "member", browserClientID(r), autoHandle)
 	if errors.Is(err, store.ErrEmailTaken) {
 		writeError(w, http.StatusConflict, "email_taken", "That email is already registered. Sign in instead.")
+		return
+	}
+	if errors.Is(err, store.ErrHandleTaken) {
+		writeError(w, http.StatusConflict, "handle_taken", "That handle is already in use. Pick another one.")
 		return
 	}
 	if err != nil {
@@ -411,6 +416,10 @@ func (a *API) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	updated, err := a.store.UpdateHandle(ctx, user.ID, body.Handle)
+	if errors.Is(err, store.ErrHandleTaken) {
+		writeError(w, http.StatusConflict, "handle_taken", "That handle is already in use. Pick another one.")
+		return
+	}
 	if err != nil {
 		a.fail(w, err)
 		return

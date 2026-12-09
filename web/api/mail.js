@@ -328,13 +328,13 @@ const TEMPLATES = {
       const text =
         "Payment approved. Pro access is active.\n\n" +
         rows.filter((r) => r[1]).map((r) => r[0] + ": " + r[1]).join("\n") + "\n\n" +
-        "Every lab, season drop and the retired premium archive are open on your account.\n" +
+        "Every lab, monthly drop and the retired premium archive are open on your account.\n" +
         "Manage it here: " + (d.accountUrl || "") + "\n\n— Skeler Labs\nhttps://skelerlabs.vercel.app";
 
       const body =
         '<p style="margin:0 0 16px;">Your payment was verified. <strong>Pro access is active.</strong></p>' +
         factsTable(rows) +
-        '<p style="margin:18px 0 0;font-size:13px;color:#b5b5b5;">Every lab, season drop and the retired premium archive are open on your account.</p>' +
+        '<p style="margin:18px 0 0;font-size:13px;color:#b5b5b5;">Every lab, monthly drop and the retired premium archive are open on your account.</p>' +
         button(d.accountUrl, "View membership");
 
       return { text: text, html: frame("Pro access is active", "Your payment was verified.", body) };

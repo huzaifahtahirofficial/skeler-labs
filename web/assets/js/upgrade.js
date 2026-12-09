@@ -44,7 +44,7 @@
   function stateOf(account) {
     if (!account) return { key: "guest", label: "Guest", note: "Sign in to redeem a voucher or upload a receipt." };
     if (account.role === "admin") {
-      return { key: "admin", label: "Administrator", note: "Every lab, season and premium drop is already open." };
+      return { key: "admin", label: "Administrator", note: "Every lab, monthly drop and premium machine is already open." };
     }
     if (account.paymentStatus === "pending") {
       return {

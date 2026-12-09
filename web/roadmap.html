@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roadmap · Skeler Labs</title>
+  <meta name="description" content="The Skeler Labs machine roadmap — every monthly chapter and weekly drop chained in order, from the first retired machine to the next Monday release.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://skeler-labs-api-skully.onrender.com" crossorigin>
+  <link rel="dns-prefetch" href="https://skeler-labs-api-skully.onrender.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=43">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Roadmap <span class="slash">/</span> <span data-roadmap-month>Monthly chapters</span></div>
+        <h1>Every machine, chained in drop order.</h1>
+        <p class="page-sub">
+          Each calendar month is a chapter. One new machine drops every Monday, and the chain
+          keeps growing — subscribers open the drop immediately, free accounts unlock it the
+          following Monday. Premium machines stay behind Pro.
+        </p>
+      </div>
+      <figure class="head-peek wide" aria-hidden="true">
+        <img src="assets/img/skully-explorer.webp" width="2000" height="2000" alt="" loading="lazy" decoding="async">
+      </figure>
+      <div class="head-actions">
+        <a class="btn" href="labs.html"><span data-icon="layers"></span>Browse catalog</a>
+        <button class="btn btn-primary" type="button" data-upgrade>
+          <span data-icon="key"></span><span data-upgrade-label>Upgrade to Pro</span>
+        </button>
+      </div>
+    </div>
+
+    <section class="roadmap-summary" aria-label="Roadmap totals">
+      <article class="roadmap-stat">
+        <span>Machines chained</span>
+        <strong data-roadmap-total>—</strong>
+      </article>
+      <article class="roadmap-stat">
+        <span>Monthly chapters</span>
+        <strong data-roadmap-chapters>—</strong>
+      </article>
+      <article class="roadmap-stat">
+        <span>XP on the chain</span>
+        <strong data-roadmap-xp>—</strong>
+      </article>
+      <article class="roadmap-stat is-progress" data-roadmap-progress-wrap hidden>
+        <span>Your progress</span>
+        <strong data-roadmap-progress>—</strong>
+      </article>
+    </section>
+
+    <div class="roadmap" data-roadmap>
+      <div class="roadmap-loading">
+        <div class="skel" style="height:118px"></div>
+        <div class="skel" style="height:96px"></div>
+        <div class="skel" style="height:96px"></div>
+      </div>
+    </div>
+
+    <section class="pro-strip" data-pro-strip aria-labelledby="pro-strip-title" hidden>
+      <div class="pro-strip-copy">
+        <div class="eyebrow">Laboratory access <span class="slash">/</span> Pro</div>
+        <h2 id="pro-strip-title">Open each machine on drop Monday.</h2>
+        <p data-pro-tagline>
+          One membership covers every monthly chapter and the retired premium archive.
+          Activated on your account by an operator.
+        </p>
+        <ul class="pro-features" data-pro-features></ul>
+      </div>
+      <div class="pro-strip-buy">
+        <span class="pro-price" data-pro-price>PKR 500</span>
+        <span class="pro-period" data-pro-period>per month</span>
+        <a class="btn btn-primary btn-block" data-upgrade-link href="upgrade">
+          <span data-icon="key"></span><span data-upgrade-label>Upgrade to Pro</span>
+        </a>
+        <p class="form-hint">
+          Voucher, QR or till <strong data-whatsapp-display>860008826</strong> — attach the
+          receipt screenshot on the upgrade page for verification.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js?v=29"></script>
+  <script src="assets/js/shell.js?v=20"></script>
+  <script src="assets/js/roadmap.js?v=1"></script>
+</body>
+</html>

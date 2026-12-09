@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 
 var (
 	ErrEmailTaken       = errors.New("email already registered")
+	ErrHandleTaken      = errors.New("handle already taken")
 	ErrAccountSuspended = errors.New("account suspended")
 )
 
@@ -148,7 +150,7 @@ func (s *Store) EnsureAdmin(ctx context.Context, email, password string) error {
 		if hashErr != nil {
 			return fmt.Errorf("hash bootstrap admin password: %w", hashErr)
 		}
-		_, err = s.CreateUser(ctx, email, HandleFromEmail(email), string(hash), "admin", "")
+		_, err = s.CreateUser(ctx, email, HandleFromEmail(email), string(hash), "admin", "", true)
 		if err != nil && !errors.Is(err, ErrEmailTaken) {
 			return fmt.Errorf("create bootstrap admin: %w", err)
 		}
@@ -169,13 +171,13 @@ func (s *Store) EnsureAdmin(ctx context.Context, email, password string) error {
 // password. When clientID is a valid, unclaimed browser id the account adopts
 // it, so progress earned before registering follows the user; otherwise a new
 // id is generated.
-func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, role, clientID string) (User, error) {
+func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, role, clientID string, autoHandle bool) (User, error) {
 	email = strings.TrimSpace(email)
 	if role != "admin" {
 		role = "member"
 	}
 
-	insert := func(cid string) (string, error) {
+	insert := func(cid, name string) (string, error) {
 		var id string
 		// The bootstrap administrator is created with a known, owned mailbox;
 		// members verify theirs through the emailed link.
@@ -183,7 +185,7 @@ func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, rol
 			insert into users (email, email_key, handle, password_hash, role, client_id, email_verified_at)
 			values ($1, $2, $3, $4, $5, $6, case when $5 = 'admin' then now() end)
 			returning id::text`,
-			email, NormalizeEmail(email), handle, passwordHash, role, cid,
+			email, NormalizeEmail(email), name, passwordHash, role, cid,
 		).Scan(&id)
 		return id, err
 	}
@@ -192,21 +194,47 @@ func (s *Store) CreateUser(ctx context.Context, email, handle, passwordHash, rol
 	if adopted == "" {
 		adopted = NewClientID()
 	}
-	id, err := insert(adopted)
-	var pgErr *pgconn.PgError
-	if err != nil && errors.As(err, &pgErr) && pgErr.Code == "23505" &&
-		pgErr.ConstraintName == "users_client_id_key" {
-		// A racing request claimed the browser id between the check and the
-		// insert; retry once with a fresh one. An email collision is final.
-		id, err = insert(NewClientID())
+	name := handle
+	id, err := insert(adopted, name)
+	for attempt := 2; err != nil && attempt < 60; attempt++ {
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+			break
+		}
+		switch pgErr.ConstraintName {
+		case "users_client_id_key":
+			// A racing request claimed the browser id between the check and the
+			// insert; retry with a fresh one.
+			adopted = NewClientID()
+			id, err = insert(adopted, name)
+		case "users_handle_unique_idx":
+			// An explicit handle that is already taken is a user decision to fix.
+			if !autoHandle {
+				return User{}, ErrHandleTaken
+			}
+			name = suffixedHandle(handle, attempt)
+			id, err = insert(adopted, name)
+		default:
+			return User{}, ErrEmailTaken
+		}
 	}
 	if err != nil {
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return User{}, ErrEmailTaken
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_handle_unique_idx" {
+			return User{}, ErrHandleTaken
 		}
 		return User{}, fmt.Errorf("create user: %w", err)
 	}
 	return s.UserByID(ctx, id)
+}
+
+// suffixedHandle appends a numeric suffix while keeping the 24-character cap.
+func suffixedHandle(base string, n int) string {
+	suffix := "-" + strconv.Itoa(n)
+	if len(base)+len(suffix) > 24 {
+		base = strings.TrimRight(base[:24-len(suffix)], "._-")
+	}
+	return base + suffix
 }
 
 // unclaimedClientID returns clientID when it is a plausible browser id that no
@@ -370,7 +398,8 @@ func (s *Store) UpdatePassword(ctx context.Context, userID, passwordHash string)
 	return nil
 }
 
-// UpdateHandle changes the public display handle.
+// UpdateHandle changes the public display handle. The unique lower(handle)
+// index is enforced by the database; a conflict maps to ErrHandleTaken.
 func (s *Store) UpdateHandle(ctx context.Context, userID, handle string) (User, error) {
 	tag, err := s.pool.Exec(ctx, `
 		update users set handle = $2, updated_at = now()
@@ -378,6 +407,10 @@ func (s *Store) UpdateHandle(ctx context.Context, userID, handle string) (User, 
 		userID, handle,
 	)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return User{}, ErrHandleTaken
+		}
 		return User{}, fmt.Errorf("update handle: %w", err)
 	}
 	if tag.RowsAffected() == 0 {

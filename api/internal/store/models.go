@@ -32,38 +32,6 @@ type ChallengeInfo struct {
 	Hints   int  `json:"hints"`
 }
 
-// SeasonRef identifies the drop a lab belongs to.
-type SeasonRef struct {
-	Slug string `json:"slug"`
-	Name string `json:"name"`
-}
-
-// Season groups a drop of labs and defines the early-access window.
-type Season struct {
-	ID              string     `json:"id,omitempty"`
-	Slug            string     `json:"slug"`
-	Name            string     `json:"name"`
-	Tagline         string     `json:"tagline"`
-	Thumbnail       string     `json:"thumbnail,omitempty"`
-	StartsAt        *time.Time `json:"startsAt,omitempty"`
-	EndsAt          *time.Time `json:"endsAt,omitempty"`
-	EarlyAccessDays int        `json:"earlyAccessDays"`
-	IsActive        bool       `json:"isActive"`
-	LabCount        int        `json:"labCount"`
-}
-
-// SeasonInput is the validated payload for admin season create/update.
-type SeasonInput struct {
-	Slug            string
-	Name            string
-	Tagline         string
-	Thumbnail       string
-	StartsAt        *time.Time
-	EndsAt          *time.Time
-	EarlyAccessDays int
-	IsActive        bool
-}
-
 // Plan is a purchasable subscription tier. Billing stays manual; the plan row
 // only carries the public price, period and benefits.
 type Plan struct {
@@ -122,19 +90,24 @@ type Lab struct {
 	Badge       string    `json:"badge,omitempty"`
 	ReleaseDate string    `json:"releaseDate"`
 	ReleaseAt   time.Time `json:"releaseAt"`
-	Featured    bool      `json:"featured"`
-	IsDemo      bool      `json:"isDemo"`
-	PublicOpen  bool      `json:"publicOpen"`
-	Solved      bool      `json:"solved"`
-	UserSolved  bool      `json:"userSolved"`
-	RootSolved  bool      `json:"rootSolved"`
-	FlagMode    string    `json:"flagMode"`
-	FlagsReady  bool      `json:"flagsReady"`
+	// Month is the UTC calendar month a machine belongs to ("2026-12"), and
+	// DropWeek is its ISO week inside that month. The roadmap chains machines
+	// weekly without a separate chapters table.
+	Month      string `json:"month"`
+	MonthLabel string `json:"monthLabel"`
+	DropWeek   int    `json:"dropWeek"`
+	Featured   bool   `json:"featured"`
+	IsDemo     bool   `json:"isDemo"`
+	PublicOpen bool   `json:"publicOpen"`
+	Solved     bool   `json:"solved"`
+	UserSolved bool   `json:"userSolved"`
+	RootSolved bool   `json:"rootSolved"`
+	FlagMode   string `json:"flagMode"`
+	FlagsReady bool   `json:"flagsReady"`
 	// Runnable marks a lab that gets a disposable container per session. The
 	// frontend uses it to show the start/poll controls instead of a static link.
 	Runnable   bool       `json:"runnable,omitempty"`
 	AccessTier string     `json:"accessTier"`
-	Season     *SeasonRef `json:"season,omitempty"`
 	Access     *LabAccess `json:"access,omitempty"`
 
 	Download  *DownloadInfo  `json:"download,omitempty"`
@@ -154,7 +127,6 @@ type Lab struct {
 	hintCount      int
 	hasFlag        bool
 	flagsReady     bool
-	earlyDays      int
 }
 
 // PubliclyOpen reports whether the lab is downloadable without credentials.
@@ -178,14 +150,10 @@ func (l *Lab) PubliclyOpen(now time.Time) bool {
 // public releases land once a week instead of trickling out mid-week.
 const weeklyDropWeekday = time.Monday
 
-// FreeOpensAt is the first weekly drop on or after the lab's early-access
-// window, so a free account never unlocks on the same day as subscribers.
+// FreeOpensAt is the first weekly drop on or after the fixed seven-day
+// early-access window, so a free account never unlocks on a subscriber's day.
 func (l *Lab) FreeOpensAt() time.Time {
-	earlyDays := l.earlyDays
-	if earlyDays <= 0 {
-		earlyDays = 7
-	}
-	at := l.ReleaseAt.AddDate(0, 0, earlyDays)
+	at := l.ReleaseAt.AddDate(0, 0, 7)
 	delta := (int(weeklyDropWeekday) - int(at.Weekday()) + 7) % 7
 	return at.AddDate(0, 0, delta)
 }
@@ -264,6 +232,10 @@ func (l *Lab) SupportsSessions() bool {
 }
 
 func (l *Lab) derive() {
+	utc := l.ReleaseAt.UTC()
+	l.Month = utc.Format("2006-01")
+	l.MonthLabel = utc.Format("January 2006")
+	_, l.DropWeek = utc.ISOWeek()
 	l.FlagMode = "dual"
 	l.FlagsReady = l.flagsReady
 	l.Runnable = l.SupportsSessions()
@@ -534,30 +506,57 @@ type AvatarInput struct {
 }
 
 type Profile struct {
-	ClientID     string  `json:"clientId"`
-	Handle       string  `json:"handle"`
-	AvatarID     string  `json:"avatarId,omitempty"`
-	AvatarName   string  `json:"avatarName,omitempty"`
-	AvatarURL    string  `json:"avatarUrl,omitempty"`
-	XP           int     `json:"xp"`
-	Level        int     `json:"level"`
-	Rank         string  `json:"rank"`
-	RankGrade    string  `json:"rankGrade"`
-	RankLabel    string  `json:"rankLabel"`
-	RankIcon     string  `json:"rankIcon,omitempty"`
-	RankPosition int     `json:"rankPosition,omitempty"`
-	XPIntoLevel  int     `json:"xpIntoLevel"`
-	XPForNext    int     `json:"xpForNext"`
-	LevelStart   int     `json:"levelStart"`
-	LevelEnd     int     `json:"levelEnd"`
-	Solves       int     `json:"solves"`
-	InviteCode   string  `json:"inviteCode,omitempty"`
-	Invites      int     `json:"invites"`
-	StreakWeeks  int     `json:"streakWeeks"`
-	Downloads    int     `json:"downloads"`
-	Hosted       int     `json:"hosted"`
-	Challenge    int     `json:"challenges"`
-	SolvedLabs   []Solve `json:"solvedLabs"`
+	ClientID     string               `json:"clientId"`
+	Handle       string               `json:"handle"`
+	AvatarID     string               `json:"avatarId,omitempty"`
+	AvatarName   string               `json:"avatarName,omitempty"`
+	AvatarURL    string               `json:"avatarUrl,omitempty"`
+	XP           int                  `json:"xp"`
+	Level        int                  `json:"level"`
+	Rank         string               `json:"rank"`
+	RankGrade    string               `json:"rankGrade"`
+	RankLabel    string               `json:"rankLabel"`
+	RankIcon     string               `json:"rankIcon,omitempty"`
+	RankPosition int                  `json:"rankPosition,omitempty"`
+	XPIntoLevel  int                  `json:"xpIntoLevel"`
+	XPForNext    int                  `json:"xpForNext"`
+	LevelStart   int                  `json:"levelStart"`
+	LevelEnd     int                  `json:"levelEnd"`
+	Solves       int                  `json:"solves"`
+	InviteCode   string               `json:"inviteCode,omitempty"`
+	Invites      int                  `json:"invites"`
+	StreakWeeks  int                  `json:"streakWeeks"`
+	Downloads    int                  `json:"downloads"`
+	Hosted       int                  `json:"hosted"`
+	Challenge    int                  `json:"challenges"`
+	SolvedLabs   []Solve              `json:"solvedLabs"`
+	Organization *ProfileOrganization `json:"organization,omitempty"`
+}
+
+// PublicProfile is the shareable, signed-out view of an operator. It carries
+// progress only: never email, client id or invite code.
+type PublicProfile struct {
+	Handle       string               `json:"handle"`
+	AvatarName   string               `json:"avatarName,omitempty"`
+	AvatarURL    string               `json:"avatarUrl,omitempty"`
+	XP           int                  `json:"xp"`
+	Level        int                  `json:"level"`
+	Rank         string               `json:"rank"`
+	RankGrade    string               `json:"rankGrade"`
+	RankLabel    string               `json:"rankLabel"`
+	RankIcon     string               `json:"rankIcon,omitempty"`
+	RankPosition int                  `json:"rankPosition,omitempty"`
+	XPIntoLevel  int                  `json:"xpIntoLevel"`
+	XPForNext    int                  `json:"xpForNext"`
+	LevelStart   int                  `json:"levelStart"`
+	LevelEnd     int                  `json:"levelEnd"`
+	Solves       int                  `json:"solves"`
+	StreakWeeks  int                  `json:"streakWeeks"`
+	Downloads    int                  `json:"downloads"`
+	Hosted       int                  `json:"hosted"`
+	Challenge    int                  `json:"challenges"`
+	MemberSince  time.Time            `json:"memberSince"`
+	SolvedLabs   []Solve              `json:"solvedLabs"`
 	Organization *ProfileOrganization `json:"organization,omitempty"`
 }
 
@@ -620,9 +619,6 @@ type AdminLab struct {
 	ReleaseDate string    `json:"releaseDate"`
 	ReleaseAt   time.Time `json:"releaseAt"`
 	AccessTier  string    `json:"accessTier"`
-	SeasonID    string    `json:"seasonId"`
-	SeasonSlug  string    `json:"seasonSlug"`
-	SeasonName  string    `json:"seasonName"`
 	Featured    bool      `json:"featured"`
 	IsDemo      bool      `json:"isDemo"`
 	IsActive    bool      `json:"isActive"`
@@ -688,7 +684,6 @@ type AdminLabInput struct {
 	ReleaseDate string
 	ReleaseAt   time.Time
 	AccessTier  string
-	SeasonID    string
 	Featured    bool
 	IsActive    bool
 	IsDemo      bool

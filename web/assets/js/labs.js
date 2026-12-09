@@ -19,7 +19,7 @@
     sort: S.param("sort", "newest"),
     view: S.param("view", "") === "table" ? "table" : "grid",
     track: S.param("track", ""),
-    season: S.param("season", ""),
+    month: S.param("month", ""),
   };
 
   const tabsEl = document.querySelector("[data-tabs]");
@@ -31,7 +31,7 @@
 
   let stats = { total: 0, downloads: 0, hosted: 0, challenges: 0 };
   let tracks = [];
-  let seasons = [];
+  let months = [];
   let lastItems = [];
   let lastTotal = 0;
   let requestSeq = 0;
@@ -66,7 +66,7 @@
   }
 
   function hasActiveFilters() {
-    return Boolean(state.q || state.difficulty || state.os || state.track || state.type || state.season);
+    return Boolean(state.q || state.difficulty || state.os || state.track || state.type || state.month);
   }
 
   function syncResetButton() {
@@ -92,9 +92,9 @@
   }
 
   function renderToolbar() {
-    const seasonOptions = [["", "All seasons"]].concat(
-      seasons.map(function (season) {
-        return [season.slug, season.name + (season.isActive ? " · live" : "")];
+    const monthOptions = [["", "All months"]].concat(
+      months.map(function (month) {
+        return [month.key, month.label + " · " + S.formatCount(month.labCount)];
       })
     );
     toolbarEl.innerHTML =
@@ -108,9 +108,9 @@
       '<select class="select" data-os aria-label="Filter by platform">' +
         OSES.map(function (o) { return optionTag(o[0], o[1], state.os); }).join("") +
       "</select>" +
-      (seasons.length
-        ? '<select class="select" data-season aria-label="Filter by season">' +
-            seasonOptions.map(function (o) { return optionTag(o[0], o[1], state.season); }).join("") +
+      (months.length
+        ? '<select class="select" data-month aria-label="Filter by month">' +
+            monthOptions.map(function (o) { return optionTag(o[0], o[1], state.month); }).join("") +
           "</select>"
         : "") +
       '<select class="select" data-sort aria-label="Sort results">' +
@@ -141,7 +141,7 @@
 
   function syncUrl() {
     const url = new URL(window.location.href);
-    ["q", "difficulty", "os", "sort", "track", "type", "season"].forEach(function (key) {
+    ["q", "difficulty", "os", "sort", "track", "type", "month"].forEach(function (key) {
       if (state[key]) url.searchParams.set(key, state[key]);
       else url.searchParams.delete(key);
     });
@@ -156,7 +156,7 @@
     const fields = [
       ["[data-difficulty]", state.difficulty],
       ["[data-os]", state.os],
-      ["[data-season]", state.season],
+      ["[data-month]", state.month],
       ["[data-sort]", state.sort],
     ];
     fields.forEach(function (pair) {
@@ -247,7 +247,7 @@
       select.addEventListener("change", function () {
         if (select.hasAttribute("data-difficulty")) state.difficulty = select.value;
         if (select.hasAttribute("data-os")) state.os = select.value;
-        if (select.hasAttribute("data-season")) state.season = select.value;
+        if (select.hasAttribute("data-month")) state.month = select.value;
         if (select.hasAttribute("data-sort")) state.sort = select.value;
         syncUrl();
         load();
@@ -275,7 +275,7 @@
     state.os = "";
     state.sort = "newest";
     state.track = "";
-    state.season = "";
+    state.month = "";
     renderTabs();
     renderToolbar();
     wireToolbar();
@@ -296,7 +296,7 @@
         os: state.os,
         sort: state.sort,
         track: state.track,
-        season: state.season,
+        month: state.month,
         limit: 60,
       }));
       if (seq !== requestSeq) return;
@@ -355,11 +355,11 @@
     const results = await Promise.allSettled([
       S.api("/api/stats"),
       S.api("/api/tracks"),
-      S.api("/api/seasons"),
+      S.api("/api/months"),
     ]);
     if (results[0].status === "fulfilled") stats = results[0].value;
     if (results[1].status === "fulfilled") tracks = results[1].value.items || [];
-    if (results[2].status === "fulfilled") seasons = results[2].value.items || [];
+    if (results[2].status === "fulfilled") months = results[2].value.items || [];
 
     renderToolbar();
     wireToolbar();

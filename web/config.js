@@ -6,8 +6,6 @@ window.SKELER_CONFIG = {
      Set to false once the seeded labs have been replaced with real ones.     */
   demo: true,
 
-  season: "Season 01",
-
   /* Memberships are granted manually by an administrator. Purchase enquiries
      go to WhatsApp; the number is stored in international format without a
      leading plus so it can be dropped straight into a wa.me link. */
