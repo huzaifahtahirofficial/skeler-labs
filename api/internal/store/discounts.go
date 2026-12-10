@@ -144,7 +144,7 @@ func (s *Store) AdminDiscountCodes(ctx context.Context) ([]DiscountCode, error) 
 // CreateDiscountCode stores an operator-defined code.
 func (s *Store) CreateDiscountCode(ctx context.Context, adminID string, in DiscountInput) (DiscountCode, error) {
 	d, err := scanDiscount(s.pool.QueryRow(ctx, `
-		insert into discount_codes
+		insert into discount_codes as d
 			(code, label, kind, percent_off, amount_off_pkr, plan_tier, max_uses, expires_at, created_by)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, '')::uuid)
 		returning `+discountColumns,
