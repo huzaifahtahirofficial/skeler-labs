@@ -154,14 +154,20 @@ func (a *API) handleAdminCreateDiscount(w http.ResponseWriter, r *http.Request) 
 	var expires *time.Time
 	if raw := strings.TrimSpace(body.ExpiresAt); raw != "" {
 		parsed, err := time.Parse(time.RFC3339, raw)
+		dateOnly := false
 		if err != nil {
 			parsed, err = time.Parse("2006-01-02", raw)
+			dateOnly = true
 		}
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "invalid_expiry", "Expiry must be a date or RFC3339 timestamp.")
 			return
 		}
 		utc := parsed.UTC()
+		// A date picker names a day, not an instant: keep the code live through it.
+		if dateOnly {
+			utc = utc.Add(24*time.Hour - time.Second)
+		}
 		expires = &utc
 	}
 

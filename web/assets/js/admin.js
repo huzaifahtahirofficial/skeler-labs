@@ -4100,6 +4100,17 @@
     return "All paid plans";
   }
 
+  // Expiry is stored as the end of the operator's chosen day in UTC; render the
+  // same day rather than letting the local timezone push it forward.
+  function discountExpiry(value) {
+    const day = String(value).slice(0, 10);
+    const date = new Date(day + "T00:00:00Z");
+    if (isNaN(date.getTime())) return "-";
+    return date.toLocaleDateString("en-GB", {
+      day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
+    });
+  }
+
   function discountRow(discount) {
     const stateInfo = discountState(discount);
     const limit = discount.maxUses;
@@ -4115,7 +4126,7 @@
             (discount.label ? "<span>" + S.escape(discount.label) + "</span>" : "") +
             "<span>" + discountScope(discount) + "</span>" +
             "<span>" + discount.timesUsed + " / " + (limit > 0 ? limit : "∞") + " used</span>" +
-            "<span>" + (discount.expiresAt ? "Expires " + S.escape(S.shortDate(discount.expiresAt)) : "No expiry") + "</span>" +
+            "<span>" + (discount.expiresAt ? "Expires " + S.escape(discountExpiry(discount.expiresAt)) : "No expiry") + "</span>" +
           "</div>" +
           (limit > 0 ? '<div class="voucher-bar" aria-hidden="true"><span style="width:' + percent + '%"></span></div>' : "") +
         "</div>" +
