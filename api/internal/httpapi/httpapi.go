@@ -450,7 +450,8 @@ func (a *API) handleStats(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	stats, err := a.store.Stats(ctx)
+	_, admin := viewerAccess(r)
+	stats, err := a.store.Stats(ctx, admin)
 	if err != nil {
 		a.fail(w, err)
 		return

@@ -60,9 +60,13 @@
           '<span class="eyebrow">' + S.escape(monthLabel) + ' <span class="slash">/</span> Operator</span>' +
           "<h1>" + S.escape(p.handle) + "</h1>" +
           orgChip +
-          '<p class="dash-id-meta">Level ' + p.level + " · " + S.formatXP(p.xp) + " banked · " +
-            p.solves + " of " + (stats.total || 0) + " labs cleared</p>" +
         "</div>" +
+      "</div>" +
+      '<div class="dash-quick">' +
+        '<span class="dash-quick-item"><em>Level</em><strong>' + p.level + "</strong></span>" +
+        '<span class="dash-quick-item"><em>XP banked</em><strong>' + S.formatCount(p.xp) + "</strong></span>" +
+        '<span class="dash-quick-item"><em>Labs cleared</em><strong>' + p.solves +
+          "<i> / " + (stats.total || 0) + "</i></strong></span>" +
       "</div>" +
       '<div class="dash-head-actions">' +
         '<a class="btn btn-sm" href="/u/' + encodeURIComponent(p.handle) + '">' +
@@ -553,9 +557,51 @@
 
   /* ---------------------------------------------------------------- hero slider */
 
-  // The admin sets one 1920x600 banner per slide, so the dashboard shows the
-  // artwork alone. A slide without a banner falls back to the copy card.
-  function heroSlide(slide, index) {
+  // Slides that point at a real lab are rendered from catalogue data so the
+  // artwork, difficulty and points always match the lab itself. Only promo
+  // slides without a lab keep the admin-set banner.
+  function heroCta(lab) {
+    if (lab.labType === "hosted") return "Deploy target";
+    if (lab.labType === "challenge") return "Open challenge";
+    return "Open lab";
+  }
+
+  function featuredSlide(lab) {
+    const type = S.typeMeta(lab.labType);
+    const points = Number(lab.points) || 0;
+    const glyph = lab.thumbnail
+      ? '<span class="hero-glyph is-img" style="' + S.thumbStyle(lab.thumbnail) + '"></span>'
+      : '<span class="hero-glyph">' + S.icon(type.glyph) + "</span>";
+
+    return (
+      '<a class="hero-slide is-featured" href="' + S.labHref(lab) + '" tabindex="-1">' +
+        '<span class="hero-copy">' +
+          '<span class="hero-tag">' +
+            '<span class="hero-tag-dot" aria-hidden="true"></span>Featured operation' +
+            '<span class="hero-tag-sep">•</span>' + S.escape(S.diffLabel(lab.difficulty)) +
+            (points ? '<span class="hero-tag-sep">•</span>+' + S.formatCount(points) + " XP" : "") +
+          "</span>" +
+          '<strong class="hero-title">' + S.escape(S.labTitle(lab)) + "</strong>" +
+          '<span class="hero-body">' + S.escape(lab.tagline || "") + "</span>" +
+          '<span class="hero-cta-btn">' + S.escape(heroCta(lab)) + S.icon("arrowRight") + "</span>" +
+        "</span>" +
+        '<span class="hero-stage" aria-hidden="true">' +
+          '<span class="hero-glow"></span>' +
+          '<span class="hero-hex"></span>' +
+          glyph +
+        "</span>" +
+      "</a>"
+    );
+  }
+
+  function slideLabel(slide, lab) {
+    return lab ? S.labTitle(lab) : slide.title || slide.imageAlt || "Recommended lab";
+  }
+
+  function heroSlide(slide, index, labsBySlug) {
+    const lab = slide.labSlug ? labsBySlug[slide.labSlug] : null;
+    if (lab) return featuredSlide(lab);
+
     const href = slide.labSlug ? S.labHref({ slug: slide.labSlug }) : "/labs";
     const banner = slide.imageUrl || "";
     const label = S.escape(slide.imageAlt || slide.title || "Recommended lab");
@@ -583,16 +629,21 @@
     );
   }
 
-  function renderHero(slides) {
+  function renderHero(slides, labs) {
     if (!heroEl || !slides.length) return;
+    const labsBySlug = {};
+    (labs || []).forEach(function (lab) { labsBySlug[lab.slug] = lab; });
     heroEl.hidden = false;
     if (heroPrevIconEl) heroPrevIconEl.innerHTML = S.icon("arrowRight");
-    heroTrackEl.innerHTML = slides.map(heroSlide).join("");
+    heroTrackEl.innerHTML = slides.map(function (slide, index) {
+      return heroSlide(slide, index, labsBySlug);
+    }).join("");
     heroDotsEl.innerHTML = slides.map(function (slide, index) {
+      const label = slideLabel(slide, labsBySlug[slide.labSlug]);
       return (
         '<button class="hero-dot' + (index === 0 ? " is-active" : "") + '" type="button" role="tab" ' +
           'aria-selected="' + (index === 0 ? "true" : "false") + '" aria-label="' +
-          S.escape("Show " + slide.title) + '" data-hero-index="' + index + '"></button>'
+          S.escape("Show " + label) + '" data-hero-index="' + index + '"></button>'
       );
     }).join("");
 
@@ -720,7 +771,7 @@
       return;
     }
 
-    renderHero(recommendations);
+    renderHero(recommendations, labs);
 
     state.profile = profile;
     state.community = community;

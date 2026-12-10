@@ -266,7 +266,13 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string, admin bool) (
 	return lab, nil
 }
 
-func (s *Store) Stats(ctx context.Context) (Stats, error) {
+// Stats counts the catalogue with the same visibility rules as ListLabs, so
+// an admin's tab totals and result totals never disagree.
+func (s *Store) Stats(ctx context.Context, admin bool) (Stats, error) {
+	visibility := "not admin_only and (release_at <= now() or public_open)"
+	if admin {
+		visibility = "(admin_only or release_at <= now() or public_open)"
+	}
 	var st Stats
 	err := s.pool.QueryRow(ctx, `
 		select
@@ -275,7 +281,7 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 			count(*) filter (where lab_type = 'hosted')::int,
 			count(*) filter (where lab_type = 'challenge')::int,
 			coalesce(sum(points), 0)::int
-		from labs where is_active and not admin_only and (release_at <= now() or public_open)`,
+		from labs where is_active and `+visibility,
 	).Scan(&st.Total, &st.Downloads, &st.Hosted, &st.Challenges, &st.PointsAvailable)
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats: %w", err)
