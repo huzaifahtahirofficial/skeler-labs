@@ -484,91 +484,6 @@ kbd {
 .status-chip .dot { width: 5px; height: 5px; }
 .status-chip.is-bad { border-color: var(--red-line); color: var(--red-bright); }
 
-/* Connect replaces the old month/status telemetry. It stays a real control:
-   hosted-target entry points plus the live uplink state, no latency number. */
-.connect-menu { position: relative; }
-
-.connect-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--surface-2);
-  box-shadow: var(--raise);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease), transform 100ms var(--ease);
-}
-
-.connect-btn .dot { width: 6px; height: 6px; }
-.connect-btn svg { width: 12px; height: 12px; }
-.connect-btn:hover { border-color: var(--glow-border); box-shadow: var(--raise), var(--glow-ring); color: var(--white); }
-.connect-btn:active { transform: translateY(1px); }
-
-.connect-pop { width: 300px; }
-
-.connect-status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-  padding: 8px 10px 11px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.connect-status-copy { display: flex; flex-direction: column; gap: 1px; }
-.connect-status-copy strong { font-size: 12px; }
-.connect-status-copy span { color: var(--muted-2); font-size: 10px; }
-
-.connect-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: 4px;
-  transition: background 130ms var(--ease);
-}
-
-.connect-row:hover { background: var(--surface-3); }
-
-.connect-row-icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--red-bright);
-}
-
-.connect-row-icon svg { width: 14px; height: 14px; }
-
-.connect-row-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.connect-row-copy strong { color: var(--text); font-size: 12px; }
-.connect-row-copy span { color: var(--muted-2); font-size: 10.5px; }
-
-.connect-row-tag {
-  flex: 0 0 auto;
-  padding: 2px 5px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--white);
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.connect-row-tag.is-muted { color: var(--muted-2); }
-
 .top-flag { gap: 6px; height: 32px; min-height: 32px; }
 .top-flag svg { width: 13px; height: 13px; color: var(--red-bright); }
 
@@ -4342,15 +4257,6 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .top-meta .agent-pill .handle { display: none; }
   .top-meta { gap: 8px; }
   .status-chip { display: none; }
-  .connect-btn span:not(.dot) { display: none; }
-  .connect-btn { padding: 0 8px; }
-  .connect-pop {
-    position: fixed;
-    top: calc(var(--topbar-h) + 6px);
-    right: 12px;
-    left: 12px;
-    width: auto;
-  }
   .top-flag { width: 34px; min-width: 34px; padding: 0; }
   .top-flag-label { display: none; }
   .guest-actions .btn-primary { display: none; }
