@@ -101,11 +101,6 @@
               '<span data-upgrade-price>500 PKR</span></span>' +
             S.icon("arrowRight", "sidebar-upgrade-go") +
           "</a>" +
-          '<div class="foot-links">' +
-            '<a href="/about">Manual</a>' +
-            '<a href="/account">Account</a>' +
-            '<a href="/leaderboard">Leaderboard</a>' +
-          "</div>" +
         "</div>" +
       "</aside>"
     );
