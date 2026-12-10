@@ -121,7 +121,7 @@
                 (points ? "+" + S.formatCount(points) + " XP" : "PRACTICE") +
               "</span>" +
             "</span>" +
-            "<strong>" + S.escape(lab.title) + "</strong>" +
+            "<strong>" + S.escape(S.labTitle(lab)) + "</strong>" +
             '<span class="roadmap-node-tagline">' + S.escape(lab.tagline) + "</span>" +
           "</span>" +
           '<span class="roadmap-node-side">' +

@@ -28,6 +28,7 @@
   const bannerEl = document.querySelector("[data-track-banner]");
   const resultsEl = document.querySelector("[data-results]");
   const randomBtn = document.querySelector("[data-random]");
+  const uniBanner = document.querySelector("[data-uni-banner]");
 
   let stats = { total: 0, downloads: 0, hosted: 0, challenges: 0 };
   let tracks = [];
@@ -182,7 +183,7 @@
       "<tr>" +
         '<td><a class="row-lab" href="' + href + '">' +
           art +
-          "<span><strong>" + S.escape(lab.title) + "</strong>" +
+          "<span><strong>" + S.escape(S.labTitle(lab)) + "</strong>" +
             "<span>" + S.escape(lab.category) + " · " + S.formatCount(lab.solves) + " solves</span></span>" +
         "</a></td>" +
         '<td><span class="chip">' + S.icon(type.icon) + S.escape(type.label) + "</span></td>" +
@@ -351,6 +352,30 @@
     });
   }
 
+  function wireUniBanner() {
+    if (!uniBanner) return;
+    let dismissed = false;
+    try {
+      dismissed = window.localStorage.getItem("skeler:uni-banner") === "1";
+    } catch (err) {
+      /* storage can be unavailable; the banner simply stays visible */
+    }
+    if (dismissed) return;
+
+    uniBanner.hidden = false;
+    S.icons(uniBanner);
+    const close = uniBanner.querySelector("[data-uni-banner-close]");
+    if (!close) return;
+    close.addEventListener("click", function () {
+      uniBanner.remove();
+      try {
+        window.localStorage.setItem("skeler:uni-banner", "1");
+      } catch (err) {
+        /* dismissal lasts for this page view */
+      }
+    });
+  }
+
   async function bootstrap() {
     const results = await Promise.allSettled([
       S.api("/api/stats"),
@@ -365,6 +390,7 @@
     wireToolbar();
     renderTabs();
     renderTrackBanner();
+    wireUniBanner();
     load();
   }
 

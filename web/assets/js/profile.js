@@ -154,7 +154,7 @@
             "<tr>" +
               '<td><a class="pf-row-lab" href="' + S.labHref(item) + '">' +
                 '<span class="chip">' + S.icon(type.icon) + S.escape(type.label) + "</span>" +
-                "<span><strong>" + S.escape(item.title) + "</strong>" +
+                "<span><strong>" + S.escape(S.labTitle(item)) + "</strong>" +
                   '<span class="mono">' + S.escape(item.slug) + "</span></span>" +
               "</a></td>" +
               '<td><span class="chip">' + S.icon(type.icon) + S.escape(type.label) + "</span></td>" +

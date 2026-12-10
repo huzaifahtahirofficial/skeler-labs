@@ -101,11 +101,6 @@
               '<span data-upgrade-price>500 PKR</span></span>' +
             S.icon("arrowRight", "sidebar-upgrade-go") +
           "</a>" +
-          '<div class="uplink">' +
-            '<span class="dot" data-health-dot></span>' +
-            '<span data-health-short>Checking uplink</span>' +
-            '<span data-health-latency></span>' +
-          "</div>" +
           '<div class="foot-links">' +
             '<a href="/about">Manual</a>' +
             '<a href="/account">Account</a>' +
@@ -128,6 +123,41 @@
           'title="Confirm your email address">' +
           S.icon("alert") + "<span>Verify email</span>" +
         "</a>"
+      : "";
+    const connect =
+      '<div class="connect-menu" data-connect-menu>' +
+        '<button class="connect-btn" type="button" data-connect-toggle ' +
+          'aria-haspopup="menu" aria-expanded="false" aria-label="Connection options" title="Connection options">' +
+          '<span class="dot" data-connect-dot></span>' +
+          "<span>Connect</span>" +
+          S.icon("chevronDown") +
+        "</button>" +
+        '<div class="menu-pop connect-pop" data-connect-pop hidden role="menu">' +
+          '<div class="connect-status">' +
+            '<span class="dot" data-connect-dot></span>' +
+            '<span class="connect-status-copy">' +
+              '<strong data-connect-state>Checking uplink</strong>' +
+              "<span>API status</span>" +
+            "</span>" +
+          "</div>" +
+          '<a class="connect-row" href="/labs?type=hosted" role="menuitem">' +
+            '<span class="connect-row-icon">' + S.icon("globe") + "</span>" +
+            '<span class="connect-row-copy"><strong>Pwnbox</strong>' +
+              "<span>Hosted targets in the browser</span></span>" +
+            '<span class="connect-row-tag">Ready</span>' +
+          "</a>" +
+          '<a class="connect-row" href="/about#delivery-title" role="menuitem">' +
+            '<span class="connect-row-icon">' + S.icon("shield") + "</span>" +
+            '<span class="connect-row-copy"><strong>VPN</strong>' +
+              "<span>Not required — targets run in-browser</span></span>" +
+            '<span class="connect-row-tag is-muted">N/A</span>' +
+          "</a>" +
+        "</div>" +
+      "</div>";
+    const submitFlag = !guest
+      ? '<button class="btn btn-sm top-flag" type="button" data-submit-flag>' +
+          S.icon("flag") + '<span class="top-flag-label">Submit flag</span>' +
+        "</button>"
       : "";
     const account = guest
       ? '<div class="guest-actions">' +
@@ -161,13 +191,9 @@
         "<kbd>Ctrl /</kbd>" +
       "</form>" +
       '<div class="top-meta">' +
-        '<span class="month-chip" data-month-chip>' + S.icon("calendar") +
-          '<span data-month-name>' + S.escape(S.currentMonthLabel()) + "</span>" +
-        "</span>" +
-        '<span class="status-chip" data-health-chip>' +
-          '<span class="dot"></span><span data-health-text>Uplink</span>' +
-        "</span>" +
+        connect +
         verifyChip +
+        submitFlag +
         '<a class="upgrade-chip" data-upgrade-cta href="/upgrade">' +
           S.icon("key") + "<span>Upgrade</span>" +
           '<strong data-upgrade-price>500 PKR</strong>' +
@@ -250,21 +276,18 @@
     });
   }
 
-  function applyHealth(health, latencyMs) {    S.state.health = health;
+  // Health now surfaces only inside the Connect menu. Latency is deliberately
+  // not shown: a slow cold start should not read as a slow platform.
+  function applyHealth(health) {
+    S.state.health = health;
     const ok = health && health.database === "up";
-    const chip = document.querySelector("[data-health-chip]");
-    if (chip) {
-      chip.classList.toggle("is-ok", !!ok);
-      chip.classList.toggle("is-bad", !ok);
-    }
-    const dot = document.querySelector("[data-health-dot]");
-    if (dot) {
-      dot.classList.toggle("ok", !!ok);
-      dot.classList.toggle("bad", !ok);
-    }
-    setText("[data-health-text]", ok ? "Online" : "Degraded");
-    setText("[data-health-short]", ok ? "Uplink online" : "Uplink degraded");
-    setText("[data-health-latency]", ok && latencyMs ? latencyMs + " ms" : "");
+    document.querySelectorAll("[data-connect-dot]").forEach(function (el) {
+      el.classList.toggle("ok", !!ok);
+      el.classList.toggle("bad", !ok);
+    });
+    setText("[data-connect-state]", ok ? "Uplink online" : "Uplink degraded");
+    const menu = document.querySelector("[data-connect-menu]");
+    if (menu) menu.classList.toggle("is-bad", !ok);
   }
 
   let inFlight = null;
@@ -272,7 +295,6 @@
   async function hydrate() {
     if (inFlight) return inFlight;
     inFlight = (async function () {
-      const started = performance.now();
       const signedIn = Boolean(S.session());
       const requests = [
         S.api("/api/stats"),
@@ -281,11 +303,10 @@
       ];
       if (signedIn) requests.push(S.api("/api/profile"));
       const results = await Promise.allSettled(requests);
-      const latency = Math.round(performance.now() - started);
 
       if (results[0].status === "fulfilled") applyStats(results[0].value);
-      if (results[1].status === "fulfilled") applyHealth(results[1].value, latency);
-      else applyHealth({ database: "down" }, 0);
+      if (results[1].status === "fulfilled") applyHealth(results[1].value);
+      else applyHealth({ database: "down" });
       if (results[2].status === "fulfilled") applyPlans(results[2].value);
       if (signedIn && results[3] && results[3].status === "fulfilled") {
         applyProfile(results[3].value);
@@ -393,6 +414,241 @@
     }
   }
 
+  function wireConnect() {
+    const wrap = document.querySelector("[data-connect-menu]");
+    if (!wrap) return;
+    const toggle = wrap.querySelector("[data-connect-toggle]");
+    const pop = wrap.querySelector("[data-connect-pop]");
+    const close = function () {
+      if (!pop || pop.hidden) return;
+      pop.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+    };
+    toggle.addEventListener("click", function (event) {
+      event.stopPropagation();
+      const open = pop.hidden;
+      pop.hidden = !open;
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        const first = pop.querySelector("a");
+        if (first) first.focus();
+      }
+    });
+    document.addEventListener("click", function (event) {
+      if (!wrap.contains(event.target)) close();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") close();
+    });
+  }
+
+  /* ------------------------------------------------------------ submit flag */
+
+  let flagLabs = null;
+
+  // Runnable targets validate the per-session proof; everything else that is
+  // not a standalone challenge carries two hashes and needs an explicit stage.
+  function labNeedsStage(lab) {
+    return Boolean(lab) && !lab.runnable && lab.labType !== "challenge";
+  }
+
+  function flagOption(lab) {
+    const title = S.labTitle ? S.labTitle(lab) : lab.title;
+    return '<option value="' + S.escape(lab.slug) + '">' + S.escape(title) + "</option>";
+  }
+
+  function loadFlagLabs() {
+    if (flagLabs) return Promise.resolve(flagLabs);
+    return S.api("/api/labs" + S.qs({ limit: 200 })).then(function (data) {
+      flagLabs = (data.items || []).filter(function (lab) {
+        return !lab.solved;
+      }).sort(function (a, b) {
+        return String(a.title).localeCompare(String(b.title));
+      });
+      return flagLabs;
+    });
+  }
+
+  async function openFlagModal() {
+    if (document.querySelector("[data-flag-modal]")) return;
+    if (!S.session()) {
+      window.location.href = "/login?next=" +
+        encodeURIComponent(window.location.pathname + window.location.search);
+      return;
+    }
+
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.setAttribute("data-flag-modal", "");
+    scrim.innerHTML =
+      '<form class="modal-card is-wide flag-submit-card" data-flag-form role="dialog" aria-modal="true" ' +
+        'aria-labelledby="flag-submit-title">' +
+        '<div class="modal-head">' +
+          "<div>" +
+            '<div class="eyebrow">Flags <span class="slash">/</span> Submit</div>' +
+            '<h3 id="flag-submit-title">Submit a flag</h3>' +
+          "</div>" +
+          '<button class="icon-btn" type="button" data-flag-close aria-label="Close dialog">' +
+            S.icon("x") +
+          "</button>" +
+        "</div>" +
+        '<p class="modal-lead">Choose the lab, then paste the flag exactly as issued.</p>' +
+        '<div class="modal-form">' +
+          '<label class="field-label" for="global-flag-lab">Lab</label>' +
+          '<select class="select" id="global-flag-lab" data-flag-lab>' +
+            '<option value="">Loading labs…</option>' +
+          "</select>" +
+          '<div data-flag-stage-wrap hidden>' +
+            '<span class="field-label">Flag type</span>' +
+            '<div class="seg" role="group" aria-label="Flag type">' +
+              '<button type="button" class="active" data-flag-stage="user">User flag</button>' +
+              '<button type="button" data-flag-stage="root">Root flag</button>' +
+            "</div>" +
+          "</div>" +
+          '<label class="field-label" for="global-flag-value">Flag</label>' +
+          '<input class="input" id="global-flag-value" data-flag-value type="text" ' +
+            'placeholder="SKLER{...}" autocomplete="off" spellcheck="false" required>' +
+          '<div class="form-msg" data-flag-msg role="status"></div>' +
+          '<button class="btn btn-primary btn-block" type="submit" data-flag-submit disabled>' +
+            S.icon("flag") + "Submit flag" +
+          "</button>" +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const modal = scrim.querySelector("[data-flag-form]");
+    const select = modal.querySelector("[data-flag-lab]");
+    const stageWrap = modal.querySelector("[data-flag-stage-wrap]");
+    const flagInput = modal.querySelector("[data-flag-value]");
+    const msg = modal.querySelector("[data-flag-msg]");
+    const submit = modal.querySelector("[data-flag-submit]");
+    const trigger = document.querySelector("[data-submit-flag]");
+    let stage = "user";
+
+    const show = function (kind, text) {
+      msg.className = "form-msg show " + kind;
+      msg.textContent = text;
+    };
+
+    const close = function () {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+      if (trigger) trigger.focus();
+    };
+    const onKey = function (event) {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim) close();
+    });
+    modal.querySelector("[data-flag-close]").addEventListener("click", close);
+
+    const syncStage = function () {
+      const lab = flagLabs ? flagLabs.filter(function (item) {
+        return item.slug === select.value;
+      })[0] : null;
+      const dual = labNeedsStage(lab);
+      stageWrap.hidden = !dual;
+      stage = dual ? "user" : "";
+      modal.querySelectorAll("[data-flag-stage]").forEach(function (button) {
+        button.classList.toggle("active", dual && button.getAttribute("data-flag-stage") === "user");
+      });
+      flagInput.placeholder = dual ? "SKLER{user...}" : "SKLER{...}";
+    };
+    select.addEventListener("change", syncStage);
+    modal.querySelectorAll("[data-flag-stage]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        stage = button.getAttribute("data-flag-stage");
+        modal.querySelectorAll("[data-flag-stage]").forEach(function (other) {
+          other.classList.toggle("active", other === button);
+        });
+        flagInput.placeholder = stage === "root" ? "SKLER{root...}" : "SKLER{user...}";
+        flagInput.focus();
+      });
+    });
+
+    modal.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const slug = select.value;
+      const value = flagInput.value.trim();
+      if (!slug) {
+        show("bad", "Choose a lab first.");
+        return;
+      }
+      if (!value) {
+        show("bad", "Enter a flag first.");
+        flagInput.focus();
+        return;
+      }
+
+      const original = submit.innerHTML;
+      submit.disabled = true;
+      submit.textContent = "Checking…";
+      msg.className = "form-msg";
+      msg.textContent = "";
+
+      try {
+        const payload = { flag: value };
+        if (stage) payload.stage = stage;
+        const result = await S.api("/api/labs/" + encodeURIComponent(slug) + "/submit", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+
+        if (result.completed) {
+          const xp = Number(result.pointsAwarded) || 0;
+          show("ok", (result.message || "Flag accepted.") + (xp ? " +" + xp + " XP." : ""));
+          S.toast(xp ? "Lab solved — " + S.formatXP(xp) + " awarded." : "Flag accepted — lab solved.", "ok");
+          flagLabs = null;
+          S.emitProgress();
+          window.setTimeout(close, 1200);
+          return;
+        }
+
+        show("ok", result.message || "User flag accepted. Root flag next.");
+        S.toast("User flag accepted — root flag next.", "ok");
+        flagLabs = null;
+        flagInput.value = "";
+        submit.disabled = false;
+        submit.innerHTML = original;
+        S.icons(submit);
+        flagInput.focus();
+      } catch (err) {
+        if (err.status === 409) flagLabs = null;
+        show("bad", err.status === 422
+          ? "Flag rejected. Check the format and try again."
+          : err.message || "Could not submit that flag.");
+        submit.disabled = false;
+        submit.innerHTML = original;
+        S.icons(submit);
+        flagInput.focus();
+      }
+    });
+
+    try {
+      const labs = await loadFlagLabs();
+      if (!labs.length) {
+        select.innerHTML = '<option value="">No unsolved labs</option>';
+        show("bad", "Every lab on this account is already solved.");
+        return;
+      }
+      select.innerHTML = labs.map(flagOption).join("");
+      syncStage();
+      submit.disabled = false;
+      flagInput.focus();
+    } catch (err) {
+      select.innerHTML = '<option value="">Catalog unavailable</option>';
+      show("bad", err.message || "Could not load the lab list.");
+    }
+  }
+
+  function wireFlagSubmit() {
+    const trigger = document.querySelector("[data-submit-flag]");
+    if (!trigger) return;
+    trigger.addEventListener("click", openFlagModal);
+  }
+
   function markActive(active) {
     let key = active;
     const type = S.param("type", "");
@@ -464,6 +720,8 @@
     wireSearch();
     wireNav();
     wireAccountMenu();
+    wireConnect();
+    wireFlagSubmit();
     applyPlanChrome(user);
     applyVerifyChrome(guest ? null : user);
     S.icons(document);

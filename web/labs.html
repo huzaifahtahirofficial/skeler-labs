@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=43">
+  <link rel="stylesheet" href="assets/css/app.css?v=44">
 </head>
 <body>
   <main class="page" id="page">
@@ -23,14 +23,11 @@
         <div class="eyebrow">Catalog <span class="slash">/</span> All operations</div>
         <h1>Every lab, one shelf.</h1>
         <p class="page-sub">
-          Downloadable appliances, hosted targets and standalone challenges. Filter by delivery,
-          difficulty or platform — progress is saved to your account. Every environment is for
-          training only, and flags are often inside the challenge file itself.
+          Deployable targets, downloadable VMs, and standalone challenges.
+          <a class="page-sub-rule" href="about.html#flag-title"
+            title="Every environment is for training only. Flags are often inside the challenge file itself.">Lab rules</a>
         </p>
       </div>
-      <figure class="head-peek wide" aria-hidden="true">
-        <img src="assets/img/skully-infrastructure.webp" width="2000" height="2000" alt="" loading="lazy" decoding="async">
-      </figure>
       <div class="head-actions">
         <a class="btn" href="tracks.html"><span data-icon="route"></span>Browse tracks</a>
         <button class="btn btn-primary" type="button" data-random><span data-icon="spark"></span>Random operation</button>
@@ -53,11 +50,27 @@
         </div>
       </div>
     </div>
+
+    <section class="uni-banner" data-uni-banner hidden aria-labelledby="uni-banner-title">
+      <button class="uni-banner-x" type="button" data-uni-banner-close aria-label="Dismiss universities banner">
+        <span data-icon="x"></span>
+      </button>
+      <div class="uni-banner-copy">
+        <span class="eyebrow">Skeler Labs for universities</span>
+        <h2 id="uni-banner-title">Dedicated student seats with isolated progress, streaks, and ranks.</h2>
+        <a class="btn btn-primary btn-sm" href="universities.html#apply">
+          Request campus access<span data-icon="arrowRight"></span>
+        </a>
+      </div>
+      <div class="uni-banner-art" aria-hidden="true">
+        <img src="assets/img/skully-university.webp" width="500" height="500" loading="lazy" decoding="async" alt="">
+      </div>
+    </section>
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=29"></script>
-  <script src="assets/js/shell.js?v=20"></script>
-  <script src="assets/js/labs.js?v=17"></script>
+  <script src="assets/js/core.js?v=30"></script>
+  <script src="assets/js/shell.js?v=21"></script>
+  <script src="assets/js/labs.js?v=18"></script>
 </body>
 </html>

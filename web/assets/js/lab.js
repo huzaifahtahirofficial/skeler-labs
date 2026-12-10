@@ -177,15 +177,16 @@
 
   function renderHero(lab) {
     const type = S.typeMeta(lab.labType);
+    const title = S.labTitle(lab);
     const heroIcon = lab.thumbnail
-      ? '<span class="lab-hero-icon is-img" style="' + S.thumbStyle(lab.thumbnail) + '" role="img" aria-label="' + S.escape(lab.title) + ' icon"></span>'
+      ? '<span class="lab-hero-icon is-img" style="' + S.thumbStyle(lab.thumbnail) + '" role="img" aria-label="' + S.escape(title) + ' icon"></span>'
       : '<span class="lab-hero-icon" aria-hidden="true">' + S.icon(type.glyph) + "</span>";
     return (
       '<div class="lab-hero-main">' +
         heroIcon +
         '<div class="eyebrow">' + S.escape(type.label) +
           ' <span class="slash">/</span> ' + S.escape(lab.category) + "</div>" +
-        "<h1>" + S.escape(lab.title) + "</h1>" +
+        "<h1>" + S.escape(title) + "</h1>" +
         '<p class="lab-tagline-lg">' + S.escape(lab.tagline) + "</p>" +
         '<div class="chip-row">' + chipRow(lab) + "</div>" +
       "</div>" +
@@ -1072,7 +1073,8 @@
   }
 
   function applyLab(lab) {
-    document.title = lab.title + " · Skeler Labs";
+    const title = S.labTitle(lab);
+    document.title = title + " · Skeler Labs";
     const meta = document.querySelector('meta[name="description"]');
     if (meta) meta.setAttribute("content", lab.tagline + " — " + S.typeMeta(lab.labType).label + " lab on Skeler Labs.");
 
@@ -1082,7 +1084,7 @@
     crumbsEl.innerHTML =
       '<a href="/">Dashboard</a>' + S.icon("chevronRight") +
       '<a href="/labs">Catalog</a>' + S.icon("chevronRight") +
-      "<span>" + S.escape(lab.title) + "</span>";
+      "<span>" + S.escape(title) + "</span>";
 
     heroEl.innerHTML = renderHero(lab);
     mainEl.innerHTML = renderMain(lab);

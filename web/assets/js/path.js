@@ -117,7 +117,7 @@
             '<span class="path-step-index">' + String(index + 1).padStart(2, "0") + "</span>" +
             '<span class="path-step-icon">' + S.icon(TYPE_ICON[lab.labType] || "box") + "</span>" +
             '<span class="path-step-body">' +
-              "<strong>" + S.escape(lab.title) + "</strong>" +
+              "<strong>" + S.escape(S.labTitle(lab)) + "</strong>" +
               '<span class="path-step-meta">' + meta + "</span>" +
             "</span>" +
             '<span class="path-step-xp">' + xp + "</span>" +

@@ -602,6 +602,13 @@
     return lab && lab.monthLabel ? lab.monthLabel : "";
   }
 
+  // Older demo rows carried " ( DEMO LAB )" inside the title. The catalogue
+  // shows a pill instead, so the suffix is stripped wherever a title renders.
+  function labTitle(lab) {
+    const title = String((lab && lab.title) || "");
+    return title.replace(/\s*\(\s*demo(?:\s*lab)?\s*\)\s*$/i, "").trim() || title;
+  }
+
   // The current calendar month, used for chapter labels in the shell.
   function currentMonthLabel() {
     return new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -787,6 +794,7 @@
   function labCard(lab) {
     const type = typeMeta(lab.labType);
     const os = osMeta(lab.os);
+    const title = labTitle(lab);
     const points = Number(lab.points) || 0;
     const href = labHref(lab);
     const access = accessMeta(lab);
@@ -800,14 +808,18 @@
     const art = lab.solved && lab.labType === "download"
       ? '<span class="lab-art-bg" aria-hidden="true"></span>'
       : lab.thumbnail
-        ? '<span class="lab-art-glyph is-img" style="' + thumbStyle(lab.thumbnail) + '"></span>'
+        ? '<span class="lab-art-spot" aria-hidden="true"></span>' +
+          '<span class="lab-art-glyph is-img" style="' + thumbStyle(lab.thumbnail) + '"></span>'
         : '<span class="lab-art-glyph">' + icon(type.glyph) + "</span>";
     return (
       '<article class="lab-card ' + type.tone + (lab.solved ? " is-solved" : "") +
         (gated ? " is-gated" : "") + '">' +
-        '<a class="lab-art" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
-          '<span class="type-badge type-' + escapeHtml(lab.labType) + '">' +
-            icon(type.icon) + escapeHtml(type.label) +
+        '<a class="lab-art" href="' + href + '" aria-label="Open ' + escapeHtml(title) + '">' +
+          '<span class="lab-badges">' +
+            '<span class="type-badge type-' + escapeHtml(lab.labType) + '">' +
+              icon(type.icon) + escapeHtml(type.label) +
+            "</span>" +
+            (lab.isDemo ? '<span class="demo-pill">Demo</span>' : "") +
           "</span>" +
           (gated ? '<span class="access-mark access-' + escapeHtml(access.state) + '">' +
             icon(access.icon) + escapeHtml(accessLabel) + "</span>" : solved) +
@@ -822,13 +834,13 @@
               (points ? "+" + formatCount(points) + " XP" : "PRACTICE") +
             "</span>" +
           "</div>" +
-          '<h3><a href="' + href + '">' + escapeHtml(lab.title) + "</a></h3>" +
+          '<h3><a href="' + href + '">' + escapeHtml(title) + "</a></h3>" +
           '<p class="lab-tagline">' + escapeHtml(lab.tagline) + "</p>" +
           '<div class="lab-foot">' +
             '<span class="meta-item">' + icon(os.icon) + escapeHtml(os.label) + "</span>" +
             '<span class="meta-item">' + icon("users") + formatCount(lab.solves) + "</span>" +
             '<span class="meta-item star">' + icon("star") + (Number(lab.rating) || 0).toFixed(1) + "</span>" +
-            '<a class="go" href="' + href + '" aria-label="Open ' + escapeHtml(lab.title) + '">' +
+            '<a class="go" href="' + href + '" aria-label="Open ' + escapeHtml(title) + '">' +
               icon("arrowRight") +
             "</a>" +
           "</div>" +
@@ -1409,11 +1421,12 @@
   function shareWin(lab, result) {    const account = currentUser() || {};
     const points = Number((result && result.pointsAwarded) || lab.points) || 0;
     const url = labShareURL(lab);
+    const solvedTitle = labTitle(lab) || "a machine";
     const caption =
-      "Just solved " + (lab.title || "a machine") + " on Skeler Labs" +
+      "Just solved " + solvedTitle + " on Skeler Labs" +
       (points ? " — +" + points + " XP" : "") + "." + (url ? " " + url : "");
     const data = {
-      title: lab.title || "Machine",
+      title: solvedTitle || "Machine",
       category: lab.category || "",
       difficulty: diffLabel(lab.difficulty),
       points: points,
@@ -1538,6 +1551,7 @@
     osMeta: osMeta,
     accessMeta: accessMeta,
     monthLabel: monthLabel,
+    labTitle: labTitle,
     currentMonthLabel: currentMonthLabel,
     whatsappUrl: whatsappUrl,
     proPlan: proPlan,
