@@ -1517,27 +1517,29 @@ kbd {
 .lab-card {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line-soft);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: #111113;
   overflow: hidden;
   transition: border-color 180ms var(--ease), transform 180ms var(--ease), box-shadow 180ms var(--ease);
 }
 
 .lab-card:hover {
-  border-color: rgba(220, 38, 38, 0.45);
+  border-color: rgba(229, 37, 37, 0.45);
   transform: translateY(-3px);
-  box-shadow: var(--glow-ring), 0 16px 34px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.42);
 }
 
+/* Neutral studio spotlight: the isometric art keeps its cyan/steel palette
+   without a red fog tinting it, and the divider frames the display case. */
 .lab-art {
   position: relative;
   display: block;
   aspect-ratio: 16 / 6;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   background:
-    radial-gradient(120% 90% at 50% -32%, rgba(220, 38, 38, 0.3), transparent 62%),
-    radial-gradient(240px 150px at 78% 32%, rgba(239, 68, 68, 0.16), transparent 68%),
-    linear-gradient(145deg, #17171a, #0e0e10);
+    radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.045) 0%, transparent 65%),
+    #0f0f11;
   overflow: hidden;
 }
 
@@ -1651,9 +1653,7 @@ kbd {
   background-size: contain;
 }
 
-/* Radial spotlight behind admin artwork. A warm crimson core with a cool
-   cyan offset makes the flat icon read as lit from behind, matching the
-   moodier HTB-style module art without adding a frame. */
+/* Neutral spotlight behind admin artwork — just enough lift, no colour cast. */
 .lab-art-spot {
   position: absolute;
   z-index: 0;
@@ -1663,10 +1663,8 @@ kbd {
   aspect-ratio: 1 / 1;
   transform: translateY(-50%);
   pointer-events: none;
-  background:
-    radial-gradient(circle at 48% 44%, rgba(239, 68, 68, 0.34), rgba(239, 68, 68, 0.09) 44%, transparent 70%),
-    radial-gradient(circle at 68% 68%, rgba(56, 189, 248, 0.16), transparent 62%);
-  filter: blur(18px);
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.06), transparent 68%);
+  filter: blur(16px);
   opacity: 0.9;
   transition: opacity 180ms var(--ease), transform 180ms var(--ease);
 }
@@ -6782,9 +6780,10 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .hero-slider {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--line-soft);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(229, 37, 37, 0.35);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: #0f0f11;
 }
 
 .hero-viewport { overflow: hidden; }
@@ -6799,9 +6798,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   min-height: 226px;
   padding: 26px 32px 24px;
   overflow: hidden;
-  background:
-    radial-gradient(80% 130% at 5% 0%, rgba(229, 27, 35, 0.13), transparent 58%),
-    linear-gradient(115deg, rgba(255, 255, 255, 0.025), transparent 46%);
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.02), transparent 46%);
 }
 
 .hero-slide::after {
@@ -6898,121 +6895,6 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   object-position: center;
   background: #0a0809;
 }
-
-/* Featured slides are built from catalogue data, so artwork, difficulty and
-   points always match the lab. Red / black / white only — no admin banner. */
-.hero-slide.is-featured {
-  min-height: 268px;
-  padding: 30px 34px;
-  gap: 30px;
-  background:
-    radial-gradient(58% 120% at 86% 50%, rgba(220, 38, 38, 0.2), transparent 62%),
-    radial-gradient(80% 130% at 0% 0%, rgba(220, 38, 38, 0.1), transparent 56%),
-    linear-gradient(115deg, #151517, #0b0b0d 64%);
-}
-
-.hero-slide.is-featured .hero-copy { max-width: 640px; gap: 12px; }
-
-.hero-slide.is-featured .hero-title {
-  font-size: clamp(30px, 3.4vw, 44px);
-  line-height: 1;
-  letter-spacing: -0.03em;
-}
-
-.hero-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 11px;
-  border: 1px solid rgba(220, 38, 38, 0.45);
-  border-radius: 999px;
-  background: rgba(220, 38, 38, 0.12);
-  color: var(--red-bright);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.hero-tag-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--red-bright);
-  box-shadow: 0 0 8px rgba(255, 59, 65, 0.85);
-}
-
-.hero-tag-sep { color: rgba(255, 255, 255, 0.26); }
-
-.hero-cta-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  height: 40px;
-  margin-top: 6px;
-  padding: 0 18px;
-  border-radius: var(--radius);
-  background: var(--red);
-  color: var(--white);
-  font-family: var(--font-sans);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  transition: background 160ms var(--ease), box-shadow 160ms var(--ease);
-}
-
-.hero-slide.is-featured:hover .hero-cta-btn {
-  background: var(--red-bright);
-  box-shadow: 0 10px 28px rgba(229, 27, 35, 0.28);
-}
-
-.hero-cta-btn svg { width: 14px; height: 14px; transition: transform 160ms var(--ease); }
-.hero-slide.is-featured:hover .hero-cta-btn svg { transform: translateX(3px); }
-
-.hero-stage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: 0 0 300px;
-  height: 224px;
-  margin-left: auto;
-}
-
-.hero-glow {
-  position: absolute;
-  width: 260px;
-  height: 260px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(220, 38, 38, 0.22) 0%, transparent 70%);
-  filter: blur(4px);
-}
-
-.hero-hex {
-  position: absolute;
-  inset: -14px;
-  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'56'%20height%3D'100'%20viewBox%3D'0%200%2056%20100'%3E%3Cg%20fill%3D'none'%20stroke%3D'%23ffffff'%20stroke-opacity%3D'0.1'%3E%3Cpath%20d%3D'M28%2066L0%2050L0%2016L28%200L56%2016L56%2050L28%2066L28%20100'%2F%3E%3Cpath%20d%3D'M28%200L28%2034L0%2050L0%2084L28%20100L56%2084L56%2050L28%2034'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
-  background-size: 56px 100px;
-  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 20%, transparent 76%);
-  mask-image: radial-gradient(circle at 50% 50%, #000 20%, transparent 76%);
-  pointer-events: none;
-}
-
-.hero-glyph {
-  position: relative;
-  z-index: 1;
-  width: 176px;
-  height: 176px;
-  color: rgba(255, 255, 255, 0.86);
-  filter: drop-shadow(0 22px 36px rgba(0, 0, 0, 0.55));
-  transition: transform 320ms var(--ease);
-}
-
-.hero-glyph svg { width: 100%; height: 100%; }
-.hero-glyph.is-img { background-position: center; background-repeat: no-repeat; background-size: contain; }
-.hero-slide:hover .hero-glyph { transform: translateY(-3px) scale(1.02); }
 
 .hero-controls {
   display: flex;
@@ -7194,11 +7076,6 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .hero-slide { min-height: 210px; padding: 22px 24px; gap: 18px; }
   .hero-art { flex-basis: 190px; height: 164px; }
   .hero-slide.is-picture { min-height: 0; padding: 0; }
-  .hero-slide.is-featured { min-height: 0; }
-  .hero-stage { flex-basis: 210px; height: 178px; }
-  .hero-glyph { width: 138px; height: 138px; }
-  .hero-glow { width: 210px; height: 210px; }
-  .hero-hex { inset: -10px; }
   .dash-quick { gap: 14px; }
   .dash-quick-item { padding-left: 14px; }
   .framework-ribbon { flex-direction: column; align-items: flex-start; gap: 16px; }
@@ -7210,10 +7087,6 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .hero-title { font-size: 22px; }
   .hero-art { display: none; }
   .hero-body { font-size: 11.5px; }
-  .hero-slide.is-featured { padding: 20px; }
-  .hero-slide.is-featured .hero-title { font-size: 26px; }
-  .hero-stage { display: none; }
-  .hero-tag { height: auto; min-height: 24px; padding: 4px 9px; font-size: 8px; white-space: normal; }
   .dash-quick { width: 100%; justify-content: space-between; order: 3; }
   .dash-quick-item { flex: 1; padding-left: 12px; }
   .dash-head-actions { width: 100%; }
