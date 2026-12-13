@@ -170,7 +170,12 @@
   function footerHTML() {
     const year = new Date().getFullYear();
     return (
-      "<span>© " + year + " Skeler Security · Train on your own terms.</span>" +
+      '<div class="f-meta">' +
+        "<span>© " + year + " Skeler Security · Train on your own terms.</span>" +
+        '<span class="iso-claim" title="Self-proclaimed. No external auditor has reviewed this platform.">' +
+          S.icon("shield") + "<span>ISO 27001 · self-proclaimed</span>" +
+        "</span>" +
+      "</div>" +
       '<div class="f-links">' +
         '<a href="/about">Manual</a>' +
         '<a href="/roadmap">Roadmap</a>' +

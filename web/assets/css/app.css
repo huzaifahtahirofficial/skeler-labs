@@ -4166,8 +4166,26 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   font-size: 10px;
 }
 
+.footer .f-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .footer .f-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; }
 .footer a:hover { color: var(--white); }
+
+.iso-claim {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.iso-claim svg { width: 11px; height: 11px; color: var(--red-bright); }
 
 /* --------------------------------------------------------------- responsive */
 @media (max-width: 1320px) {
