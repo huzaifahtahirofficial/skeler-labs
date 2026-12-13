@@ -172,8 +172,8 @@
     return (
       '<div class="f-meta">' +
         "<span>© " + year + " Skeler Security · Train on your own terms.</span>" +
-        '<span class="iso-claim" title="Self-proclaimed. No external auditor has reviewed this platform.">' +
-          S.icon("shield") + "<span>ISO 27001 · self-proclaimed</span>" +
+        '<span class="iso-claim" title="Self-attested alignment. No external auditor has reviewed this platform.">' +
+          S.icon("shield") + "<span>ISO/IEC 27001:2022 aligned</span>" +
         "</span>" +
       "</div>" +
       '<div class="f-links">' +
