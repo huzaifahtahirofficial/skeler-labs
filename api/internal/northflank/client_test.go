@@ -183,6 +183,73 @@ func TestWaitForDeploymentReturnsWhenReady(t *testing.T) {
 	}
 }
 
+func TestWaitForDeploymentSurvivesRateLimit(t *testing.T) {
+	var polls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/projects/project-1/services/lab-abc" {
+			polls++
+			// The first poll is rejected by a busy provider. A healthy
+			// deployment must not be torn down because of it.
+			if polls == 1 {
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"message": "rate limited"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{
+				"data": {
+					"id": "lab-abc",
+					"name": "lab-abc",
+					"status": {"deployment": {"status": "COMPLETED"}},
+					"ports": [{
+						"name": "web",
+						"internalPort": 8080,
+						"public": true,
+						"protocol": "HTTP",
+						"dns": "p01--lab-abc--default-service--user-abc1.salvo.code.run"
+					}]
+				}
+			}`))
+			return
+		}
+		t.Fatalf("unexpected path %s", r.URL.Path)
+	}))
+	defer srv.Close()
+
+	c := New(Options{APIKey: "test-token", BaseURL: srv.URL, ProjectID: "project-1"})
+	deployment, err := c.WaitForDeployment(context.Background(), "", "lab-abc", 10*time.Second)
+	if err != nil {
+		t.Fatalf("wait for deployment: %v", err)
+	}
+	if polls < 2 || deployment.URL == "" {
+		t.Fatalf("polls = %d, deployment = %+v", polls, deployment)
+	}
+}
+
+func TestCreateDeploymentRetriesRateLimit(t *testing.T) {
+	var creates int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		creates++
+		if creates == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"message": "rate limited"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data": {"id": "lab-abc", "name": "lab-abc"}}`))
+	}))
+	defer srv.Close()
+
+	c := New(Options{APIKey: "test-token", BaseURL: srv.URL, ProjectID: "project-1"})
+	deployment, err := c.CreateDeployment(context.Background(), DeploySpec{Name: "lab-abc", Image: "ghcr.io/example/lab:pixelshop"})
+	if err != nil {
+		t.Fatalf("create deployment: %v", err)
+	}
+	if creates < 2 || deployment.ID != "lab-abc" {
+		t.Fatalf("creates = %d, deployment = %+v", creates, deployment)
+	}
+}
+
 func TestWaitForDeploymentStopsOnFailure(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -263,6 +330,141 @@ func TestListDeploymentsFollowsPagination(t *testing.T) {
 	}
 	if len(services) != 2 || services[0].ID != "lab-a" || services[1].Status != "FAILED" {
 		t.Fatalf("services = %+v", services)
+	}
+}
+
+func TestWaitForPublicURLRejectsInvalidURL(t *testing.T) {
+	if err := waitForPublicURL(context.Background(), "not-a-url", time.Second, time.Millisecond); err == nil {
+		t.Fatal("relative url should fail")
+	}
+}
+
+func TestWaitForPublicURLRetriesUntilEdgeAnswers(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		// A wrapper lab answers 403 on an unauthenticated root; a not-yet-routed
+		// edge answers 503.
+		if calls < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	if err := waitForPublicURL(context.Background(), srv.URL, 2*time.Second, 10*time.Millisecond); err != nil {
+		t.Fatalf("wait for public url: %v", err)
+	}
+	if calls < 3 {
+		t.Fatalf("calls = %d, want at least 3", calls)
+	}
+}
+
+func TestWaitForPublicURLTimesOut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	err := waitForPublicURL(context.Background(), srv.URL, 50*time.Millisecond, 10*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "did not become reachable") {
+		t.Fatalf("err = %v, want reachability timeout", err)
+	}
+}
+
+func TestWaitForPublicURLHonoursContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := waitForPublicURL(ctx, srv.URL, time.Second, 10*time.Millisecond); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	if got := parseRetryAfter("3"); got != 3*time.Second {
+		t.Fatalf("seconds = %v", got)
+	}
+	if got := parseRetryAfter("0"); got != 0 {
+		t.Fatalf("zero = %v", got)
+	}
+	if got := parseRetryAfter("-5"); got != 0 {
+		t.Fatalf("negative = %v", got)
+	}
+	if got := parseRetryAfter("soon"); got != 0 {
+		t.Fatalf("garbage = %v", got)
+	}
+	if got := parseRetryAfter("3600"); got != maxRetryAfter {
+		t.Fatalf("cap = %v", got)
+	}
+	when := time.Now().Add(5 * time.Second).UTC()
+	if got := parseRetryAfter(when.Format(http.TimeFormat)); got <= 3*time.Second || got > 5*time.Second {
+		t.Fatalf("http date = %v", got)
+	}
+}
+
+func TestGetDeploymentSurfacesRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"message": "rate limited"}`))
+	}))
+	defer srv.Close()
+
+	c := New(Options{APIKey: "test-token", BaseURL: srv.URL, ProjectID: "project-1"})
+	_, err := c.GetDeployment(context.Background(), "", "lab-abc")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.RetryAfter != 7*time.Second {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRequestLimiterHonoursContextWhileEmpty(t *testing.T) {
+	l := newRequestLimiter(1, 1)
+	if err := l.wait(context.Background()); err != nil {
+		t.Fatalf("first token: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := l.wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want deadline exceeded", err)
+	}
+}
+
+func TestLimiterClassPerMethod(t *testing.T) {
+	c := New(Options{APIKey: "k", ProjectID: "p"})
+	if c.limiterFor(http.MethodGet) != c.readLimiter {
+		t.Fatal("GET should use the read bucket")
+	}
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		if c.limiterFor(method) != c.writeLimiter {
+			t.Fatalf("%s should use the write bucket", method)
+		}
+	}
+}
+
+func TestCreateNotQueuedBehindStatusPolling(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data": {"id": "lab-abc", "name": "lab-abc"}}`))
+	}))
+	defer srv.Close()
+
+	c := New(Options{APIKey: "test-token", BaseURL: srv.URL, ProjectID: "project-1"})
+	// Simulate a saturated read bucket: the next GET would wait ~1000s.
+	c.readLimiter.rate = 0.001
+	c.readLimiter.tokens = 0
+	c.readLimiter.last = time.Now()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := c.CreateDeployment(ctx, DeploySpec{Name: "lab-abc", Image: "ghcr.io/example/lab:pixelshop"}); err != nil {
+		t.Fatalf("create deployment: %v", err)
 	}
 }
 

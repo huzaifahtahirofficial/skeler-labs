@@ -526,6 +526,14 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		a.failLaunch(ctx, claimed, "northflank deployment returned no public url")
 		return claimed, errors.New("northflank returned an empty public url")
 	}
+	// The internal readiness probe passes before the public edge hostname
+	// resolves. Publishing the URL at that point is what showed browsers a
+	// "DNS cannot be reached" error, so wait for the edge to answer.
+	if err := a.northflank.WaitForPublicURL(ctx, ready.URL); err != nil {
+		a.destroyNorthflankService(context.WithoutCancel(ctx), a.cfg.NorthflankProjectID, deployment.ID)
+		a.failLaunch(ctx, claimed, "northflank public url did not become reachable")
+		return claimed, fmt.Errorf("wait for northflank public url: %w", err)
+	}
 	serviceID := ready.ID
 	if serviceID == "" {
 		serviceID = deployment.ID
