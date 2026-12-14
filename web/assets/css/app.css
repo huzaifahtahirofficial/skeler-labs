@@ -83,11 +83,9 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(900px 420px at 30% -12%, rgba(239, 68, 68, 0.11), transparent 62%),
-    radial-gradient(700px 360px at 88% 4%, rgba(239, 68, 68, 0.05), transparent 66%),
     linear-gradient(rgba(255, 255, 255, 0.012) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.012) 1px, transparent 1px);
-  background-size: auto, 48px 48px, 48px 48px;
+  background-size: 48px 48px;
 }
 
 ::selection {
@@ -3963,7 +3961,6 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 /* ------------------------------------------------------------------- login */
 .auth-body { background: var(--bg-deep); }
-.auth-body::before { background: radial-gradient(900px 500px at 18% 10%, rgba(229, 27, 35, 0.13), transparent 62%); }
 
 .auth-shell {
   display: grid;
