@@ -34,8 +34,10 @@ const (
 	maxAPIResponse = 1 << 20
 
 	// publicURLWait bounds how long the launcher waits for the edge hostname
-	// to answer after the container itself is healthy.
-	publicURLWait = 30 * time.Second
+	// to answer after the container itself is healthy. Fresh Northflank edge
+	// DNS and certificates can trail container readiness by more than 30s on a
+	// cold project, so the window is sized for that worst case.
+	publicURLWait = 90 * time.Second
 
 	// publicURLInterval is the pause between public reachability probes.
 	publicURLInterval = time.Second
@@ -520,9 +522,11 @@ func (c *Client) WaitForPublicURL(ctx context.Context, rawURL string) error {
 }
 
 // publicURLClient is used only for the reachability probe. Redirects are not
-// followed because the first response already proves edge routing.
+// followed because the first response already proves edge routing. The per
+// attempt timeout is short so a hung connect or TLS handshake still leaves
+// room for several probes inside the overall wait window.
 var publicURLClient = &http.Client{
-	Timeout: 10 * time.Second,
+	Timeout: 5 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	},

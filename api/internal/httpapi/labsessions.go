@@ -22,11 +22,12 @@ import (
 )
 
 const (
-	// labLaunchClaimAge is how long a launcher may hold a session before the
-	// next request or the reaper may retry it. It sits just above the
-	// Northflank launch budget (start timeout plus the async context margin) so
-	// a slow but healthy deployment is not failed by the reaper mid-launch.
-	labLaunchClaimAge = 3 * time.Minute
+	// launchExtraBudget keeps the launch context alive through the public
+	// edge wait (up to 90s) plus a margin for bookkeeping.
+	launchExtraBudget = 2 * time.Minute
+	// launchClaimMargin keeps a launch claim held past its own context deadline
+	// so the reaper or a second request never races an in-flight launch.
+	launchClaimMargin = time.Minute
 	// labOrphanGrace prevents the reaper from deleting a machine that was
 	// created seconds ago but whose database update has not landed yet.
 	labOrphanGrace = 5 * time.Minute
@@ -34,6 +35,27 @@ const (
 	// orphan sweep never touches anything else in the project.
 	northflankLabDescription = "Skeler Labs disposable lab session"
 )
+
+// launchBudget is the hard ceiling for one provider launch.
+func (a *API) launchBudget(provider string) time.Duration {
+	return a.cfg.LabStartTimeout(provider) + launchExtraBudget
+}
+
+// launchClaimAge is how long a session launch claim is honoured before the
+// reaper or another request may take it over. It always exceeds launchBudget.
+func (a *API) launchClaimAge(provider string) time.Duration {
+	return a.launchBudget(provider) + launchClaimMargin
+}
+
+// maxLaunchClaimAge is the widest claim age across providers, used when
+// sweeping claims without knowing which provider owns each row.
+func (a *API) maxLaunchClaimAge() time.Duration {
+	age := a.launchClaimAge(config.ProviderFly)
+	if northflankAge := a.launchClaimAge(config.ProviderNorthflank); northflankAge > age {
+		age = northflankAge
+	}
+	return age
+}
 
 type labSessionPayload struct {
 	Session              store.LabSession `json:"session"`
@@ -112,7 +134,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	// context independent so a browser refresh does not abort a container that
 	// is already being created, but still enforce a hard ceiling.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()),
-		a.cfg.LabStartTimeout(provider)+45*time.Second)
+		a.launchBudget(provider))
 	defer cancel()
 
 	lab, err := a.store.GetLab(ctx, slug, user.ClientID, admin)
@@ -199,7 +221,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 // The context survives a browser refresh or a closed tab, and its deadline
 // exceeds the provider start timeout plus a margin.
 func (a *API) launchSessionAsync(session store.LabSession, image string) {
-	timeout := a.cfg.LabStartTimeout(session.Provider) + 45*time.Second
+	timeout := a.launchBudget(session.Provider)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	go func() {
 		defer cancel()
@@ -371,7 +393,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 	if session.MachineID != "" {
 		return session, nil
 	}
-	claimed, ok, err := a.store.ClaimLabSessionLaunch(ctx, session.ID, labLaunchClaimAge)
+	claimed, ok, err := a.store.ClaimLabSessionLaunch(ctx, session.ID, a.launchClaimAge(session.Provider))
 	if err != nil {
 		return session, err
 	}
@@ -466,7 +488,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 	if session.NorthflankServiceID != "" {
 		return session, nil
 	}
-	claimed, ok, err := a.store.ClaimLabSessionLaunch(ctx, session.ID, labLaunchClaimAge)
+	claimed, ok, err := a.store.ClaimLabSessionLaunch(ctx, session.ID, a.launchClaimAge(session.Provider))
 	if err != nil {
 		return session, err
 	}
@@ -688,14 +710,15 @@ func (a *API) reapLabs(ctx context.Context) {
 			continue
 		}
 		if session.Status == "starting" && !session.Launched() &&
-			session.LaunchClaimedAt != nil && now.Sub(*session.LaunchClaimedAt) > labLaunchClaimAge {
+			session.LaunchClaimedAt != nil &&
+			now.Sub(*session.LaunchClaimedAt) > a.launchClaimAge(session.Provider) {
 			if err := a.store.FailLabSession(ctx, session.ID, "launch timed out"); err != nil {
 				slog.Error("reaper fail stalled launch", "session", session.ID, "err", err)
 			}
 		}
 	}
 
-	if _, err := a.store.ResetStaleLaunchClaims(ctx, labLaunchClaimAge); err != nil {
+	if _, err := a.store.ResetStaleLaunchClaims(ctx, a.maxLaunchClaimAge()); err != nil {
 		slog.Error("reaper reset launch claims", "err", err)
 	}
 	if _, err := a.store.ExpireStaleQueuedSessions(ctx, 2*time.Hour); err != nil {
