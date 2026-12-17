@@ -39,7 +39,8 @@ def load_host_key():
     global HOST_KEY
     if not os.path.exists(HOSTKEY_PATH):
         key = paramiko.RSAKey.generate(2048)
-        key.write_private_key_file(HOSTKEY_PATH, 0o600)
+        key.write_private_key_file(HOSTKEY_PATH)
+        os.chmod(HOSTKEY_PATH, 0o600)
     HOST_KEY = paramiko.RSAKey(filename=HOSTKEY_PATH)
 
 
