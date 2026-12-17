@@ -12,6 +12,7 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `openline` | ttyd + xinetd + inetutils telnetd | passwordless-culture cleartext telnet line, token-gated terminal |
 | `anondrop` | ttyd + vsftpd | anonymous FTP, token-gated terminal |
 | `memoryleak` | ttyd + redis-server | unauthenticated Redis, token-gated terminal |
+| `lightsaber` | ttyd + PJL printer + gRPC feed engine + Solr mock | PJL job crypto, gRPC SSRF/gopher to Solr Velocity RCE, nested container escape |
 
 Free sessions run the HTTP labs in Fly slot apps. The terminal labs hold a real
 shell, so they are Pro-tier and only ever run on the paid Northflank path; see
@@ -102,6 +103,25 @@ runs the lab shell, and the vulnerable service binds loopback behind it.
 - `memoryleak` — `ttyd` → `bash` → `redis-cli` → unauthenticated
   `redis-server` on 6379. The proof is the `flag` key.
 
+- `lightsaber` — a hard multi-stage lab. `ttyd` → `bash` as `analyst` →
+  `PRET` against the LaserJet 4ML PJL emulator on 9100 (`printer` account) →
+  `get` the AES-CBC sealed queued job and `nvram dump` the key `13vu94r6643rv19u`
+  → decrypt `spec.pdf` → gRPC `Print.Feed` on 9000 (`solr` account) → gopher/HTTP
+  into a Solr-compatible unix socket (port 8983 only reachable through the feed
+  engine) → Velocity template RCE as `solr` → read `/home/solr/user.txt`
+  (derived milestone `SKLER{u_<16 hex>}`, not submittable) → watch the root
+  update loop's `sshpass -p` argument for the sync password → log into the
+  nested container on `127.0.0.2:2222` → overwrite host `/tmp/clear.sh`
+  (group-writable by `solr`) → `service ssh stop` inside the nested container
+  and `socat` its SSH port to the host gateway `127.0.0.3:22` → the management
+  sshd runs `/tmp/clear.sh` as root, so a key-exfil script hands over
+  `/root/.ssh/id_rsa` → `ssh root@127.0.0.1` → `/root/root.txt` (the
+  submittable per-session flag). The real OpenSSH host daemon is on
+  `127.0.0.1:22`; the management endpoint on `127.0.0.3:22` and the nested
+  container on `127.0.0.2:2222` are paramiko emulations. Setuid helpers are
+  stripped, so the leaked root password only works against the emulated
+  endpoints.
+
 Shared gate behaviour:
 
 - The gate rejects any request without `?token=<LAB_TOKEN>` (403), trades a
@@ -135,6 +155,11 @@ LAB_TOKEN='0123456789abcdef0123456789abcdef' \
 LAB_TTL_SECONDS=600 sh entrypoint.sh
 
 cd ../memoryleak
+LAB_FLAG='SKLER{local_demo_only}' \
+LAB_TOKEN='0123456789abcdef0123456789abcdef' \
+LAB_TTL_SECONDS=600 sh entrypoint.sh
+
+cd ../lightsaber
 LAB_FLAG='SKLER{local_demo_only}' \
 LAB_TOKEN='0123456789abcdef0123456789abcdef' \
 LAB_TTL_SECONDS=600 sh entrypoint.sh

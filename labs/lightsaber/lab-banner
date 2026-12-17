@@ -1,0 +1,19 @@
+Lightsaber - LaserCorp build host
+--------------------------------------------------------------
+Meridian took this host over with LaserCorp's print division. The
+printer maintenance stack is still running, an internal feed engine
+answers on the same box, and an old update routine never stopped.
+
+  nmap -sT -p- 127.0.0.1
+
+The printer answers PJL on 9100. PRET is installed for it:
+
+  python3 /opt/PRET/pret.py 127.0.0.1:9100 pjl
+
+Internal services refer to this machine as:
+
+  printer.laserinternal.skeler
+
+This shell runs as the unprivileged analyst account. There are two
+proof files on the road to root: the solr proof in the feed account's
+home directory and the root proof in /root. Submit the root proof.

@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+service Print {
+    rpc Feed(Content) returns (Data) {}
+}
+
+message Content {
+    string data = 1;
+}
+
+message Data {
+    string feed = 1;
+}

@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ "${1:-}" = "-I" ]; then
+  echo "127.0.0.2"
+  exit 0
+fi
+echo "20e3289bc183"

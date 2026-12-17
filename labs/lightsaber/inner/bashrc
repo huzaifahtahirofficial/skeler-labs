@@ -1,0 +1,8 @@
+export HOME=/srv/inner/root
+export USER=root
+export LOGNAME=root
+export HOSTNAME=20e3289bc183
+export PATH=/srv/inner/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PS1='root@20e3289bc183:\w# '
+alias ll='ls -alF'
+cd /srv/inner/root

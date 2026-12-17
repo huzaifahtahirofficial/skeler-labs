@@ -1,0 +1,10 @@
+{
+  "version": "v1.0",
+  "title": "Jenkins Build Feed",
+  "updated": "2024-11-08T03:12:44Z",
+  "jobs": [
+    {"name": "laser-rip", "branch": "main", "status": "SUCCESS", "number": 418},
+    {"name": "feed-sync", "branch": "main", "status": "BUILDING", "number": 419},
+    {"name": "solr-indexer", "branch": "main", "status": "SUCCESS", "number": 87}
+  ]
+}

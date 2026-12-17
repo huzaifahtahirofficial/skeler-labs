@@ -1,0 +1,328 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R 9 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 2370 >>
+stream
+BT
+1 0 0 1 54 790.0 Tm
+13.6 TL
+/F2 16 Tf
+(LaserCorp Feed Engine) Tj
+T*
+/F2 13 Tf
+(Integration Specification) Tj
+T*
+/F1 10 Tf
+(Document FC-9000 Rev 1.0  |  Internal Engineering  |  LaserCorp Print Division) Tj
+T*
+T*
+/F2 14 Tf
+(1. Overview) Tj
+T*
+T*
+/F1 10 Tf
+(The LaserCorp Feed Engine runs on the print build host and serves feed jobs) Tj
+T*
+/F1 10 Tf
+(submitted by the printer job wrapper. A queued print job carries a small feed) Tj
+T*
+/F1 10 Tf
+(descriptor; the wrapper hands that descriptor to the engine over gRPC and the) Tj
+T*
+/F1 10 Tf
+(engine fetches the URL named in the descriptor.) Tj
+T*
+T*
+/F1 10 Tf
+(The specification below is the integration contract used by the job wrapper) Tj
+T*
+/F1 10 Tf
+(and by the feed workers. Keep the service definition and encoding unchanged.) Tj
+T*
+/F2 14 Tf
+(2. Service endpoint) Tj
+T*
+T*
+/F1 10 Tf
+(Host:      printer.laserinternal.skeler \(loopback 127.0.0.1\)) Tj
+T*
+/F1 10 Tf
+(Port:      9000) Tj
+T*
+/F1 10 Tf
+(Protocol:  gRPC \(HTTP/2, plaintext / insecure channel\)) Tj
+T*
+/F1 10 Tf
+(Service:   Print) Tj
+T*
+/F1 10 Tf
+(RPC:       Feed\(Content\) returns \(Data\)) Tj
+T*
+/F2 14 Tf
+(3. Protocol definition) Tj
+T*
+T*
+/F3 9 Tf
+(syntax = "proto3";) Tj
+T*
+T*
+/F3 9 Tf
+(service Print {) Tj
+T*
+/F3 9 Tf
+(    rpc Feed\(Content\) returns \(Data\) {}) Tj
+T*
+/F3 9 Tf
+(}) Tj
+T*
+T*
+/F3 9 Tf
+(message Content {) Tj
+T*
+/F3 9 Tf
+(    string data = 1;) Tj
+T*
+/F3 9 Tf
+(}) Tj
+T*
+T*
+/F3 9 Tf
+(message Data {) Tj
+T*
+/F3 9 Tf
+(    string feed = 1;) Tj
+T*
+/F3 9 Tf
+(}) Tj
+T*
+/F1 10 Tf
+(Generate the Python stubs with:) Tj
+T*
+T*
+/F1 10 Tf
+(    python3 -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. laser.proto) Tj
+T*
+/F2 14 Tf
+(4. Request encoding) Tj
+T*
+T*
+/F1 10 Tf
+(The Content.data field carries the feed descriptor as UTF-8 text. The job) Tj
+T*
+/F1 10 Tf
+(wrapper encodes a feed JSON document string as:) Tj
+T*
+T*
+/F1 10 Tf
+(    base64\( pickle.dumps\( feed_json \) \)) Tj
+T*
+T*
+/F1 10 Tf
+(where feed_json is the JSON document string shown below. On the wire, set) Tj
+T*
+/F1 10 Tf
+(Content.data to the base64 text \(decode the base64 result to a string before) Tj
+T*
+/F1 10 Tf
+(assigning it to the proto field\).) Tj
+T*
+/F2 11 Tf
+(Sample feed descriptor) Tj
+T*
+T*
+/F3 9 Tf
+({) Tj
+T*
+/F3 9 Tf
+(  "version": "v1.0",) Tj
+T*
+/F3 9 Tf
+(  "title": "Printer Feed",) Tj
+T*
+/F3 9 Tf
+(  "feed_url": "http://localhost:8080/") Tj
+T*
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Length 2512 >>
+stream
+BT
+1 0 0 1 54 790.0 Tm
+13.6 TL
+/F3 9 Tf
+(}) Tj
+T*
+/F2 11 Tf
+(Client example) Tj
+T*
+T*
+/F3 9 Tf
+(import base64) Tj
+T*
+/F3 9 Tf
+(import json) Tj
+T*
+/F3 9 Tf
+(import pickle) Tj
+T*
+T*
+/F3 9 Tf
+(import grpc) Tj
+T*
+/F3 9 Tf
+(import laser_pb2) Tj
+T*
+/F3 9 Tf
+(import laser_pb2_grpc) Tj
+T*
+T*
+/F3 9 Tf
+(descriptor = {) Tj
+T*
+/F3 9 Tf
+(    "version": "v1.0",) Tj
+T*
+/F3 9 Tf
+(    "title": "Printer Feed",) Tj
+T*
+/F3 9 Tf
+(    "feed_url": "http://localhost:8080/",) Tj
+T*
+/F3 9 Tf
+(}) Tj
+T*
+/F3 9 Tf
+(feed = json.dumps\(descriptor\)) Tj
+T*
+/F3 9 Tf
+(payload = base64.b64encode\(pickle.dumps\(feed\)\).decode\(\)) Tj
+T*
+T*
+/F3 9 Tf
+(channel = grpc.insecure_channel\("printer.laserinternal.skeler:9000"\)) Tj
+T*
+/F3 9 Tf
+(stub = laser_pb2_grpc.PrintStub\(channel\)) Tj
+T*
+/F3 9 Tf
+(reply = stub.Feed\(laser_pb2.Content\(data=payload\)\)) Tj
+T*
+/F3 9 Tf
+(print\(reply.feed\)) Tj
+T*
+/F2 14 Tf
+(5. Response contract) Tj
+T*
+T*
+/F1 10 Tf
+(When the fetch completes the engine returns a standard Data message:) Tj
+T*
+T*
+/F1 10 Tf
+(    service_pb2.Data\(feed='Pushing feeds'\)) Tj
+T*
+T*
+/F1 10 Tf
+(If the fetch cannot connect, the RPC aborts with an error status whose detail) Tj
+T*
+/F1 10 Tf
+(states the failure reason, for example: Connection refused. A host that) Tj
+T*
+/F1 10 Tf
+(resolves but does not answer an HTTP request reports i/o timeout. Invalid or) Tj
+T*
+/F1 10 Tf
+(missing feed descriptors abort with INVALID_ARGUMENT.) Tj
+T*
+/F2 14 Tf
+(6. Supported URL schemes) Tj
+T*
+T*
+/F1 10 Tf
+(The feed_url may use http://, https:// or gopher://. The engine fetches the) Tj
+T*
+/F1 10 Tf
+(target with these identifying headers:) Tj
+T*
+T*
+/F1 10 Tf
+(    User-Agent: FeedBot v1.0) Tj
+T*
+/F1 10 Tf
+(    Accept: */*) Tj
+T*
+T*
+/F1 10 Tf
+(For http and https the engine issues a GET request for the path and query as) Tj
+T*
+/F1 10 Tf
+(written. For gopher URLs the selector \(everything after the slash that follows) Tj
+T*
+/F1 10 Tf
+(the host\) is percent-decoded and sent verbatim as the request payload; a) Tj
+T*
+/F1 10 Tf
+(leading underscore selector type character is omitted. The engine does not) Tj
+T*
+/F1 10 Tf
+(restrict target hosts or ports.) Tj
+T*
+/F2 14 Tf
+(7. Operational notes) Tj
+T*
+T*
+/F1 10 Tf
+(The engine runs under its dedicated service account with home directory) Tj
+T*
+/F1 10 Tf
+(/home/solr. The feed spool lives under that home. Failed fetches are logged) Tj
+T*
+/F1 10 Tf
+(with the FeedBot user agent. Restarting the engine drops in-flight jobs; the) Tj
+T*
+/F1 10 Tf
+(print job wrapper will re-queue them.) Tj
+T*
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000224 00000 n 
+0000000326 00000 n 
+0000000421 00000 n 
+0000002842 00000 n 
+0000002988 00000 n 
+0000005551 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+5697
+%%EOF

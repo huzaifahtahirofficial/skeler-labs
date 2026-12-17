@@ -1,0 +1,9 @@
+{
+  "version": "v1.0",
+  "title": "GraphQL Field Feed",
+  "updated": "2024-11-08T03:12:44Z",
+  "endpoints": [
+    {"name": "printers", "query": "query { printers { id model status queue } }"},
+    {"name": "jobs", "query": "query { jobs(limit: 25) { id state owner } }"}
+  ]
+}

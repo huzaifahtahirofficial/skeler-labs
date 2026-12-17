@@ -1,0 +1,14 @@
+#!/bin/sh
+# Local shim for sshpass. The update routine passes the account password with
+# -p; hold that argv for a moment before handing off to the real binary so the
+# password is observable in /proc for a short window, the way the legacy sync
+# job behaved on the build host.
+if [ "${1:-}" = "-p" ] && [ "$#" -ge 3 ]; then
+  pw="$2"
+  shift 2
+  sleep 2.5
+  SSHPASS="$pw"
+  export SSHPASS
+  exec /usr/bin/sshpass -e "$@"
+fi
+exec /usr/bin/sshpass "$@"
