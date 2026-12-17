@@ -428,8 +428,14 @@ function readData(raw) {
 }
 
 function clientIP(req) {
-  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  return forwarded || String(req.socket && req.socket.remoteAddress) || "unknown";
+  // Vercel sets x-real-ip at the edge. Fall back to the last x-forwarded-for
+  // hop, which is the one the proxy appended, rather than the client-supplied
+  // first entry that would let a caller rotate rate-limit buckets.
+  const real = String(req.headers["x-real-ip"] || "").trim();
+  if (real) return real;
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",");
+  const last = forwarded[forwarded.length - 1].trim();
+  return last || String(req.socket && req.socket.remoteAddress) || "unknown";
 }
 
 function validRecipient(to) {

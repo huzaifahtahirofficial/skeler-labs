@@ -158,8 +158,13 @@ func (s *Store) EnsureAdmin(ctx context.Context, email, password string) error {
 	case err != nil:
 		return fmt.Errorf("lookup bootstrap admin: %w", err)
 	case role != "admin":
+		// Only an account that has proven control of the bootstrap mailbox may
+		// be promoted. Registration is usable before verification, so
+		// promoting an unverified row would hand admin to whoever registered
+		// the configured address first.
 		if _, err := s.pool.Exec(ctx,
-			`update users set role = 'admin', updated_at = now() where id::text = $1`, id,
+			`update users set role = 'admin', updated_at = now()
+			 where id::text = $1 and email_verified_at is not null`, id,
 		); err != nil {
 			return fmt.Errorf("promote bootstrap admin: %w", err)
 		}

@@ -7,8 +7,28 @@
   "use strict";
 
   const cfg = window.SKELER_CONFIG || {};
-  const urlOverride = new URLSearchParams(window.location.search).get("api");
-  const API_BASE = (urlOverride || cfg.apiBase || "http://localhost:8080").replace(/\/+$/, "");
+
+  // ?api= is a development affordance. Honouring it on a production origin
+  // would let a crafted link point the login form and bearer tokens at an
+  // attacker's API, so it is limited to loopback pages unless the deployment
+  // explicitly opts in with SKELER_CONFIG.apiOverride = true.
+  function resolveApiBase(config) {
+    const fallback = (config.apiBase || "http://localhost:8080").replace(/\/+$/, "");
+    const override = new URLSearchParams(window.location.search).get("api");
+    if (!override) return fallback;
+    const host = window.location.hostname;
+    const loopback = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+    if (!loopback && config.apiOverride !== true) return fallback;
+    try {
+      const parsed = new URL(override, window.location.origin);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return fallback;
+      return parsed.href.replace(/\/+$/, "");
+    } catch (err) {
+      return fallback;
+    }
+  }
+
+  const API_BASE = resolveApiBase(cfg);
 
   const CLIENT_KEY = "skeler.client.id";
   const CLIENT_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -303,12 +323,19 @@
   }
 
   function safeNext() {
-    const next = new URLSearchParams(window.location.search).get("next") || "";
-    if (!next || /^[a-z][a-z0-9+.-]*:/i.test(next) || next.indexOf("//") === 0 ||
-        next === "/login" || next.indexOf("/login?") === 0 || next.indexOf("/login.html") === 0) {
+    const raw = new URLSearchParams(window.location.search).get("next") || "";
+    if (!raw) return "/";
+    let target;
+    try {
+      target = new URL(raw, window.location.origin);
+    } catch (err) {
       return "/";
     }
-    return next;
+    // Resolve before comparing so "//evil.test", "/\\evil.test" and encoded
+    // variants are judged by their real origin rather than by string shape.
+    if (target.origin !== window.location.origin) return "/";
+    if (target.pathname === "/login" || target.pathname === "/login.html") return "/";
+    return target.pathname + target.search + target.hash;
   }
 
   /* ------------------------------------------------------------- api client */

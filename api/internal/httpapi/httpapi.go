@@ -1020,11 +1020,15 @@ func originAllowed(origin string, allowed []string) bool {
 }
 
 func clientIP(r *http.Request) string {
+	// The edge proxy appends the address it actually saw, so the last
+	// forwarded hop is the only entry a client cannot choose. Taking the first
+	// entry let a caller rotate rate-limit buckets with a spoofed header.
 	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		if first, _, ok := strings.Cut(forwarded, ","); ok {
-			return strings.TrimSpace(first)
+		parts := strings.Split(forwarded, ",")
+		last := strings.TrimSpace(parts[len(parts)-1])
+		if net.ParseIP(last) != nil {
+			return last
 		}
-		return strings.TrimSpace(forwarded)
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

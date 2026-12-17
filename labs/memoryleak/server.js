@@ -21,11 +21,17 @@ if (!/^[0-9a-f]{32}$/.test(TOKEN)) {
   process.exit(1);
 }
 
+const TOKEN_DIGEST = crypto.createHash('sha256').update(TOKEN).digest();
+
+// Hash both sides before comparing. A direct timingSafeEqual on the UTF-8
+// buffers throws when a crafted multibyte token has a different byte length,
+// which would turn a bad token into an uncaught exception.
 function tokenMatches(candidate) {
-  if (typeof candidate !== 'string' || candidate.length !== TOKEN.length) {
+  if (typeof candidate !== 'string') {
     return false;
   }
-  return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(TOKEN));
+  const digest = crypto.createHash('sha256').update(candidate).digest();
+  return crypto.timingSafeEqual(digest, TOKEN_DIGEST);
 }
 
 function readCookie(header) {

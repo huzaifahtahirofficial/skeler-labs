@@ -684,8 +684,10 @@ accounting, and `purged_at` records when the screenshot was removed. Refunds are
    requests.
 
 You can also run a page against a different API without redeploying by appending `?api=` to its URL
-(for example `https://labs.example.com/?api=https://staging-api.example.com`). This is a per-page
-override, useful for quick checks; `web/config.js` remains the source of truth.
+(for example `http://localhost:8080/?api=https://staging-api.example.com`). The override is honoured
+only on loopback pages so a crafted production link cannot redirect the login form or bearer tokens
+to another origin; a hosted staging deployment can opt in by setting `apiOverride: true` in
+`web/config.js`. `web/config.js` remains the source of truth.
 
 ### 4. Email (verification and payments)
 
