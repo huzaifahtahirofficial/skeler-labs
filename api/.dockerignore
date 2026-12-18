@@ -1,0 +1,17 @@
+# Never copy local secrets or build artifacts into an image.
+.env
+.env.*
+!.env.example
+
+bin/
+tmp/
+coverage.out
+coverage.html
+
+.git
+.gitignore
+.github
+
+Dockerfile
+.dockerignore
+README.md
