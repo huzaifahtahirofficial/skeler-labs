@@ -1,5 +1,4 @@
 # secrets
-api/.env
 .env
 .env.local
 
@@ -8,8 +7,6 @@ api/.env
 !labs/**/site/.env
 
 # builds
-api/bin/
-api/tmp/
 *.exe
 *.test
 

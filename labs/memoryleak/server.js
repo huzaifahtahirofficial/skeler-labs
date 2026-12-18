@@ -2,7 +2,7 @@
 
 // MemoryLeak's only public listener is this token gate. ttyd and the Redis line
 // bind loopback, so a shared slot URL without the per-session token reaches
-// nothing. The Go API appends ?token=<LAB_TOKEN> when it hands the URL to the
+// nothing. The API appends ?token=<LAB_TOKEN> when it hands the URL to the
 // operator; the gate trades that for an HttpOnly cookie so ttyd's static
 // assets and WebSocket upgrades stay authorised.
 

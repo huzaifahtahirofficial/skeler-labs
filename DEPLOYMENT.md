@@ -1,6 +1,6 @@
 # Deploying the labs (Fly.io free queue + Northflank paid containers)
 
-The lab runtime has two hosting paths from the same Go API:
+The lab runtime has two hosting paths from the same API:
 
 - **Free accounts** use one of three pre-created Fly.io slot apps and wait in a
   Postgres-backed queue. The Free plan permits three concurrent 256 MB
@@ -95,7 +95,7 @@ It is a variable, not a secret. The workflow reads it as `vars.FLY_ORG`.
 
 ### 4. Set the API environment on Render
 
-The Go API needs the same Fly organization and the image the workflow built.
+The API needs the same Fly organization and the image the workflow built.
 In the Render service environment (or `render.yaml`) set:
 
 ```sh

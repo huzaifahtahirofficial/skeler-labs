@@ -10,7 +10,7 @@ name: Deploy Labs
 # insert the catalog row whose runtime_image points at
 # ghcr.io/<owner>/<repo>/<slug>:<slug>.
 #
-# This workflow deliberately does NOT leave any Machines running. The Go API
+# This workflow deliberately does NOT leave any Machines running. The API
 # creates one short-lived Machine per session in a slot app, and the Free plan
 # only allows three Machines in total.
 #
@@ -191,7 +191,7 @@ jobs:
       # Do not run `flyctl deploy` against the slots. `--update-only` only stops
       # new process groups, so it still created one Machine per slot and filled
       # the Free plan's three-Machine allowance with smoke-test containers the
-      # session flow has to sweep. The Go API names the pushed image explicitly
+      # session flow has to sweep. The API names the pushed image explicitly
       # when it creates a session Machine, so the slots need no release.
 
   summary:

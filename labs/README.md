@@ -59,7 +59,7 @@ labs/web-exposed-backup/
 
 The image ships `__LAB_FLAG__`, not a live flag. At Machine start,
 `entrypoint.sh` rewrites `/usr/share/nginx/html/backup/db.sql` from the
-`LAB_FLAG` environment variable, then starts nginx under `timeout`. The Go API
+`LAB_FLAG` environment variable, then starts nginx under `timeout`. The API
 generates a fresh flag for every session, passes it to the Machine, and stores
 only its SHA-256 in `lab_sessions.flag_sha256`. The raw flag is never returned by
 the API or written to Postgres.
@@ -194,7 +194,7 @@ Open:
 - `http://localhost:8080/.env` - fake credentials
 
 The container exits by itself after `LAB_TTL_SECONDS` (default 2100 seconds;
-the Go API sets this per Machine).
+the API sets this per Machine).
 
 ## Build and push the image
 
@@ -378,7 +378,7 @@ outbound requests. Do not relax that for SSH/Telnet/FTP or RCE labs without:
 
 ## Orchestration status
 
-The Go API now implements:
+The API now implements:
 
 1. verified-email gate and a per-account rate limit;
 2. atomic slot leasing and a Postgres-backed queue (`lab_sessions`), capped at

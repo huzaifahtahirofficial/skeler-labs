@@ -581,7 +581,7 @@ redeploy the frontend. The API is catalog-agnostic — no code changes are requi
 | Piece | Where | Notes |
 | --- | --- | --- |
 | Frontend | https://app.skelersecurity.space | Vercel project `skelerlabs`, Root Directory `web`; `lab.skelersecurity.space` and `skelerlabs.vercel.app` serve the same deployment |
-| API | https://skeler-labs-api-skully.onrender.com | Render service `skeler-labs-api-skully` (`srv-dc6kkdu7bikc73eojtk0`), Skully workspace, Singapore, free. The old DarkNet service `skeler-labs-api` (`srv-dbs88ulg1s2s73efs72g`) is left running. |
+| API | https://skeler-labs-api-skully.onrender.com | Render service `skeler-labs-api-skully` (`srv-dc6kkdu7bikc73eojtk0`), Skully workspace, Singapore, free. The legacy Go service `skeler-labs-api` lives in a separate Render workspace and is not reachable from the current account; delete it there. |
 | Database | Prisma Postgres | pooled `?sslmode=require` string in Render's `DATABASE_URL` |
 
 `ALLOWED_ORIGINS` on Render must list every custom frontend origin (`https://app.skelersecurity.space`

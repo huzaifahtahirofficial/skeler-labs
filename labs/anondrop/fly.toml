@@ -1,5 +1,5 @@
 # Standalone deploy config for local testing / a single always-managed lab.
-# In production the Go API creates short-lived Machines in pre-created slot
+# In production the API creates short-lived Machines in pre-created slot
 # apps, so this file is mainly for `fly deploy` smoke tests.
 #
 # Free plan reminder: 3 Machines max, shared IPv4 only, no dedicated IPv4.
