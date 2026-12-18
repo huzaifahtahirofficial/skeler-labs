@@ -53,6 +53,8 @@ type API struct {
 	// settings caches the admin portal's runtime switches so a launch does not
 	// read the database on every request.
 	settings systemSettingsCache
+	// labWake nudges the lab worker when a queued session may be promoted.
+	labWake chan struct{}
 }
 
 // New builds the full middleware chain around the router.
@@ -77,6 +79,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 		limiter:   newLimiter(),
 		ticketKey: newTicketKey(),
 		storage:   payloads,
+		labWake:   make(chan struct{}, 1),
 		fly:       fly.New(fly.Options{Token: cfg.FlyAPIToken, BaseURL: cfg.FlyAPIBaseURL}),
 		northflank: northflank.New(northflank.Options{
 			APIKey:    cfg.NorthflankAPIKey,

@@ -38,8 +38,10 @@ func main() {
 		os.Exit(1)
 	}
 	poolCfg.MaxConns = int32(cfg.DBMaxConns)
-	poolCfg.MinConns = 2
-	poolCfg.MaxConnIdleTime = 5 * time.Minute
+	// Keep no idle connections warm: Neon bills compute while a connection is
+	// active, and a pool that reconnects to hold a minimum wakes it on a timer.
+	poolCfg.MinConns = 0
+	poolCfg.MaxConnIdleTime = 30 * time.Second
 	poolCfg.MaxConnLifetime = 30 * time.Minute
 	poolCfg.HealthCheckPeriod = time.Minute
 

@@ -212,6 +212,8 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		// until it is running. The launch claim is atomic, so a double-click or
 		// a second API instance cannot create two services.
 		a.launchSessionAsync(session, a.labImage(provider, lab))
+	} else if session.Status == "queued" {
+		a.wakeLabWorkers()
 	}
 
 	a.writeLabSession(w, session)
@@ -265,6 +267,8 @@ func (a *API) handleGetLabSession(w http.ResponseWriter, r *http.Request) {
 			slog.Error("expire lab session", "session", session.ID, "provider", session.Provider, "err", err)
 		} else if err := a.store.CloseLabSession(cleanupCtx, session.ID, "expired"); err != nil {
 			slog.Error("close expired lab session", "session", session.ID, "err", err)
+		} else {
+			a.wakeLabWorkers()
 		}
 		cleanupCancel()
 	}
@@ -313,6 +317,7 @@ func (a *API) handleStopLabSession(w http.ResponseWriter, r *http.Request) {
 	}
 	session.Status = "stopped"
 	session.PublicURL = ""
+	a.wakeLabWorkers()
 	writeJSON(w, http.StatusOK, labSessionPayload{Session: session})
 }
 
@@ -604,28 +609,77 @@ func (a *API) clearSlot(ctx context.Context, app string) error {
 func (a *API) failLaunch(ctx context.Context, session store.LabSession, reason string) {
 	if err := a.store.FailLabSession(ctx, session.ID, reason); err != nil {
 		slog.Error("mark lab launch failed", "session", session.ID, "err", err)
+		return
+	}
+	a.wakeLabWorkers()
+}
+
+// wakeLabWorkers nudges the background worker without blocking. A full buffer
+// already means a promote pass is pending.
+func (a *API) wakeLabWorkers() {
+	if a.labWake == nil {
+		return
+	}
+	select {
+	case a.labWake <- struct{}{}:
+	default:
 	}
 }
 
+const (
+	// labReapActiveInterval sweeps while any lab session is live. Five minutes
+	// keeps a lost Northflank service from billing much past its 35-minute TTL.
+	labReapActiveInterval = 5 * time.Minute
+	// labReapIdleInterval is the safety-net cadence with nothing running. Neon
+	// bills compute whenever a query wakes it, so an idle platform must not poll
+	// the database on a short timer.
+	labReapIdleInterval = time.Hour
+)
+
 func (a *API) runLabWorkers(ctx context.Context) {
-	promote := time.NewTicker(15 * time.Second)
-	// Five-minute sweeps keep a lost Northflank service from billing much past
-	// its 35-minute TTL while staying gentle on the provider API.
-	reap := time.NewTicker(5 * time.Minute)
-	defer promote.Stop()
+	// Recover after a deploy in the middle of a launch, then sweep once.
+	initial := time.NewTimer(30 * time.Second)
+	defer initial.Stop()
+	reap := time.NewTimer(labReapIdleInterval)
 	defer reap.Stop()
 
-	// Recover after a deploy in the middle of a launch, then sweep once.
-	time.AfterFunc(30*time.Second, func() { a.reapLabs(ctx) })
+	live := false
+	schedule := func(isLive bool) {
+		live = isLive
+		interval := labReapIdleInterval
+		if live {
+			interval = labReapActiveInterval
+		}
+		if !reap.Stop() {
+			select {
+			case <-reap.C:
+			default:
+			}
+		}
+		reap.Reset(interval)
+	}
 
+	initialized := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-promote.C:
+		case <-initial.C:
+			initialized = true
+			remaining := a.reapLabs(ctx)
+			promoted := a.promoteQueuedLabs(ctx)
+			schedule(remaining || promoted)
+		case <-a.labWake:
 			a.promoteQueuedLabs(ctx)
+			// A session created while idle needs the active sweep cadence so its
+			// expiry is still noticed if no browser is polling.
+			if initialized && !live {
+				schedule(true)
+			}
 		case <-reap.C:
-			a.reapLabs(ctx)
+			remaining := a.reapLabs(ctx)
+			promoted := a.promoteQueuedLabs(ctx)
+			schedule(remaining || promoted)
 		}
 	}
 }
@@ -633,19 +687,21 @@ func (a *API) runLabWorkers(ctx context.Context) {
 // promoteQueuedLabs fills free Fly slots from the queue. Northflank sessions
 // never queue, so this loop is intentionally Fly-only. It runs in every API
 // instance; the advisory lock in the store makes the operation single-writer.
-func (a *API) promoteQueuedLabs(ctx context.Context) {
+func (a *API) promoteQueuedLabs(ctx context.Context) bool {
 	if !a.cfg.FlyLabsEnabled() || a.fly == nil || !a.fly.Enabled() {
-		return
+		return false
 	}
+	promoted := false
 	for i := 0; i < len(a.cfg.FlyLabSlots); i++ {
 		session, ok, err := a.store.ClaimNextQueuedLabSession(ctx, a.cfg.FlyLabSlots, a.cfg.FlyLabTTL)
 		if err != nil {
 			slog.Error("promote queued lab", "err", err)
-			return
+			return promoted
 		}
 		if !ok {
-			return
+			return promoted
 		}
+		promoted = true
 
 		image, err := a.store.RuntimeImageBySlug(ctx, session.Slug)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -664,13 +720,17 @@ func (a *API) promoteQueuedLabs(ctx context.Context) {
 			slog.Error("promoted lab launch failed", "session", session.ID, "err", err)
 		}
 	}
+	return promoted
 }
 
 // reapLabs is the safety net for crashes, lost API responses, and containers
 // that outlive their database row. Fly machines are matched against their slot
 // app; Northflank services are checked by service ID. Both providers also set a
 // hard expiry, so a lost database row cannot run forever.
-func (a *API) reapLabs(ctx context.Context) {
+//
+// It reports whether any lab session is still live so the worker can return to
+// its slow idle cadence once the last session is gone.
+func (a *API) reapLabs(ctx context.Context) bool {
 	// A sweep probes every live session's provider resource. Bound the whole
 	// pass so a slow provider cannot hold the ticker past its next run.
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
@@ -687,13 +747,13 @@ func (a *API) reapLabs(ctx context.Context) {
 	flyOn := a.fly != nil && a.fly.Enabled()
 	northflankOn := a.northflank != nil && a.northflank.Enabled()
 	if !flyOn && !northflankOn {
-		return
+		return false
 	}
 
 	sessions, err := a.store.ListLiveLabSessions(ctx)
 	if err != nil {
 		slog.Error("reaper list sessions", "err", err)
-		return
+		return true
 	}
 	now := time.Now().UTC()
 
@@ -730,7 +790,7 @@ func (a *API) reapLabs(ctx context.Context) {
 	sessions, err = a.store.ListLiveLabSessions(ctx)
 	if err != nil {
 		slog.Error("reaper reload sessions", "err", err)
-		return
+		return true
 	}
 
 	if flyOn {
@@ -739,6 +799,7 @@ func (a *API) reapLabs(ctx context.Context) {
 	if northflankOn {
 		a.reapNorthflankServices(ctx, sessions)
 	}
+	return len(sessions) > 0
 }
 
 func (a *API) reapFlyMachines(ctx context.Context, sessions []store.LabSession, now time.Time) {
