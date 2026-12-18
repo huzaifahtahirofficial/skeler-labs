@@ -1,0 +1,611 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+  moduleFormat    = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model app_settings {
+  key        String   @id
+  value      String   @default("")
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model avatar_options {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug       String   @unique
+  name       String
+  image_url  String
+  sort_order Int      @default(100)
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users[]
+
+  @@index([sort_order, name], map: "avatar_options_sort_idx", where: raw("is_active"))
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model collection_enrollments {
+  kind          String
+  collection_id String   @db.Uuid
+  client_id     String
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([kind, collection_id, client_id])
+  @@index([kind, client_id], map: "collection_enrollments_client_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model collection_likes {
+  kind          String
+  collection_id String   @db.Uuid
+  client_id     String
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([kind, collection_id, client_id])
+  @@index([kind, collection_id], map: "collection_likes_collection_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model discount_codes {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code           String    @unique
+  label          String    @default("")
+  kind           String    @default("percent")
+  percent_off    Int       @default(0)
+  amount_off_pkr Int       @default(0)
+  plan_tier      String    @default("")
+  max_uses       Int       @default(0)
+  times_used     Int       @default(0)
+  expires_at     DateTime? @db.Timestamptz(6)
+  is_active      Boolean   @default(true)
+  created_by     String?   @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+  users          users?    @relation(fields: [created_by], references: [id], onUpdate: NoAction)
+
+  @@index([is_active, created_at(sort: Desc)], map: "discount_codes_active_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model email_outbox {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  template        String
+  recipient       String
+  payload         Json      @default("{}")
+  status          String    @default("pending")
+  attempts        Int       @default(0)
+  max_attempts    Int       @default(6)
+  next_attempt_at DateTime  @default(now()) @db.Timestamptz(6)
+  last_error      String    @default("")
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+  sent_at         DateTime? @db.Timestamptz(6)
+
+  @@index([next_attempt_at], map: "email_outbox_due_idx", where: raw("(status = 'pending'::text)"))
+  @@index([updated_at(sort: Desc)], map: "email_outbox_failed_idx", where: raw("(status = 'failed'::text)"))
+}
+
+model email_verification_tokens {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  expires_at DateTime  @db.Timestamptz(6)
+  used_at    DateTime? @db.Timestamptz(6)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([expires_at], map: "email_verification_tokens_expiry_idx")
+  @@index([user_id, created_at(sort: Desc)], map: "email_verification_tokens_user_idx")
+}
+
+model lab_hints {
+  id         BigInt   @id @default(autoincrement())
+  lab_id     String   @db.Uuid
+  position   Int      @default(1)
+  body       String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  labs       labs     @relation(fields: [lab_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([lab_id, position])
+}
+
+model lab_path_labs {
+  path_id   String    @db.Uuid
+  lab_id    String    @db.Uuid
+  position  Int       @default(1)
+  labs      labs      @relation(fields: [lab_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  lab_paths lab_paths @relation(fields: [path_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([path_id, lab_id])
+  @@index([path_id, position], map: "lab_path_labs_path_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model lab_paths {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug          String          @unique
+  title         String
+  tagline       String          @default("")
+  description   String          @default("")
+  difficulty    String          @default("easy")
+  icon          String          @default("route")
+  accent        String          @default("blood")
+  sort_order    Int             @default(0)
+  created_at    DateTime        @default(now()) @db.Timestamptz(6)
+  image         String          @default("")
+  lab_path_labs lab_path_labs[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model lab_ratings {
+  client_id  String
+  lab_id     String   @db.Uuid
+  stars      Int      @db.SmallInt
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  labs       labs     @relation(fields: [lab_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([client_id, lab_id])
+  @@index([lab_id], map: "lab_ratings_lab_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model lab_sessions {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id               String    @unique(map: "lab_sessions_one_live_per_user_idx", where: raw("(status = ANY (ARRAY['queued'::text, 'starting'::text, 'running'::text]))")) @db.Uuid
+  lab_id                String    @db.Uuid
+  slug                  String
+  status                String    @default("queued")
+  slot_app              String?
+  machine_id            String?   @unique(map: "lab_sessions_machine_idx", where: raw("(machine_id IS NOT NULL)"))
+  public_url            String    @default("")
+  flag_sha256           String    @default("")
+  region                String    @default("sin")
+  queue_position        Int       @default(0)
+  launch_claimed_at     DateTime? @db.Timestamptz(6)
+  error                 String    @default("")
+  created_at            DateTime  @default(now()) @db.Timestamptz(6)
+  started_at            DateTime? @db.Timestamptz(6)
+  expires_at            DateTime  @default(now()) @db.Timestamptz(6)
+  ended_at              DateTime? @db.Timestamptz(6)
+  updated_at            DateTime  @default(now()) @db.Timestamptz(6)
+  provider              String    @default("fly")
+  northflank_service_id String?   @unique(map: "lab_sessions_northflank_service_idx", where: raw("(northflank_service_id IS NOT NULL)"))
+  northflank_project_id String?
+  usage_recorded        Boolean   @default(false)
+  labs                  labs      @relation(fields: [lab_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                 users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([provider, status, created_at], map: "lab_sessions_provider_status_idx")
+  @@index([slot_app, status], map: "lab_sessions_slot_idx")
+  @@index([status, created_at], map: "lab_sessions_status_idx")
+  @@index([user_id, created_at(sort: Desc)], map: "lab_sessions_user_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model lab_stages {
+  client_id String
+  lab_id    String   @db.Uuid
+  stage     String
+  solved_at DateTime @default(now()) @db.Timestamptz(6)
+  labs      labs     @relation(fields: [lab_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([client_id, lab_id, stage])
+  @@index([client_id], map: "lab_stages_client_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model labs {
+  id                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                   String          @unique
+  title                  String
+  tagline                String          @default("")
+  description            String          @default("")
+  lab_type               String
+  difficulty             String
+  os                     String          @default("web")
+  category               String          @default("Web App")
+  points                 Int             @default(0)
+  rating                 Decimal         @default(0) @db.Decimal(2, 1)
+  solves_count           Int             @default(0)
+  likes                  Int             @default(0)
+  badge                  String?
+  release_date           DateTime        @default(dbgenerated("CURRENT_DATE")) @db.Date
+  featured               Boolean         @default(false)
+  is_demo                Boolean         @default(false)
+  is_active              Boolean         @default(true)
+  download_url           String?
+  download_format        String?
+  download_size_mb       Int?
+  download_sha256        String?
+  hosted_url             String?
+  hosted_provider        String?
+  flag_sha256            String?
+  created_at             DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime        @default(now()) @db.Timestamptz(6)
+  thumbnail_url          String?
+  access_tier            String          @default("free")
+  release_at             DateTime        @default(now()) @db.Timestamptz(6)
+  user_flag_sha256       String?
+  root_flag_sha256       String?
+  download_key           String?
+  public_open            Boolean         @default(false)
+  runtime_image          String          @default("")
+  runtime_token_required Boolean         @default(false)
+  narrative              String          @default("")
+  objective              String          @default("")
+  admin_only             Boolean         @default(false)
+  lab_hints              lab_hints[]
+  lab_path_labs          lab_path_labs[]
+  lab_ratings            lab_ratings[]
+  lab_sessions           lab_sessions[]
+  lab_stages             lab_stages[]
+  solves                 solves[]
+  track_labs             track_labs[]
+
+  @@index([access_tier], map: "labs_access_idx")
+  @@index([difficulty])
+  @@index([release_at])
+  @@index([release_date(sort: Desc)], map: "labs_release_idx")
+  @@index([release_at, id], map: "labs_roadmap_idx")
+  @@index([lab_type], map: "labs_type_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model onboarding_cards {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  position   Int      @default(0)
+  title      String
+  body       String   @default("")
+  image_url  String   @default("")
+  image_alt  String   @default("")
+  cta_label  String   @default("")
+  cta_url    String   @default("")
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([position, created_at], map: "onboarding_cards_order_idx")
+}
+
+model operators {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  handle      String   @unique
+  country     String   @default("XX")
+  xp          Int      @default(0)
+  avatar_seed String   @default("")
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model organization_applications {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String
+  kind          String   @default("university")
+  country       String   @default("")
+  domain        String
+  contact_name  String   @default("")
+  contact_email String
+  seats         Int      @default(0)
+  message       String   @default("")
+  status        String   @default("new")
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([status, created_at(sort: Desc)], map: "organization_applications_status_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model organization_domains {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String        @db.Uuid
+  domain          String        @unique
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id], map: "organization_domains_org_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model organizations {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                 String                 @unique
+  name                 String
+  kind                 String                 @default("university")
+  country              String                 @default("")
+  website_url          String                 @default("")
+  logo_url             String                 @default("")
+  about                String                 @default("")
+  seats                Int                    @default(0)
+  seat_price_pkr       Int                    @default(0)
+  seat_period_days     Int                    @default(365)
+  billing_email        String                 @default("")
+  is_public            Boolean                @default(true)
+  is_active            Boolean                @default(true)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  organization_domains organization_domains[]
+}
+
+model password_reset_tokens {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  expires_at DateTime  @db.Timestamptz(6)
+  used_at    DateTime? @db.Timestamptz(6)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([expires_at], map: "password_reset_tokens_expiry_idx")
+  @@index([user_id, created_at(sort: Desc)], map: "password_reset_tokens_user_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model payment_proofs {
+  id                                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                                 String    @db.Uuid
+  plan_slug                               String    @default("pro")
+  months                                  Int       @default(1)
+  amount_pkr                              Int       @default(0)
+  method                                  String    @default("qr")
+  reference                               String    @default("")
+  note                                    String    @default("")
+  image_mime                              String?
+  image_data                              Bytes?
+  status                                  String    @default("pending")
+  review_note                             String    @default("")
+  reviewed_by                             String?   @db.Uuid
+  reviewed_at                             DateTime? @db.Timestamptz(6)
+  created_at                              DateTime  @default(now()) @db.Timestamptz(6)
+  purge_after                             DateTime? @db.Timestamptz(6)
+  purged_at                               DateTime? @db.Timestamptz(6)
+  users_payment_proofs_reviewed_byTousers users?    @relation("payment_proofs_reviewed_byTousers", fields: [reviewed_by], references: [id], onUpdate: NoAction)
+  users_payment_proofs_user_idTousers     users     @relation("payment_proofs_user_idTousers", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([purge_after], map: "payment_proofs_purge_idx", where: raw("(image_data IS NOT NULL)"))
+  @@index([status, created_at(sort: Desc)], map: "payment_proofs_status_idx")
+  @@index([user_id, created_at(sort: Desc)], map: "payment_proofs_user_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model plans {
+  slug           String   @id
+  name           String
+  tagline        String   @default("")
+  price_pkr      Int      @default(500)
+  period_days    Int      @default(30)
+  features       String[] @default([])
+  is_active      Boolean  @default(true)
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+  payment_till   String   @default("")
+  payment_qr_url String   @default("")
+  payment_note   String   @default("")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model rank_icons {
+  rank       String   @id
+  icon_url   String
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model recommended_slides {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  position   Int      @default(0)
+  lab_slug   String   @default("")
+  eyebrow    String   @default("")
+  title      String
+  body       String   @default("")
+  image_url  String   @default("")
+  image_alt  String   @default("")
+  cta_label  String   @default("")
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([position, created_at], map: "recommended_slides_order_idx")
+}
+
+model schema_migrations {
+  version    String   @id
+  applied_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model sessions {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String   @db.Uuid
+  token_hash   String   @unique
+  user_agent   String   @default("")
+  ip           String   @default("")
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  last_seen_at DateTime @default(now()) @db.Timestamptz(6)
+  expires_at   DateTime @db.Timestamptz(6)
+  users        users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([expires_at], map: "sessions_expiry_idx")
+  @@index([user_id], map: "sessions_user_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model solves {
+  id        BigInt   @id @default(autoincrement())
+  client_id String
+  lab_id    String   @db.Uuid
+  points    Int      @default(0)
+  solved_at DateTime @default(now()) @db.Timestamptz(6)
+  labs      labs     @relation(fields: [lab_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([client_id, lab_id])
+  @@index([client_id], map: "solves_client_idx")
+  @@index([lab_id], map: "solves_lab_idx")
+}
+
+model squad_invites {
+  id                                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                                   String                 @unique
+  owner_id                               String                 @db.Uuid
+  request_id                             String?                @db.Uuid
+  redeemed_by                            String?                @db.Uuid
+  redeemed_at                            DateTime?              @db.Timestamptz(6)
+  expires_at                             DateTime               @db.Timestamptz(6)
+  created_at                             DateTime               @default(now()) @db.Timestamptz(6)
+  users_squad_invites_owner_idTousers    users                  @relation("squad_invites_owner_idTousers", fields: [owner_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_squad_invites_redeemed_byTousers users?                 @relation("squad_invites_redeemed_byTousers", fields: [redeemed_by], references: [id], onUpdate: NoAction)
+  subscription_requests                  subscription_requests? @relation(fields: [request_id], references: [id], onUpdate: NoAction)
+
+  @@index([code], map: "squad_invites_open_idx", where: raw("(redeemed_by IS NULL)"))
+  @@index([owner_id], map: "squad_invites_owner_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model subscription_requests {
+  id                                             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                                        String          @unique(map: "subscription_requests_one_pending", where: raw("(status = 'pending'::text)")) @db.Uuid
+  plan_tier                                      String
+  months                                         Int             @default(1)
+  amount_pkr                                     Int             @default(0)
+  method                                         String          @default("qr")
+  reference                                      String          @default("")
+  note                                           String          @default("")
+  screenshot_url                                 String          @default("")
+  image_mime                                     String?
+  image_data                                     Bytes?
+  status                                         String          @default("pending")
+  review_note                                    String          @default("")
+  reviewed_by                                    String?         @db.Uuid
+  reviewed_at                                    DateTime?       @db.Timestamptz(6)
+  purge_after                                    DateTime?       @db.Timestamptz(6)
+  purged_at                                      DateTime?       @db.Timestamptz(6)
+  created_at                                     DateTime        @default(now()) @db.Timestamptz(6)
+  discount_code                                  String          @default("")
+  discount_pkr                                   Int             @default(0)
+  squad_invites                                  squad_invites[]
+  users_subscription_requests_reviewed_byTousers users?          @relation("subscription_requests_reviewed_byTousers", fields: [reviewed_by], references: [id], onUpdate: NoAction)
+  users_subscription_requests_user_idTousers     users           @relation("subscription_requests_user_idTousers", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([purge_after], map: "subscription_requests_purge_idx", where: raw("(image_data IS NOT NULL)"))
+  @@index([status, created_at(sort: Desc)], map: "subscription_requests_status_idx")
+  @@index([user_id, created_at(sort: Desc)], map: "subscription_requests_user_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model system_settings {
+  key        String   @id
+  value      String   @default("")
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model track_labs {
+  track_id String @db.Uuid
+  lab_id   String @db.Uuid
+  position Int    @default(1)
+  labs     labs   @relation(fields: [lab_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tracks   tracks @relation(fields: [track_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([track_id, lab_id])
+}
+
+model tracks {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug        String       @unique
+  title       String
+  tagline     String       @default("")
+  description String       @default("")
+  difficulty  String       @default("easy")
+  icon        String       @default("layers")
+  accent      String       @default("bone")
+  sort_order  Int          @default(0)
+  image       String       @default("")
+  track_labs  track_labs[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model users {
+  id                                                             String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                                                          String
+  email_key                                                      String                      @unique
+  handle                                                         String
+  password_hash                                                  String
+  role                                                           String                      @default("member")
+  status                                                         String                      @default("active")
+  client_id                                                      String                      @unique
+  last_login_at                                                  DateTime?                   @db.Timestamptz(6)
+  created_at                                                     DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                                                     DateTime                    @default(now()) @db.Timestamptz(6)
+  plan                                                           String                      @default("free")
+  plan_expires_at                                                DateTime?                   @db.Timestamptz(6)
+  avatar_id                                                      String?                     @db.Uuid
+  email_verified_at                                              DateTime?                   @db.Timestamptz(6)
+  invite_code                                                    String                      @unique @default(dbgenerated("upper(substr(md5((gen_random_uuid())::text), 1, 10))"))
+  invited_by                                                     String?                     @db.Uuid
+  lab_usage_month                                                DateTime?                   @db.Date
+  monthly_lab_seconds                                            Int                         @default(0)
+  phone_number                                                   String?                     @unique(where: raw("((phone_number IS NOT NULL) AND is_phone_verified)"))
+  is_phone_verified                                              Boolean                     @default(false)
+  otp_hash                                                       String?
+  otp_expires_at                                                 DateTime?                   @db.Timestamptz(6)
+  plan_tier                                                      String                      @default("free")
+  payment_status                                                 String                      @default("none")
+  subscription_ends_at                                           DateTime?                   @db.Timestamptz(6)
+  discount_codes                                                 discount_codes[]
+  email_verification_tokens                                      email_verification_tokens[]
+  lab_sessions                                                   lab_sessions?
+  password_reset_tokens                                          password_reset_tokens[]
+  payment_proofs_payment_proofs_reviewed_byTousers               payment_proofs[]            @relation("payment_proofs_reviewed_byTousers")
+  payment_proofs_payment_proofs_user_idTousers                   payment_proofs[]            @relation("payment_proofs_user_idTousers")
+  sessions                                                       sessions[]
+  squad_invites_squad_invites_owner_idTousers                    squad_invites[]             @relation("squad_invites_owner_idTousers")
+  squad_invites_squad_invites_redeemed_byTousers                 squad_invites[]             @relation("squad_invites_redeemed_byTousers")
+  subscription_requests_subscription_requests_reviewed_byTousers subscription_requests[]     @relation("subscription_requests_reviewed_byTousers")
+  subscription_requests_subscription_requests_user_idTousers     subscription_requests?      @relation("subscription_requests_user_idTousers")
+  avatar_options                                                 avatar_options?             @relation(fields: [avatar_id], references: [id], onUpdate: NoAction)
+  users                                                          users?                      @relation("usersTousers", fields: [invited_by], references: [id], onUpdate: NoAction)
+  other_users                                                    users[]                     @relation("usersTousers")
+  voucher_redemptions                                            voucher_redemptions[]
+  vouchers                                                       vouchers[]
+
+  @@index([avatar_id], map: "users_avatar_idx")
+  @@index([created_at(sort: Desc)], map: "users_created_idx")
+  @@index([invited_by])
+  @@index([plan])
+  @@index([role])
+}
+
+model voucher_redemptions {
+  id          BigInt   @id @default(autoincrement())
+  voucher_id  String   @db.Uuid
+  user_id     String   @db.Uuid
+  months      Int
+  redeemed_at DateTime @default(now()) @db.Timestamptz(6)
+  users       users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  vouchers    vouchers @relation(fields: [voucher_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([voucher_id, user_id])
+  @@index([user_id], map: "voucher_redemptions_user_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model vouchers {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                String                @unique
+  label               String                @default("")
+  plan_slug           String                @default("pro")
+  months              Int                   @default(1)
+  max_redemptions     Int                   @default(1)
+  expires_at          DateTime?             @db.Timestamptz(6)
+  is_active           Boolean               @default(true)
+  created_by          String?               @db.Uuid
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  voucher_redemptions voucher_redemptions[]
+  users               users?                @relation(fields: [created_by], references: [id], onUpdate: NoAction)
+}

@@ -13,8 +13,8 @@ one of three delivery types:
 Completed downloads and hosted labs still count toward track progress and clearance; they simply do
 not inflate the XP ladder.
 
-- **API:** Go 1.24, stdlib `net/http`, `pgx/v5`
-- **Database:** Neon Postgres (auto-migrating on boot)
+- **API:** TypeScript on Node 22, Fastify 5, Prisma 7 with `@prisma/adapter-pg`
+- **Database:** Prisma Postgres (auto-migrating on boot)
 - **Frontend:** static HTML/CSS/JS, no build step
 - **Deploy:** Render (API) + Vercel (frontend)
 
@@ -26,14 +26,16 @@ not inflate the XP ladder.
 
 ```
 .
-├── api/                      Go API
-│   ├── cmd/api/              HTTP server entrypoint
-│   ├── cmd/migrate/          standalone migration runner
-│   ├── internal/config/      env + .env loader
-│   ├── internal/httpapi/     routes, auth middleware, CORS, rate limiting, handlers
-│   ├── internal/store/       queries, auth/session queries, XP/level/streak logic, models
-│   ├── internal/migrate/     embedded SQL runner
-│   ├── migrations/           001_init.sql, 002_seed.sql, 003_auth.sql (users + sessions)
+├── server/                   TypeScript API
+│   ├── src/index.ts          HTTP server entrypoint
+│   ├── src/migrate.ts        startup SQL migration runner
+│   ├── src/config.ts         env + .env loader
+│   ├── src/http.ts           CORS, auth middleware, guards, response helpers
+│   ├── src/routes/           route handlers
+│   ├── src/store/            Prisma/pg queries, auth/session logic, models
+│   ├── src/integrations/     Fly, Northflank, R2, mail relay, Pingram clients
+│   ├── prisma/schema.prisma  Prisma schema generated from the database
+│   ├── migrations/           001_init.sql … 044_lab_lightsaber.sql
 │   └── .env.example
 ├── web/                      static frontend (deploy this directory)
 │   ├── login.html            sign in / create account
@@ -58,21 +60,21 @@ not inflate the XP ladder.
 
 ### 1. Prerequisites
 
-- Go **1.24+**
-- A Neon project (or any Postgres 14+). The free Neon tier is enough.
+- Node **22+**
+- A Prisma Postgres project (or any Postgres 14+). The free tier is enough.
 - Python 3 or Node for the static file server
 
 ### 2. Configure the API
 
 ```powershell
-cd api
+cd server
 Copy-Item .env.example .env
 ```
 
-Edit `api/.env` and set the **pooled** Neon connection string:
+Edit `server/.env` and set the **pooled** Prisma Postgres connection string:
 
 ```ini
-DATABASE_URL=postgresql://USER:PASSWORD@ep-xxxx-pooler.REGION.aws.neon.tech/skeler_labs?sslmode=require
+DATABASE_URL=postgresql://USER:PASSWORD@pooled.db.prisma.io:5432/DATABASE?sslmode=require
 ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 ADMIN_TOKEN=replace-with-a-long-random-token
 BOOTSTRAP_ADMIN_EMAIL=admin@example.com
@@ -98,32 +100,32 @@ still be exercised. New registrations are limited to Gmail, `skelersecurity.com`
 
 On startup the API creates the `BOOTSTRAP_ADMIN_*` account if it does not exist and promotes it to
 `admin` if it already exists. **The password is only used at creation time; restarting never resets
-it.** If those variables are unset the defaults in `internal/config` apply — set explicit values
-before deploying to production.
+it.** If those variables are unset the defaults in `server/src/config.ts` apply — set explicit
+values before deploying to production.
 
-The pooled host ends in `-pooler.<region>.aws.neon.tech`. Direct (non-pooled) connections also work
-locally but will exhaust Neon's connection limit faster on Render.
+The pooled Prisma Postgres URL lives in the Prisma dashboard under **Connect**. Direct (non-pooled)
+connections also work locally but will exhaust the connection limit faster on Render.
 
 ### 3. Run the API
 
 ```powershell
-cd api
-go run ./cmd/api
+cd server
+npm ci
+npm run build
+npm start
 ```
 
-On first boot with `AUTO_MIGRATE=true` the server applies `001_init.sql`, `002_seed.sql` and
-`003_auth.sql`, creates the bootstrap administrator, then listens on `http://localhost:8080`. Verify:
+`npm run build` runs `prisma generate` and compiles TypeScript to `dist/`. For live reload use
+`npm run dev`. On first boot with `AUTO_MIGRATE=true` the server applies every SQL file in
+`server/migrations` that is not yet recorded in `schema_migrations`, creates the bootstrap
+administrator, then listens on `http://localhost:8080`. Verify:
 
 ```powershell
 curl http://localhost:8080/api/health
 # {"database":"up","environment":"development","status":"ok",...}
 ```
 
-To run migrations without starting the server:
-
-```powershell
-go run ./cmd/migrate
-```
+Migrations run once at startup; use `AUTO_MIGRATE=false` when a restart must not touch the schema.
 
 ### 4. Serve the frontend
 
@@ -580,7 +582,7 @@ redeploy the frontend. The API is catalog-agnostic — no code changes are requi
 | --- | --- | --- |
 | Frontend | https://app.skelersecurity.space | Vercel project `skelerlabs`, Root Directory `web`; `lab.skelersecurity.space` and `skelerlabs.vercel.app` serve the same deployment |
 | API | https://skeler-labs-api-skully.onrender.com | Render service `skeler-labs-api-skully` (`srv-dc6kkdu7bikc73eojtk0`), Skully workspace, Singapore, free. The old DarkNet service `skeler-labs-api` (`srv-dbs88ulg1s2s73efs72g`) is left running. |
-| Database | Neon `red-grass-29279469` / `skeler_labs` | pooled `?sslmode=require` string in `DATABASE_URL` |
+| Database | Prisma Postgres | pooled `?sslmode=require` string in Render's `DATABASE_URL` |
 
 `ALLOWED_ORIGINS` on Render must list every custom frontend origin (`https://app.skelersecurity.space`
 and `https://lab.skelersecurity.space`); CORS is exact-match apart from the `https://*.vercel.app`
@@ -589,18 +591,18 @@ Skeler API". `PUBLIC_WEB_URL` points at `https://app.skelersecurity.space` so em
 branded domain.
 
 Pushes to `master` deploy both halves automatically (Render auto-deploy + Vercel Git integration);
-`.github/workflows/deploy-api.yml` additionally triggers Render through its API whenever `api/**` or
+`.github/workflows/deploy-api.yml` additionally triggers Render through its API whenever `server/**` or
 `render.yaml` changes, which covers pushes where Render's webhook does not fire.
 `web/config.js` holds the API base URL and must be updated if the Render service is renamed.
 
 The steps below reproduce this setup from scratch.
 
-### 1. Neon
+### 1. Prisma Postgres
 
-1. Create a project (the reference deployment uses `aws-ap-southeast-1`).
-2. Create a database named `skeler_labs`.
-3. Copy the **pooled** connection string and keep `?sslmode=require`.
-4. Optionally create a dedicated role instead of using the default owner.
+1. Create a Prisma Postgres project and database in the Prisma console.
+2. Copy the **pooled** connection string and keep `?sslmode=require`.
+3. Keep the migration files in `server/migrations` authoritative; `prisma/schema.prisma` mirrors the
+   resulting schema for the Prisma client.
 
 Migrations run automatically on the first API boot when `AUTO_MIGRATE=true`.
 
@@ -608,9 +610,9 @@ Migrations run automatically on the first API boot when `AUTO_MIGRATE=true`.
 
 `render.yaml` is a ready blueprint:
 
-- root directory: `api`
-- build: `go build -trimpath -o bin/skeler-api ./cmd/api`
-- start: `./bin/skeler-api`
+- root directory: `server`
+- build: `npm ci && npm run build` (runs `prisma generate` and `tsc`)
+- start: `npm start`
 - health check: `/api/ping`
 - region: Singapore, free plan
 
@@ -618,7 +620,7 @@ Steps:
 
 1. Push this repository to GitHub.
 2. In Render: **New → Blueprint**, select the repo, apply `render.yaml`.
-3. Set the secret **`DATABASE_URL`** to the Neon pooled string when prompted.
+3. Set the secret **`DATABASE_URL`** to the Prisma Postgres pooled string when prompted.
 4. Set **`BOOTSTRAP_ADMIN_EMAIL`** and **`BOOTSTRAP_ADMIN_PASSWORD`** so the first administrator is
    created on boot, and optionally **`ADMIN_TOKEN`** for token-based automation. Add
    **`MAINTENANCE_TOKEN`** (a separate `openssl rand -hex 32` value) for the scheduled retention jobs;
@@ -634,7 +636,7 @@ Free Render services sleep after inactivity; the first request after sleep can t
 The frontend shows an offline state while the API wakes.
 
 The health check deliberately points at `/api/ping`, which answers without touching Postgres. Render
-probes it every five seconds, and a DB-backed probe would keep the Neon compute awake around the
+probes it every five seconds, and a DB-backed probe would keep the database compute awake around the
 clock (~182 CU-hours/month, almost the whole free allowance).
 
 There is no keep-warm job. Holding a GitHub-hosted runner open around the clock costs far more than
@@ -693,11 +695,11 @@ to another origin; a hosted staging deployment can opt in by setting `apiOverrid
 
 Transactional mail is sent from `skelerlabs@skelersecurity.com` through the mailbox's own SMTP
 server (`smtp.stackmail.com:465`, implicit TLS). Free Render instances **cannot open outbound SMTP
-ports 25/465/587**, so in production the Go API does not talk SMTP directly. It POSTs the message to
+ports 25/465/587**, so in production the API does not talk SMTP directly. It POSTs the message to
 a Vercel Function, `web/api/mail.js`, which holds the SMTP credentials and relays the message:
 
 ```
-Go API (Render) --HTTPS POST /api/mail--> Vercel Function --SMTP 465--> smtp.stackmail.com
+API (Render) --HTTPS POST /api/mail--> Vercel Function --SMTP 465--> smtp.stackmail.com
 ```
 
 The relay accepts only a **template name plus parameters**, never rendered HTML, a free-form subject,
@@ -739,7 +741,7 @@ npm install
 npx vercel env add SMTP_PASS production --sensitive
 ```
 
-Secrets live only in `api/.env` (gitignored) and in the Vercel/Render dashboards. Nothing in this
+Secrets live only in `server/.env` (gitignored) and in the Vercel/Render dashboards. Nothing in this
 repository contains the mailbox password.
 
 Accounts created before migration `011_email_verification.sql` are backfilled as verified; bootstrap
@@ -766,7 +768,7 @@ members; deliveries are capped at 3 per 15 minutes per account and 8 per 15 minu
 
 Payment mail goes through an outbox table (`email_outbox`, migration `012`) so a relay outage does not
 lose an order. Writes are non-blocking: the API inserts the job, returns, and drains the queue in the
-background. There is deliberately **no always-on ticker** — a constant timer would keep Neon awake
+background. There is deliberately **no always-on ticker** — a constant timer would keep Postgres awake
 around the clock. A drain pass starts:
 
 - on API boot (so every Render wake flushes what accumulated while asleep);
@@ -862,17 +864,17 @@ hard-capped at two hours in code.
 
 - **Health:** `GET /api/health` reports process status and database reachability; `GET /api/ping`
   answers without a database call and is what Render probes.
-- **Logs:** structured JSON via `log/slog` on stdout.
+- **Logs:** structured JSON lines on stdout.
 - **Graceful shutdown:** SIGINT/SIGTERM with a 10-second drain.
 - **Connection pool:** max 6 connections, 5-minute idle timeout, 30-minute lifetime.
-- **Migrations:** embedded in the binary; `cmd/migrate` applies them without serving traffic.
+- **Migrations:** SQL files in `server/migrations`; `src/migrate.ts` applies pending ones at boot when `AUTO_MIGRATE=true`.
 - **Rate limits:** in-memory, per API instance. If you run multiple instances, move the limiter to
   a shared store.
 
 ### Performance
 
 Database work is deliberately one round trip per request, because every extra statement is another
-hop to Neon (and, on a suspended compute, another wake-up):
+hop to Postgres (and, on a suspended compute, another wake-up):
 
 | Endpoint | Before | Now |
 | --- | --- | --- |
@@ -903,7 +905,7 @@ network path (Singapore region), so the win is in round trips, not query micro-t
   caller-supplied recipient, or it becomes an open phishing proxy for the branded domain.
 - Verification tokens live in the URL fragment and are spent only by an explicit button POST, so
   link scanners cannot consume them. Keep `Referrer-Policy: no-referrer` on that page.
-- Keep `api/.env` out of version control (it is already ignored). Render and Vercel should hold
+- Keep `server/.env` out of version control (it is already ignored). Render and Vercel should hold
   secrets in their dashboards.
 - Put Cloudflare or another WAF in front of the API if the catalog becomes public and abuse-prone;
   the built-in limiter is intentionally simple.
@@ -912,8 +914,8 @@ network path (Singapore region), so the win is in round trips, not query micro-t
 
 | Symptom | Fix |
 | --- | --- |
-| `DATABASE_URL is required` | `api/.env` is missing or you started the binary from the wrong directory. Run from `api/`. |
-| `database unreachable` | Use the pooled Neon host, keep `sslmode=require`, and check the project is awake. |
+| `DATABASE_URL is required` | `server/.env` is missing or you started the server from the wrong directory. Run from `server/`. |
+| `database unreachable` | Use the pooled Prisma Postgres host, keep `sslmode=require`, and check the project is awake. |
 | Frontend shows **Catalog offline** | API not running, wrong `apiBase`, or origin missing from `ALLOWED_ORIGINS`. |
 | CORS error in the console | Add the exact frontend origin to `ALLOWED_ORIGINS` and redeploy the API. |
 | Flag always rejected | Hash must be lowercase hex of the exact trimmed flag, with no trailing newline. |

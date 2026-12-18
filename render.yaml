@@ -1,21 +1,21 @@
-# Render blueprint — Go API for Skeler Labs.
-# Create a Blueprint from this file, then paste the Neon pooled connection
+# Render blueprint — Node/TypeScript API for Skeler Labs.
+# Create a Blueprint from this file, then paste the Prisma Postgres connection
 # string into DATABASE_URL (it is marked sync:false on purpose).
 services:
   - type: web
     name: skeler-labs-api
-    runtime: go
+    runtime: node
     plan: free
     region: singapore
-    rootDir: api
-    buildCommand: go build -trimpath -o bin/skeler-api ./cmd/api
-    startCommand: ./bin/skeler-api
+    rootDir: server
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
     healthCheckPath: /api/ping
     autoDeploy: true
     # Docs and frontend-only commits should not rebuild or restart the API.
     buildFilter:
       paths:
-        - api/**
+        - server/**
         - render.yaml
     envVars:
       - key: DATABASE_URL

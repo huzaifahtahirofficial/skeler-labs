@@ -80,7 +80,7 @@ to the repository. The variables below mirror `render.yaml`.
 ### Required for any API instance
 
 ```sh
-DATABASE_URL=postgresql://user:password@ep-xxxx-pooler.region.aws.neon.tech/skeler_labs?sslmode=require
+DATABASE_URL=postgresql://user:password@pooled.db.prisma.io:5432/skeler_labs?sslmode=require
 APP_ENV=production
 APP_VERSION=1.0.0
 AUTO_MIGRATE=true
