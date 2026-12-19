@@ -1107,8 +1107,21 @@ func northflankServiceName(sessionID string) string {
 	return machineName(sessionID)
 }
 
+// flySlotHosts maps each slot app to its dual-stack sslip.io hostname. Fly's
+// custom-domain validation requires both A and AAAA records, so the hostname
+// encodes the slot's IPv4 address and IPv6 address.
+var flySlotHosts = map[string]string{
+	"skeler-lab-slot-1": "66-241-124-48.2a09-8280-1--238-aae6-0.sslip.io",
+	"skeler-lab-slot-2": "66-241-124-219.2a09-8280-1--238-aae7-0.sslip.io",
+	"skeler-lab-slot-3": "66-241-124-81.2a09-8280-1--238-aaf0-0.sslip.io",
+}
+
 func slotURL(app string) string {
-	return "https://" + strings.TrimSpace(app) + ".fly.dev"
+	app = strings.TrimSpace(app)
+	if host, ok := flySlotHosts[app]; ok {
+		return "https://" + host
+	}
+	return "https://" + app + ".fly.dev"
 }
 
 func queueEstimate(position int, perSession time.Duration) int {

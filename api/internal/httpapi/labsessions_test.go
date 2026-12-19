@@ -139,8 +139,11 @@ func TestMachineNameAndURL(t *testing.T) {
 	if got := machineName("12345678-90ab-cdef-1234-567890abcdef"); got != "lab-1234567890ab" {
 		t.Fatalf("machineName = %q", got)
 	}
-	if got := slotURL("skeler-lab-slot-1"); got != "https://skeler-lab-slot-1.fly.dev" {
+	if got := slotURL("skeler-lab-slot-1"); got != "https://66-241-124-48.2a09-8280-1--238-aae6-0.sslip.io" {
 		t.Fatalf("slotURL = %q", got)
+	}
+	if got := slotURL("custom-slot"); got != "https://custom-slot.fly.dev" {
+		t.Fatalf("fallback slotURL = %q", got)
 	}
 }
 
