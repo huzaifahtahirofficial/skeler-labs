@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,9 +64,9 @@ type labSessionPayload struct {
 
 // handleCreateLabSession leases a slot (or queues the request), generates a
 // fresh proof, creates one container, waits for it to start, and returns the
-// public URL. Free accounts use Fly slots; paying accounts bypass the queue and
-// get a dedicated Northflank deployment when that path is configured. The raw
-// flag is never returned to the client or stored in Postgres.
+// session target. Free accounts use Fly slots; paying accounts bypass the queue
+// and get a dedicated Northflank deployment when that path is configured. The
+// raw flag is never returned to the client or stored in Postgres.
 func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	if user == nil {
@@ -300,6 +299,8 @@ func (a *API) handleStopLabSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if !session.Live() {
 		session.PublicURL = ""
+		session.InternalIP = ""
+		session.PrettyHost = ""
 		writeJSON(w, http.StatusOK, labSessionPayload{Session: session})
 		return
 	}
@@ -317,15 +318,23 @@ func (a *API) handleStopLabSession(w http.ResponseWriter, r *http.Request) {
 	}
 	session.Status = "stopped"
 	session.PublicURL = ""
+	session.InternalIP = ""
+	session.PrettyHost = ""
 	a.wakeLabWorkers()
 	writeJSON(w, http.StatusOK, labSessionPayload{Session: session})
 }
 
 func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
 	// A terminal session's slot URL points at whatever machine occupies that
-	// slot next, so never hand it back once the session is over.
-	if !session.Live() {
+	// slot next, so never hand it back once the session is over. The pretty
+	// hostname is derived from the session id, so it stays stable while live.
+	if session.Live() {
+		session.InternalIP = sessionInternalIP(session.ID)
+		session.PrettyHost = sslipHost(session.InternalIP)
+	} else {
 		session.PublicURL = ""
+		session.InternalIP = ""
+		session.PrettyHost = ""
 	}
 	status := http.StatusOK
 	payload := labSessionPayload{Session: session}
@@ -415,11 +424,6 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 	if image == "" {
 		image = a.cfg.FlyLabImage
 	}
-	accessToken, err := a.sessionAccessToken(ctx, claimed)
-	if err != nil {
-		a.failLaunch(ctx, claimed, "could not prepare the session access token")
-		return claimed, err
-	}
 	// The slot is reserved in Postgres before this point, so any machine still
 	// running in the app is stale: a failed create whose response was lost, or
 	// a machine whose database update never landed. Removing it first prevents
@@ -444,7 +448,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		CPUs:         a.cfg.FlyLabCPUs,
 		InternalPort: 8080,
 		TTL:          a.cfg.FlyLabTTL,
-		Env:          labEnvironment(rawFlag, accessToken, claimed, a.cfg.FlyLabTTL),
+		Env:          labEnvironment(rawFlag, claimed, a.cfg.FlyLabTTL),
 	}
 
 	machine, err := a.fly.CreateMachine(ctx, spec)
@@ -465,7 +469,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, fmt.Errorf("wait for machine: %w", err)
 	}
 
-	publicURL := sessionURL(slotURL(claimed.SlotApp), claimed, accessToken)
+	publicURL := slotURL(claimed.SlotApp)
 	running, err := a.store.MarkLabSessionRunning(ctx, claimed.ID, store.RunningLabSession{
 		Provider:  config.ProviderFly,
 		MachineID: machine.ID,
@@ -479,7 +483,8 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 
 	slog.Info("lab session started",
 		"session", running.ID, "user", running.UserID, "slug", running.Slug,
-		"provider", running.Provider, "slot", running.SlotApp, "machine", running.MachineID)
+		"provider", running.Provider, "slot", running.SlotApp, "machine", running.MachineID,
+		"pretty_host", sslipHost(sessionInternalIP(running.ID)))
 	return running, nil
 }
 
@@ -509,12 +514,6 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		image = a.cfg.NorthflankLabImage
 	}
 
-	accessToken, err := a.sessionAccessToken(ctx, claimed)
-	if err != nil {
-		a.failLaunch(ctx, claimed, "could not prepare the session access token")
-		return claimed, err
-	}
-
 	rawFlag, flagHash := newLabFlag(claimed.Slug)
 	if err := a.store.SetLabSessionFlag(ctx, claimed.ID, flagHash); err != nil {
 		a.failLaunch(ctx, claimed, "could not store the session flag")
@@ -530,8 +529,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		InternalPort: 8080,
 		PortName:     "web",
 		TTL:          config.NorthflankLabTTL,
-		Env:          labEnvironment(rawFlag, accessToken, claimed, config.NorthflankLabTTL),
-		HealthPath:   readinessPathFor(accessToken),
+		Env:          labEnvironment(rawFlag, claimed, config.NorthflankLabTTL),
 	})
 	if err != nil {
 		a.failLaunch(ctx, claimed, "northflank create failed")
@@ -570,7 +568,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		Provider:  config.ProviderNorthflank,
 		ServiceID: serviceID,
 		ProjectID: a.cfg.NorthflankProjectID,
-		PublicURL: sessionURL(ready.URL, claimed, accessToken),
+		PublicURL: ready.URL,
 	}, config.NorthflankLabTTL)
 	if err != nil {
 		a.destroyNorthflankService(context.WithoutCancel(ctx), a.cfg.NorthflankProjectID, serviceID)
@@ -580,7 +578,8 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 
 	slog.Info("lab session started",
 		"session", running.ID, "user", running.UserID, "slug", running.Slug,
-		"provider", running.Provider, "service", running.NorthflankServiceID)
+		"provider", running.Provider, "service", running.NorthflankServiceID,
+		"pretty_host", sslipHost(sessionInternalIP(running.ID)))
 	return running, nil
 }
 
@@ -1031,85 +1030,35 @@ func (a *API) destroyNorthflankService(ctx context.Context, projectID, serviceID
 	}
 }
 
-func labEnvironment(rawFlag, accessToken string, session store.LabSession, ttl time.Duration) map[string]string {
-	env := map[string]string{
+func labEnvironment(rawFlag string, session store.LabSession, ttl time.Duration) map[string]string {
+	internalIP := sessionInternalIP(session.ID)
+	return map[string]string{
 		"LAB_FLAG":        rawFlag,
 		"LAB_TTL_SECONDS": strconv.Itoa(int(ttl / time.Second)),
 		"LAB_SESSION":     session.ID,
 		"LAB_USER":        session.UserID,
 		"LAB_SLUG":        session.Slug,
+		"LAB_INTERNAL_IP": internalIP,
+		"LAB_PRETTY_HOST": sslipHost(internalIP),
 	}
-	if accessToken != "" {
-		env["LAB_TOKEN"] = accessToken
-	}
-	return env
 }
 
-// sessionAccessToken returns the per-session URL token for terminal wrapper
-// labs. The empty string means the lab is an ordinary HTTP lab with no gate.
-func (a *API) sessionAccessToken(ctx context.Context, session store.LabSession) (string, error) {
-	required, err := a.store.RuntimeTokenRequiredBySlug(ctx, session.Slug)
-	if err != nil {
-		return "", fmt.Errorf("access token requirement: %w", err)
-	}
-	if !required {
-		return "", nil
-	}
-	return newLabAccessToken()
+// sessionInternalIP derives a stable RFC1918 address for a session from its id.
+// The lab container maps the matching sslip.io hostname to loopback, so the
+// same address and hostname are shown to the student and used inside the shell.
+func sessionInternalIP(sessionID string) string {
+	sum := sha256.Sum256([]byte("skeler-lab-ip:" + sessionID))
+	return fmt.Sprintf("10.20.%d.%d", int(sum[0])%254+1, int(sum[1])%254+1)
 }
 
-// newLabAccessToken returns a 32-character hex token. It is handed to the
-// container as LAB_TOKEN and appended to the public URL; only the container
-// and the operator's own session URL ever see it.
-func newLabAccessToken() (string, error) {
-	buf := make([]byte, 16)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(buf), nil
-}
-
-// withAccessToken appends the wrapper token to a lab URL. The image's gate
-// rejects any request that does not carry it.
-func withAccessToken(rawURL, token string) string {
-	if token == "" {
-		return rawURL
-	}
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return rawURL
-	}
-	query := parsed.Query()
-	query.Set("token", token)
-	parsed.RawQuery = query.Encode()
-	return parsed.String()
-}
-
-// sessionURL stamps a lab URL with the session and lab identity. Every free
-// session in a slot shares one hostname, so without this an old tab, bookmark
-// or cached URL can reopen whichever lab ran there before. The lab images
-// ignore the extra query parameters.
-func sessionURL(rawURL string, session store.LabSession, token string) string {
-	withToken := withAccessToken(rawURL, token)
-	parsed, err := url.Parse(withToken)
-	if err != nil {
-		return withToken
-	}
-	query := parsed.Query()
-	query.Set("lab", session.Slug)
-	query.Set("session", session.ID)
-	parsed.RawQuery = query.Encode()
-	return parsed.String()
-}
-
-// readinessPathFor picks the Northflank probe path. A wrapper lab answers 403
-// on "/" without the session token, so the probe must use the open /healthz
-// route or the deployment never reports ready.
-func readinessPathFor(accessToken string) string {
-	if accessToken == "" {
+// sslipHost turns an IP into its sslip.io hostname (10.20.1.15 ->
+// 10-20-1-15.sslip.io).
+func sslipHost(ip string) string {
+	host := strings.NewReplacer(".", "-", ":", "-").Replace(strings.ToLower(strings.TrimSpace(ip)))
+	if host == "" {
 		return ""
 	}
-	return "/healthz"
+	return host + ".sslip.io"
 }
 
 func newLabFlag(slug string) (string, string) {

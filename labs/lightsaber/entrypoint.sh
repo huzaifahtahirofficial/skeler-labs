@@ -1,10 +1,10 @@
 #!/bin/sh
 # Skeler Labs - lightsaber
 #
-# Seeds the per-session proofs, removes the flag from the environment, then
-# starts the printer, feed engine, search service, host SSH endpoints, nested
-# build container and update loop, followed by the loopback ttyd terminal and
-# the public token gate under a hard TTL.
+# Seeds the per-session proofs, removes the flag from the environment, maps the
+# per-session pretty hostname to loopback, then starts the printer, feed engine,
+# search service, host SSH endpoints, nested build container and update loop,
+# followed by the public ttyd root attack shell under a hard TTL.
 set -eu
 
 if [ -z "${LAB_FLAG:-}" ]; then
@@ -15,14 +15,25 @@ if ! printf '%s' "$LAB_FLAG" | grep -Eq '^SKLER\{[A-Za-z0-9_-]+\}$'; then
   echo "lightsaber: LAB_FLAG has an invalid format" >&2
   exit 1
 fi
-if [ -z "${LAB_TOKEN:-}" ]; then
-  echo "lightsaber: LAB_TOKEN is required" >&2
-  exit 1
+
+LAB_INTERNAL_IP="${LAB_INTERNAL_IP:-10.20.1.15}"
+LAB_PRETTY_HOST="${LAB_PRETTY_HOST:-10-20-1-15.sslip.io}"
+case "$LAB_INTERNAL_IP" in
+  ""|*[!0-9.]*)
+    echo "lightsaber: LAB_INTERNAL_IP has an invalid format" >&2
+    exit 1
+    ;;
+esac
+case "$LAB_PRETTY_HOST" in
+  ""|*[!A-Za-z0-9.-]*)
+    echo "lightsaber: LAB_PRETTY_HOST has an invalid format" >&2
+    exit 1
+    ;;
+esac
+if ! grep -Fq " ${LAB_PRETTY_HOST}" /etc/hosts 2>/dev/null; then
+  printf '127.0.0.1 %s\n' "$LAB_PRETTY_HOST" >> /etc/hosts 2>/dev/null || true
 fi
-if ! printf '%s' "$LAB_TOKEN" | grep -Eq '^[0-9a-f]{32}$'; then
-  echo "lightsaber: LAB_TOKEN has an invalid format" >&2
-  exit 1
-fi
+export LAB_INTERNAL_IP LAB_PRETTY_HOST
 
 ANALYST_UID="$(id -u analyst)"
 ANALYST_GID="$(id -g analyst)"
@@ -191,13 +202,7 @@ wait_port 127.0.0.2 2222 || { cat /var/log/lab/inner-sshd.log >&2; exit 1; }
 # Legacy feed sync loop.
 /bin/sh /opt/updates/run.sh >>/var/log/lab/updates.log 2>&1 &
 
-# Browser terminal as the unprivileged analyst account.
-(
-  setpriv --reuid="$ANALYST_UID" --regid="$ANALYST_GID" --init-groups \
-    ttyd -p 8081 -i 127.0.0.1 -W /usr/local/bin/lab-shell \
-    >/var/log/lab/ttyd.log 2>&1
-) &
-wait_port 127.0.0.1 8081 || { cat /var/log/lab/ttyd.log >&2; exit 1; }
-
-exec setpriv --reuid="$ANALYST_UID" --regid="$ANALYST_GID" --init-groups \
-  timeout "${LAB_TTL_SECONDS:-3600}" node server.js
+# ttyd runs as root on the published port; lab-shell drops into the backing
+# lab account inside a root user namespace before handing over bash.
+exec timeout "${LAB_TTL_SECONDS:-3600}" \
+  ttyd -p 8080 -i 0.0.0.0 -W /usr/local/bin/lab-shell

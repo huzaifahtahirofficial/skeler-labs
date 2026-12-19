@@ -9,14 +9,14 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `web-exposed-backup` | nginx | exposed backup directory |
 | `authbypass` | Node/Express + SQLite | SQL injection login bypass |
 | `cookiehijack` | Node/Express + SQLite | unsigned `role` cookie escalation |
-| `openline` | ttyd + xinetd + inetutils telnetd | passwordless-culture cleartext telnet line, token-gated terminal |
-| `anondrop` | ttyd + vsftpd | anonymous FTP, token-gated terminal |
-| `memoryleak` | ttyd + redis-server | unauthenticated Redis, token-gated terminal |
+| `openline` | ttyd + xinetd + inetutils telnetd | passwordless-culture cleartext telnet line, root attack shell |
+| `anondrop` | ttyd + vsftpd | anonymous FTP, root attack shell |
+| `memoryleak` | ttyd + redis-server | unauthenticated Redis, root attack shell |
 | `lightsaber` | ttyd + PJL printer + gRPC feed engine + Solr mock | PJL job crypto, gRPC SSRF/gopher to Solr Velocity RCE, nested container escape |
 
 Free sessions run the HTTP labs in Fly slot apps. The terminal labs hold a real
-shell, so they are Pro-tier and only ever run on the paid Northflank path; see
-[Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak).
+attack shell, so they are Pro-tier and only ever run on the paid Northflank
+path; see [Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak-lightsaber).
 
 ## Why a web lab first, not SSH
 
@@ -85,29 +85,52 @@ Open `http://localhost:8080/`. AuthBypass is solved by submitting
 `admin'--` as the username; CookieHijack by changing the `role=user` cookie to
 `role=admin` and visiting `/admin`.
 
-### Terminal wrapper labs (openline, anondrop, memoryleak)
+### Terminal wrapper labs (openline, anondrop, memoryleak, lightsaber)
 
-These labs publish an interactive terminal instead of a web page. The public
-listener is a small Node token gate on 8080; `ttyd` binds loopback `8081` and
-runs the lab shell, and the vulnerable service binds loopback behind it.
+These labs publish an interactive terminal instead of a web page. `ttyd` binds
+`0.0.0.0:8080` directly as root and starts `/usr/local/bin/lab-shell`; the
+vulnerable services sit behind it on loopback. There is no token gate and no
+`?token=` in the URL.
 
-- `openline` — `ttyd` → `bash` as the unprivileged `analyst` account (nmap and
-  telnet installed) → `telnet 127.0.0.1 2323` → `inetutils-telnetd` with the
-  weak `operator` / `operator` login. The proof is `/home/operator/flag.txt`,
-  which the analyst shell cannot read. Debian's `inetutils-telnetd` has no
-  standalone mode, so `xinetd` owns loopback `2323` and hands each connection
-  to telnetd the way inetd would.
-- `anondrop` — `ttyd` → `bash` → `ftp localhost 2121` → `vsftpd` with
+Each session gets a clean sslip.io target host derived from its internal
+address. The API derives `internalIp` (`10.20.x.y` from the session id) and
+`prettyHost` (`<dashed>.sslip.io`, e.g. `10-20-1-15.sslip.io`), returns both on
+the session payload, and passes them to the container as `LAB_INTERNAL_IP` and
+`LAB_PRETTY_HOST`. `entrypoint.sh` maps the pretty host to `127.0.0.1` in
+`/etc/hosts`, so the student can use either name inside the shell. The session
+URL itself remains the provider edge URL, because an RFC1918 address is not
+browser-routable without a gateway or VPN, and Web/Linux labs need no VPN.
+
+`lab-shell` runs as root, prints the lab banner and Target, drops to the
+unprivileged backing account (`analyst` 10002 for openline and lightsaber,
+`operator` 10001 for anondrop and memoryleak), then enters
+`unshare --user --map-root-user --mount --pid --fork --mount-proc bash -l`
+(falling back to user-only unshare, then plain bash if the provider blocks
+namespaces). Inside the namespace `id` shows root, `sudo` works, and the full
+attack toolset is available (`nmap`, `python3`, `pip`, `grpcio`, `socat`,
+`netcat`, `git`, plus the service clients). Host-owned proofs and service
+accounts stay unmapped overflow uids, so root in the namespace still cannot
+read them directly. Each session runs in its own provider container, so
+network, mount and pid spaces are isolated per user.
+
+- `openline` — root attack shell → `nmap` → `telnet 127.0.0.1 2323` →
+  `inetutils-telnetd` with the weak `operator` / `operator` login. The proof is
+  `/var/backups/.meridian/network_config.bak`, owned by `operator` (mode 400),
+  which the backing `analyst` shell cannot read. Debian's `inetutils-telnetd`
+  has no standalone mode, so `xinetd` owns loopback `2323` and hands each
+  connection to telnetd the way inetd would.
+- `anondrop` — root attack shell → `ftp localhost 2121` → `vsftpd` with
   anonymous login. The proof is `/srv/ftp/pub/flag.txt`, owned by the `ftp`
-  account, so the operator shell can only read it through the service.
-- `memoryleak` — `ttyd` → `bash` → `redis-cli` → unauthenticated
+  account, so the backing `operator` shell can only read it through the
+  service.
+- `memoryleak` — root attack shell → `redis-cli` → unauthenticated
   `redis-server` on 6379. The proof is the `flag` key.
 
-- `lightsaber` — a hard multi-stage lab. `ttyd` → `bash` as `analyst` →
+- `lightsaber` — same namespaced root shell and toolset, hard multi-stage lab.
   `PRET` against the LaserJet 4ML PJL emulator on 9100 (`printer` account) →
-  `get` the AES-CBC sealed queued job and `nvram dump` the key `13vu94r6643rv19u`
-  → decrypt `spec.pdf` → gRPC `Print.Feed` on 9000 (`solr` account) → gopher/HTTP
-  into a Solr-compatible unix socket (port 8983 only reachable through the feed
+  `get` the AES-CBC sealed queued job and `nvram dump` the key → decrypt
+  `spec.pdf` → gRPC `Print.Feed` on 9000 (`solr` account) → gopher/HTTP into a
+  Solr-compatible unix socket (port 8983 only reachable through the feed
   engine) → Velocity template RCE as `solr` → read `/home/solr/user.txt`
   (derived milestone `SKLER{u_<16 hex>}`, not submittable) → watch the root
   update loop's `sshpass -p` argument for the sync password → log into the
@@ -122,54 +145,47 @@ runs the lab shell, and the vulnerable service binds loopback behind it.
   stripped, so the leaked root password only works against the emulated
   endpoints.
 
-Shared gate behaviour:
+Runtime behaviour:
 
-- The gate rejects any request without `?token=<LAB_TOKEN>` (403), trades a
-  valid token for an HttpOnly `<lab>_access` cookie, and proxies both HTTP and
-  WebSocket upgrades to ttyd. `/healthz` is the only unauthenticated path.
-- The Go launchers read `labs.runtime_token_required`, generate a 32-hex token
-  per session, pass it as `LAB_TOKEN`, and append `?token=` to the stored
-  `public_url`. A copied slot URL therefore opens nothing. The Northflank
-  readiness probe uses `/healthz` for these images.
-- Each `entrypoint.sh` validates `LAB_FLAG` and `LAB_TOKEN`, seeds the proof
-  into its target, and unsets `LAB_FLAG` before ttyd starts, so the shell's
-  environment never holds it. `openline` seeds the operator home; `anondrop`
-  seeds `/srv/ftp/pub` as `ftp`; `memoryleak` seeds the Redis key with
-  `redis-cli -x` so the value never appears in argv.
+- `entrypoint.sh` validates `LAB_FLAG`, validates and maps `LAB_PRETTY_HOST` to
+  `127.0.0.1`, seeds the proof, and unsets `LAB_FLAG` before ttyd starts, so
+  the shell's environment never holds it. `openline` seeds the operator backup;
+  `anondrop` seeds `/srv/ftp/pub` as `ftp`; `memoryleak` seeds the Redis key
+  with `redis-cli -x` so the value never appears in argv.
+- The Northflank readiness probe uses `/` against ttyd.
+- Each session is a dedicated container from the provider plus the shell
+  namespace; there is no shared slot or cross-user network path.
 
-All three are `access_tier = 'premium'` on purpose: a shell in a free Fly slot
+All four are `access_tier = 'premium'` on purpose: a shell in a free Fly slot
 could be used as a pivot or spam source from the shared free-tier IPs. Do not
 move them to the free queue without egress controls.
 
-Local run (replace the token with any 32 lowercase hex characters):
+Local run:
 
 ```sh
 cd labs/openline
 LAB_FLAG='SKLER{local_demo_only}' \
-LAB_TOKEN='0123456789abcdef0123456789abcdef' \
 LAB_TTL_SECONDS=600 sh entrypoint.sh
 
 cd ../anondrop
 LAB_FLAG='SKLER{local_demo_only}' \
-LAB_TOKEN='0123456789abcdef0123456789abcdef' \
 LAB_TTL_SECONDS=600 sh entrypoint.sh
 
 cd ../memoryleak
 LAB_FLAG='SKLER{local_demo_only}' \
-LAB_TOKEN='0123456789abcdef0123456789abcdef' \
 LAB_TTL_SECONDS=600 sh entrypoint.sh
 
 cd ../lightsaber
 LAB_FLAG='SKLER{local_demo_only}' \
-LAB_TOKEN='0123456789abcdef0123456789abcdef' \
 LAB_TTL_SECONDS=600 sh entrypoint.sh
 ```
 
-Open `http://localhost:8080/?token=0123456789abcdef0123456789abcdef`; without
-the token the URL returns 403. At the terminal: `openline` drops into the
-analyst shell (run `nmap -sT -p- 127.0.0.1`, then `telnet 127.0.0.1 2323` and
-sign in as `operator` / `operator`); `anondrop` takes `ftp localhost 2121` with
-any anonymous password; `memoryleak` takes `redis-cli` then `GET flag`.
+Open `http://localhost:8080/`; the terminal opens immediately with no token.
+At the shell: `openline` prints the Target and enters the namespace root shell
+(run `nmap -sT -p- 127.0.0.1`, then `telnet 127.0.0.1 2323` and sign in as
+`operator` / `operator`); `anondrop` takes `ftp localhost 2121` with any
+anonymous password; `memoryleak` takes `redis-cli` then `GET flag`.
+
 
 
 ## Run it locally
@@ -314,7 +330,11 @@ Then poll `GET /v1/apps/skeler-lab-slot-1/machines/<id>` until `state` is
 `started` (the Go client does this every two seconds with a 90-second ceiling).
 Return `https://skeler-lab-slot-1.fly.dev` to the frontend. Do **not** return
 `private_ip`; that is the 6PN address and is not reachable from the user's
-machine. The user connects through the app's shared IP / hostname.
+machine. The user connects through the app's shared IP / hostname. The API also
+derives `internalIp` (`10.20.x.y`) and `prettyHost` (`<dashed>.sslip.io`) from
+the session id and returns them alongside the URL for the target display and
+`LAB_INTERNAL_IP` / `LAB_PRETTY_HOST` injection; they are not stored in
+Postgres.
 
 The env-based flag injection keeps the image clean. `config.files` with a
 base64 `raw_value` is an alternative, but it duplicates the whole dump per

@@ -11,5 +11,8 @@ the public directory.
     quit
   cat flag.txt
 
-The pub directory belongs to the ftp account, so read the file
-through the service rather than with cat.
+The target address printed below resolves to this box's loopback,
+so you can swap it for localhost in any command.
+
+The pub directory belongs to the ftp account outside this shell's
+namespace. Read the file through the service rather than with cat.

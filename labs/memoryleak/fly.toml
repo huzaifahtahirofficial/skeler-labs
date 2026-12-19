@@ -12,10 +12,11 @@ primary_region = "sin"
   dockerfile = "Dockerfile"
 
 [env]
-  # Smoke-test values only. The Go orchestrator overrides both per session; a
+  # Smoke-test values only. The Go orchestrator overrides these per session; a
   # standalone deploy is not linked to the API and its flag will never validate.
   LAB_FLAG = "SKLER{local_smoke_test_only}"
-  LAB_TOKEN = "0123456789abcdef0123456789abcdef"
+  LAB_INTERNAL_IP = "10.20.1.15"
+  LAB_PRETTY_HOST = "10-20-1-15.sslip.io"
   LAB_TTL_SECONDS = "2100"
 
 [http_service]

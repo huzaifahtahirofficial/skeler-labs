@@ -11,6 +11,9 @@ The line is cleartext telnet:
     login: operator
     password: operator
 
-Once you are on the operator account, the proof is in that home
-directory. This shell runs as a different account, so it cannot
-read it directly.
+The target address printed below resolves to this box's loopback,
+so you can swap it for 127.0.0.1 in any command.
+
+Once you are on the operator account, the proof is in an archived
+configuration outside this shell's namespace. This shell is root
+inside its own namespace, so read the proof through the service.

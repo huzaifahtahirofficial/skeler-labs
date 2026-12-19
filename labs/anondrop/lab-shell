@@ -1,11 +1,28 @@
 #!/bin/sh
-# ttyd starts the child with the container's root-owned environment, so set the
-# operator's home explicitly: bash reads its profile there and tnftp downloads
-# into a directory the unprivileged user can write.
-cd /home/operator 2>/dev/null || cd /tmp
-HOME=/home/operator
-USER=operator
-LOGNAME=operator
-export HOME USER LOGNAME
+# ttyd runs as root. Drop to the backing lab account and enter a root user
+# namespace so the student gets a root shell with full tooling and sudo while
+# host-owned proofs stay outside the namespace.
+set -eu
+
+BACKING_USER=operator
+BACKING_UID="$(id -u "$BACKING_USER")"
+BACKING_GID="$(id -g "$BACKING_USER")"
+LAB_PRETTY_HOST="${LAB_PRETTY_HOST:-10-20-1-15.sslip.io}"
+LAB_INTERNAL_IP="${LAB_INTERNAL_IP:-10.20.1.15}"
+
 cat /etc/lab-banner
-exec bash -l
+printf '\nTarget: %s (%s)\n\n' "$LAB_PRETTY_HOST" "$LAB_INTERNAL_IP"
+
+exec setpriv --reuid="$BACKING_UID" --regid="$BACKING_GID" --init-groups \
+  env HOME="/home/$BACKING_USER" USER="$BACKING_USER" LOGNAME="$BACKING_USER" \
+      LAB_PRETTY_HOST="$LAB_PRETTY_HOST" LAB_INTERNAL_IP="$LAB_INTERNAL_IP" \
+  sh -c '
+    cd "$HOME" 2>/dev/null || cd /tmp
+    if unshare --user --map-root-user --mount --pid --fork --mount-proc true >/dev/null 2>&1; then
+      exec unshare --user --map-root-user --mount --pid --fork --mount-proc bash -l
+    fi
+    if unshare --user --map-root-user true >/dev/null 2>&1; then
+      exec unshare --user --map-root-user bash -l
+    fi
+    exec bash -l
+  '

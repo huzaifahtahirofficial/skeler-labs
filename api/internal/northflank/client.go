@@ -140,8 +140,7 @@ type DeploySpec struct {
 	PortName     string
 	Env          map[string]string
 	TTL          time.Duration
-	// HealthPath is the readiness probe path. Wrapper labs gate "/" behind a
-	// per-session token, so they pass "/healthz" instead; empty means "/".
+	// HealthPath is the readiness probe path. Empty means "/".
 	HealthPath string
 }
 

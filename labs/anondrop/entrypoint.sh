@@ -2,8 +2,8 @@
 # Skeler Labs - anondrop
 #
 # Seeds the per-session proof into the anonymous FTP root, removes it from the
-# environment, then starts the loopback FTP service, the loopback ttyd
-# terminal, and the public token gate under a hard TTL.
+# environment, maps the per-session pretty hostname to loopback, then starts the
+# loopback FTP service and the public ttyd terminal under a hard TTL.
 set -eu
 
 if [ -z "${LAB_FLAG:-}" ]; then
@@ -14,20 +14,28 @@ if ! printf '%s' "$LAB_FLAG" | grep -Eq '^SKLER\{[A-Za-z0-9_-]+\}$'; then
   echo "anondrop: LAB_FLAG has an invalid format" >&2
   exit 1
 fi
-if [ -z "${LAB_TOKEN:-}" ]; then
-  echo "anondrop: LAB_TOKEN is required" >&2
-  exit 1
-fi
-if ! printf '%s' "$LAB_TOKEN" | grep -Eq '^[0-9a-f]{32}$'; then
-  echo "anondrop: LAB_TOKEN has an invalid format" >&2
-  exit 1
-fi
 
-LAB_UID="$(id -u operator)"
-LAB_GID="$(id -g operator)"
+LAB_INTERNAL_IP="${LAB_INTERNAL_IP:-10.20.1.15}"
+LAB_PRETTY_HOST="${LAB_PRETTY_HOST:-10-20-1-15.sslip.io}"
+case "$LAB_INTERNAL_IP" in
+  ""|*[!0-9.]*)
+    echo "anondrop: LAB_INTERNAL_IP has an invalid format" >&2
+    exit 1
+    ;;
+esac
+case "$LAB_PRETTY_HOST" in
+  ""|*[!A-Za-z0-9.-]*)
+    echo "anondrop: LAB_PRETTY_HOST has an invalid format" >&2
+    exit 1
+    ;;
+esac
+if ! grep -Fq " ${LAB_PRETTY_HOST}" /etc/hosts 2>/dev/null; then
+  printf '127.0.0.1 %s\n' "$LAB_PRETTY_HOST" >> /etc/hosts 2>/dev/null || true
+fi
+export LAB_INTERNAL_IP LAB_PRETTY_HOST
 
-# The proof belongs to ftp so the operator shell cannot cat it; only an
-# anonymous FTP download can.
+# The proof belongs to ftp so the namespaced operator shell cannot cat it; only
+# an anonymous FTP download can.
 install -d -o root -g root -m 755 /srv/ftp/pub
 printf '%s\n' "$LAB_FLAG" > /srv/ftp/pub/flag.txt
 chown ftp:ftp /srv/ftp/pub/flag.txt
@@ -70,13 +78,9 @@ chmod 755 /var/run/vsftpd/empty
   done
 ) &
 
-(
-  setpriv --reuid="$LAB_UID" --regid="$LAB_GID" --init-groups \
-    ttyd -p 8081 -i 127.0.0.1 -W /usr/local/bin/lab-shell >/tmp/ttyd.log 2>&1
-) &
-
 wait_port 2121 || { cat /tmp/vsftpd.log >&2; exit 1; }
-wait_port 8081 || { cat /tmp/ttyd.log >&2; exit 1; }
 
-exec setpriv --reuid="$LAB_UID" --regid="$LAB_GID" --init-groups \
-  timeout "${LAB_TTL_SECONDS:-3600}" node server.js
+# ttyd runs as root on the published port; lab-shell drops into the backing
+# lab account inside a root user namespace before handing over bash.
+exec timeout "${LAB_TTL_SECONDS:-3600}" \
+  ttyd -p 8080 -i 0.0.0.0 -W /usr/local/bin/lab-shell

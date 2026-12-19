@@ -48,45 +48,90 @@ func TestLabFlagPrefix(t *testing.T) {
 	}
 }
 
-func TestNewLabAccessTokenIsUniqueAndHex(t *testing.T) {
-	pattern := regexp.MustCompile(`^[0-9a-f]{32}$`)
-	seen := map[string]bool{}
-	for i := 0; i < 100; i++ {
-		token, err := newLabAccessToken()
-		if err != nil {
-			t.Fatalf("token: %v", err)
-		}
-		if !pattern.MatchString(token) {
-			t.Fatalf("token %q does not match the expected format", token)
-		}
-		if seen[token] {
-			t.Fatalf("duplicate token %q", token)
-		}
-		seen[token] = true
+func TestSessionInternalIPIsStableAndPrivate(t *testing.T) {
+	pattern := regexp.MustCompile(`^10\.20\.([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-4])\.([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-4])$`)
+	id := "11111111-2222-3333-4444-555555555555"
+	ip := sessionInternalIP(id)
+	if !pattern.MatchString(ip) {
+		t.Fatalf("internal ip %q is not in 10.20.x.y", ip)
+	}
+	if again := sessionInternalIP(id); again != ip {
+		t.Fatalf("internal ip changed for the same session: %q != %q", again, ip)
+	}
+	if other := sessionInternalIP("99999999-2222-3333-4444-555555555555"); other == ip {
+		t.Fatalf("two sessions shared internal ip %q", ip)
 	}
 }
 
-func TestWithAccessToken(t *testing.T) {
-	cases := []struct{ rawURL, token, want string }{
-		{"https://skeler-lab-slot-1.fly.dev", "0123456789abcdef0123456789abcdef",
-			"https://skeler-lab-slot-1.fly.dev?token=0123456789abcdef0123456789abcdef"},
-		{"https://lab-x.code.run/", "abcdefabcdefabcdefabcdefabcdefab",
-			"https://lab-x.code.run/?token=abcdefabcdefabcdefabcdefabcdefab"},
-		{"https://skeler-lab-slot-1.fly.dev", "", "https://skeler-lab-slot-1.fly.dev"},
+func TestSSlipHost(t *testing.T) {
+	cases := map[string]string{
+		"10.20.1.15":   "10-20-1-15.sslip.io",
+		"10.20.254.1":  "10-20-254-1.sslip.io",
+		"fd00::1":      "fd00--1.sslip.io",
+		"":             "",
 	}
-	for _, tc := range cases {
-		if got := withAccessToken(tc.rawURL, tc.token); got != tc.want {
-			t.Fatalf("withAccessToken(%q, %q) = %q, want %q", tc.rawURL, tc.token, got, tc.want)
+	for ip, want := range cases {
+		if got := sslipHost(ip); got != want {
+			t.Fatalf("sslipHost(%q) = %q, want %q", ip, got, want)
 		}
 	}
 }
 
-func TestReadinessPathFor(t *testing.T) {
-	if got := readinessPathFor(""); got != "" {
-		t.Fatalf("plain lab readiness path = %q, want empty", got)
+func TestLabEnvironmentCarriesPrettyHost(t *testing.T) {
+	session := store.LabSession{
+		ID:     "11111111-2222-3333-4444-555555555555",
+		UserID: "user-1",
+		Slug:   "openline",
 	}
-	if got := readinessPathFor("0123456789abcdef0123456789abcdef"); got != "/healthz" {
-		t.Fatalf("wrapper lab readiness path = %q, want /healthz", got)
+	env := labEnvironment("SKLER{openline_test}", session, 90*time.Minute)
+	ip := sessionInternalIP(session.ID)
+	if env["LAB_INTERNAL_IP"] != ip {
+		t.Fatalf("LAB_INTERNAL_IP = %q, want %q", env["LAB_INTERNAL_IP"], ip)
+	}
+	if env["LAB_PRETTY_HOST"] != sslipHost(ip) {
+		t.Fatalf("LAB_PRETTY_HOST = %q, want %q", env["LAB_PRETTY_HOST"], sslipHost(ip))
+	}
+	if _, ok := env["LAB_TOKEN"]; ok {
+		t.Fatalf("LAB_TOKEN must not be set for tokenless sessions")
+	}
+}
+
+func TestWriteLabSessionReturnsAndClearsPrettyHost(t *testing.T) {
+	api := &API{cfg: config.Config{FlyQueueEstimate: 5 * time.Minute}}
+	id := "11111111-2222-3333-4444-555555555555"
+
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:        id,
+		Status:    "running",
+		PublicURL: "https://skeler-lab-slot-1.fly.dev",
+	})
+	var live labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&live); err != nil {
+		t.Fatalf("decode running payload: %v", err)
+	}
+	if live.Session.PrettyHost != sslipHost(sessionInternalIP(id)) {
+		t.Fatalf("prettyHost = %q", live.Session.PrettyHost)
+	}
+	if live.Session.InternalIP != sessionInternalIP(id) {
+		t.Fatalf("internalIp = %q", live.Session.InternalIP)
+	}
+	if live.Session.PublicURL != "https://skeler-lab-slot-1.fly.dev" {
+		t.Fatalf("url = %q", live.Session.PublicURL)
+	}
+
+	rec = httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:        id,
+		Status:    "stopped",
+		PublicURL: "https://skeler-lab-slot-1.fly.dev",
+	})
+	var ended labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&ended); err != nil {
+		t.Fatalf("decode stopped payload: %v", err)
+	}
+	if ended.Session.PrettyHost != "" || ended.Session.InternalIP != "" || ended.Session.PublicURL != "" {
+		t.Fatalf("terminal session leaked endpoints: %+v", ended.Session)
 	}
 }
 

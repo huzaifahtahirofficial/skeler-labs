@@ -512,7 +512,7 @@
           '<span class="gate-icon">' + S.icon("terminal") + "</span>" +
           "<div><strong>Disposable environment</strong><span data-runtime-state>Not started</span></div>" +
         "</div>" +
-        "<p>One isolated container per operator. The proof is rebuilt for every session, and the machine shuts down automatically when the timer ends.</p>" +
+        "<p>One isolated container per operator with a root attack shell, network-isolated by namespace. The proof is rebuilt for every session, and the machine shuts down automatically when the timer ends.</p>" +
         '<div class="access-rows" data-runtime-rows hidden></div>' +
         '<div data-runtime-actions>' + runtimeStartButton() + "</div>" +
         '<div class="form-msg" data-runtime-msg role="status"></div>' +
@@ -573,6 +573,7 @@
 
     if (status === "queued") {
       rows = row("State", "Queued");
+      if (session.prettyHost) rows += row("Target", S.escape(session.prettyHost));
       if (session.queuePosition) rows += row("Position", S.escape(session.queuePosition));
       if (hint && hint.estimatedWaitSeconds) {
         rows += row("Estimate", S.escape(Math.max(1, Math.ceil(hint.estimatedWaitSeconds / 60))) + " min");
@@ -581,7 +582,9 @@
         '<button class="btn btn-primary btn-block" type="button" disabled>Waiting for a slot…</button>' + cancel;
       message = "All slots are busy. This page checks again every few seconds; leave it open.";
     } else if (status === "starting") {
-      rows = row("State", "Provisioning") +
+      rows = row("State", "Provisioning");
+      if (session.prettyHost) rows += row("Target", S.escape(session.prettyHost));
+      rows +=
         '<div class="runtime-provision">' +
           '<span class="runtime-provision-label">Provisioning your target machine…</span>' +
           '<span class="runtime-provision-clock" data-provision-clock>(0s)</span>' +
@@ -594,12 +597,14 @@
       provisionStart = (session.createdAt && Date.parse(session.createdAt)) || Date.now();
     } else if (status === "running") {
       rows = row("State", "Running");
+      if (session.prettyHost) rows += row("Target", S.escape(session.prettyHost));
       if (session.expiresAt) rows += row("Expires", S.escape(runtimeClock(session.expiresAt)));
       actions =
         '<a class="btn btn-primary btn-block" href="' + S.escape(session.url) + '" target="_blank" rel="noopener noreferrer">' +
           S.icon("terminal") + "Open Terminal</a>" +
         '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
-      message = "The machine is ready. Open the terminal in a new tab, then submit its flag below.";
+      message = "The machine is ready. Open the root attack shell in a new tab, work against " +
+        (session.prettyHost ? session.prettyHost : "the target") + ", then submit its flag below.";
       kind = "ok";
     } else if (status === "failed") {
       rows = row("State", "Failed");

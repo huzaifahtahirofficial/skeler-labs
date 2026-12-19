@@ -6,3 +6,9 @@ protected mode. The ops key was left behind.
   redis-cli -h 127.0.0.1
   GET flag
   KEYS *
+
+The target address printed below resolves to this box's loopback,
+so you can swap it for 127.0.0.1 in any command.
+
+The cache runs under its own service account outside this shell's
+namespace, so the proof only comes back through redis.

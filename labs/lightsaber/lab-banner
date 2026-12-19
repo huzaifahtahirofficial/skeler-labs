@@ -14,6 +14,10 @@ Internal services refer to this machine as:
 
   printer.laserinternal.skeler
 
-This shell runs as the unprivileged analyst account. There are two
-proof files on the road to root: the solr proof in the feed account's
-home directory and the root proof in /root. Submit the root proof.
+The target address printed below also resolves to this box's
+loopback, so you can use either name in commands.
+
+This shell is root inside its own namespace; the host accounts and
+proofs live outside it. There are two proof files on the road to
+root: the solr proof in the feed account's home directory and the
+root proof in /root. Submit the root proof.

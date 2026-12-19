@@ -2,9 +2,9 @@
 # Skeler Labs - openline
 #
 # Seeds the per-session proof into an archived configuration outside the
-# operator's home, removes it from the environment, then starts the loopback
-# telnet line, the loopback ttyd terminal, and the public token gate under a
-# hard TTL.
+# operator's home, removes it from the environment, maps the per-session pretty
+# hostname to loopback, then starts the loopback telnet line and the public ttyd
+# terminal under a hard TTL.
 set -eu
 
 if [ -z "${LAB_FLAG:-}" ]; then
@@ -15,21 +15,30 @@ if ! printf '%s' "$LAB_FLAG" | grep -Eq '^SKLER\{[A-Za-z0-9_-]+\}$'; then
   echo "openline: LAB_FLAG has an invalid format" >&2
   exit 1
 fi
-if [ -z "${LAB_TOKEN:-}" ]; then
-  echo "openline: LAB_TOKEN is required" >&2
-  exit 1
-fi
-if ! printf '%s' "$LAB_TOKEN" | grep -Eq '^[0-9a-f]{32}$'; then
-  echo "openline: LAB_TOKEN has an invalid format" >&2
-  exit 1
-fi
 
-# The browser shell runs as analyst, separate from the telnet login, so the
-# proof is not readable from the terminal. It also lives outside the operator's
-# home in a 700 backup directory, so `ls` alone will not find it.
-SHELL_UID="$(id -u analyst)"
-SHELL_GID="$(id -g analyst)"
+LAB_INTERNAL_IP="${LAB_INTERNAL_IP:-10.20.1.15}"
+LAB_PRETTY_HOST="${LAB_PRETTY_HOST:-10-20-1-15.sslip.io}"
+case "$LAB_INTERNAL_IP" in
+  ""|*[!0-9.]*)
+    echo "openline: LAB_INTERNAL_IP has an invalid format" >&2
+    exit 1
+    ;;
+esac
+case "$LAB_PRETTY_HOST" in
+  ""|*[!A-Za-z0-9.-]*)
+    echo "openline: LAB_PRETTY_HOST has an invalid format" >&2
+    exit 1
+    ;;
+esac
+if ! grep -Fq " ${LAB_PRETTY_HOST}" /etc/hosts 2>/dev/null; then
+  printf '127.0.0.1 %s\n' "$LAB_PRETTY_HOST" >> /etc/hosts 2>/dev/null || true
+fi
+export LAB_INTERNAL_IP LAB_PRETTY_HOST
 
+# The browser shell starts from analyst in a root user namespace, separate from
+# the telnet login, so the proof is not readable from the terminal. It also
+# lives outside the operator's home in a 700 backup directory, so `ls` alone
+# will not find it.
 install -d -m 755 /var/backups
 install -d -m 700 -o operator -g operator /var/backups/.meridian
 printf '%s\n' "$LAB_FLAG" > /var/backups/.meridian/network_config.bak
@@ -67,7 +76,7 @@ fi
 
 # inetutils telnetd only speaks over a socket handed to it by an inetd, so
 # xinetd owns 127.0.0.1:2323 and forks telnetd per connection. The platform
-# only publishes 8080, and the token gate is the only route to the line.
+# only publishes 8080, where ttyd serves the root attack shell.
 (
   while :; do
     /usr/sbin/xinetd -dontfork -pidfile /tmp/xinetd.pid -f /etc/xinetd.conf \
@@ -75,13 +84,9 @@ fi
   done
 ) &
 
-(
-  setpriv --reuid="$SHELL_UID" --regid="$SHELL_GID" --init-groups \
-    ttyd -p 8081 -i 127.0.0.1 -W /usr/local/bin/lab-shell >/tmp/ttyd.log 2>&1
-) &
-
 wait_port 2323 || { cat /tmp/xinetd.err >&2; exit 1; }
-wait_port 8081 || { cat /tmp/ttyd.log >&2; exit 1; }
 
-exec setpriv --reuid="$SHELL_UID" --regid="$SHELL_GID" --init-groups \
-  timeout "${LAB_TTL_SECONDS:-3600}" node server.js
+# ttyd runs as root on the published port; lab-shell drops into the backing
+# lab account inside a root user namespace before handing over bash.
+exec timeout "${LAB_TTL_SECONDS:-3600}" \
+  ttyd -p 8080 -i 0.0.0.0 -W /usr/local/bin/lab-shell

@@ -26,6 +26,11 @@ type LabSession struct {
 	NorthflankServiceID string     `json:"-"`
 	NorthflankProjectID string     `json:"-"`
 	PublicURL           string     `json:"url,omitempty"`
+	// InternalIP and PrettyHost are derived from the session id by the HTTP
+	// layer. They are not stored in Postgres; the container receives the same
+	// values as LAB_INTERNAL_IP and LAB_PRETTY_HOST.
+	InternalIP          string     `json:"internalIp,omitempty"`
+	PrettyHost          string     `json:"prettyHost,omitempty"`
 	FlagSHA256          string     `json:"-"`
 	Region              string     `json:"region,omitempty"`
 	QueuePosition       int        `json:"queuePosition"`
@@ -560,23 +565,6 @@ func (s *Store) RuntimeImageBySlug(ctx context.Context, slug string) (string, er
 		return "", fmt.Errorf("runtime image: %w", err)
 	}
 	return image, nil
-}
-
-// RuntimeTokenRequiredBySlug reports whether sessions for this lab must carry a
-// per-session access token in their public URL. Terminal wrapper labs set it so
-// a copied slot URL cannot open somebody else's console.
-func (s *Store) RuntimeTokenRequiredBySlug(ctx context.Context, slug string) (bool, error) {
-	var required bool
-	err := s.pool.QueryRow(ctx, `
-		select runtime_token_required from labs
-		 where slug = $1 and is_active`, slug).Scan(&required)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	if err != nil {
-		return false, fmt.Errorf("runtime token requirement: %w", err)
-	}
-	return required, nil
 }
 
 // ExpireStaleQueuedSessions drops queue entries that never reached a slot, so

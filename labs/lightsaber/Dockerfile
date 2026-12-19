@@ -2,12 +2,17 @@
 #
 # Hard multi-stage terminal lab: PJL printer -> encrypted queued job -> gRPC
 # feed engine SSRF/gopher -> Solr Velocity RCE -> feed account -> nested build
-# container -> host root. ttyd and every internal service bind loopback only;
-# 8080 is the sole public listener, wrapped by the Node token gate.
+# container -> host root. ttyd serves a full root attack shell on 8080; every
+# internal service binds loopback behind it.
+#
+# The Go API derives a per-session pretty hostname (LAB_PRETTY_HOST) that the
+# entrypoint maps to loopback alongside printer.laserinternal.skeler. The shell
+# starts from analyst inside a root user namespace, so the host accounts and
+# proofs stay outside it.
 #
 # This image holds a shell, so it is Pro-tier: free Fly slots never run it.
 #
-# TTL: entrypoint.sh runs node under `timeout` (LAB_TTL_SECONDS, default 3600).
+# TTL: entrypoint.sh runs ttyd under `timeout` (LAB_TTL_SECONDS, default 3600).
 # On Fly, auto_destroy then deletes the Machine.
 
 FROM node:24-bookworm-slim
@@ -22,9 +27,9 @@ LABEL org.opencontainers.image.title="skeler-lab-lightsaber" \
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl file iproute2 less nano \
+      ca-certificates curl dnsutils file git iproute2 iputils-ping less nano \
       netcat-openbsd nmap openssh-client openssh-server passwd \
-      poppler-utils procps psmisc python3 python3-pip socat sshpass \
+      poppler-utils procps psmisc python3 python3-pip socat sshpass sudo \
  && curl -fsSL -o /usr/local/bin/ttyd \
       "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}/ttyd.x86_64" \
  && echo "${TTYD_SHA256}  /usr/local/bin/ttyd" | sha256sum -c - \
@@ -38,8 +43,6 @@ RUN apt-get update \
  && sed -i 's|file().append(lpath, data)  # write copy of nvram to disk|file().append(lpath, data.encode("latin-1"))  # write copy of nvram to disk|' /opt/PRET/pjl.py \
  && pip3 install --break-system-packages --no-cache-dir \
       grpcio grpcio-tools protobuf pycryptodome paramiko requests colorama \
- && apt-get purge -y curl \
- && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/*
 
 # Package postinst normally creates the privilege-separation account; make sure
@@ -49,8 +52,8 @@ RUN if ! getent passwd sshd >/dev/null; then \
     fi
 
 # Lab accounts. printer owns the PJL queue, solr owns the feed engine and its
-# proof, inner owns the nested build container tree, analyst is the browser
-# terminal account.
+# proof, inner owns the nested build container tree, analyst is the backing
+# account for the root shell.
 RUN groupadd --system printer \
  && useradd --system --gid printer --no-create-home --home-dir /opt/printer --shell /usr/sbin/nologin printer \
  && groupadd --system solr \
@@ -58,6 +61,12 @@ RUN groupadd --system printer \
  && groupadd --system inner \
  && useradd --system --gid inner --no-create-home --home-dir /srv/inner --shell /usr/sbin/nologin inner \
  && useradd -m -u 10002 -U -s /bin/bash analyst
+
+RUN printf '%s\n' \
+      'Defaults !requiretty' \
+      'analyst ALL=(ALL) NOPASSWD:ALL' \
+      > /etc/sudoers.d/lab \
+ && chmod 440 /etc/sudoers.d/lab
 
 # Strip setuid helpers so the analyst shell cannot use the leaked root
 # password locally.
@@ -107,12 +116,12 @@ RUN chmod 755 /root/clear.sh /usr/local/bin/sshpass /opt/lab/mgmt_sshd.py /opt/l
  && chmod 644 /opt/updates/files/*
 
 WORKDIR /app
-COPY package.json server.js entrypoint.sh ./
+COPY entrypoint.sh ./
 RUN chmod 755 entrypoint.sh
 
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:8080/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 ENTRYPOINT ["/app/entrypoint.sh"]
