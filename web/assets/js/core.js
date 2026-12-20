@@ -47,6 +47,8 @@
       '<circle cx="5.5" cy="6" r="2.3"/><circle cx="18.5" cy="18" r="2.3"/><path d="M7.8 6H14a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h6.2"/>',
     trophy:
       '<path d="M8 21h8M12 17v4"/><path d="M7 3h10v5a5 5 0 0 1-10 0V3Z"/><path d="M7 5H4v1.5A3.5 3.5 0 0 0 7.5 10M17 5h3v1.5A3.5 3.5 0 0 1 16.5 10"/>',
+    badge:
+      '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/>',
     book:
       '<path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2Z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>',
     download:
@@ -1445,8 +1447,9 @@
     });
   }
 
-  function shareWin(lab, result) {    const account = currentUser() || {};
-    const points = Number((result && result.pointsAwarded) || lab.points) || 0;
+  function shareWin(lab, result) {
+    const account = currentUser() || {};
+    const points = result ? Number(result.pointsAwarded) || 0 : Number(lab.points) || 0;
     const url = labShareURL(lab);
     const solvedTitle = labTitle(lab) || "a machine";
     const caption =

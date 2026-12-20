@@ -2518,6 +2518,7 @@ kbd {
 
 .badge-line svg { width: 13px; height: 13px; color: var(--red-bright); }
 .solved-panel p { margin-top: 5px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.solved-panel .btn { margin-top: 10px; }
 
 .flag-form { display: flex; flex-direction: column; gap: 7px; }
 

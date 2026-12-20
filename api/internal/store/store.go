@@ -19,7 +19,6 @@ import (
 
 var (
 	ErrNotFound      = errors.New("not found")
-	ErrAlreadySolved = errors.New("already solved")
 	ErrSlugTaken     = errors.New("slug already exists")
 	ErrFlagRequired  = errors.New("challenge flag required")
 	ErrFlagsRequired = errors.New("user and root flags required")
@@ -604,7 +603,8 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 
 // SubmitFlag validates one proof for a lab. Challenges carry a single flag;
 // hosted and download labs require the user flag first, then the root flag.
-// Only the root stage records the solve and awards points.
+// Only the root stage records the solve and awards points. A player may solve
+// an already-solved lab again; the repeat is accepted but awards no points.
 func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage string) (SubmitResult, error) {
 	var labID, labType, challengeHash, userHash, rootHash, hostedProvider, runtimeImage string
 	var points int
@@ -622,15 +622,12 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage stri
 		return SubmitResult{}, fmt.Errorf("flag lookup: %w", err)
 	}
 
-	var solved bool
+	var alreadySolved bool
 	if err := s.pool.QueryRow(ctx,
 		`select exists (select 1 from solves where client_id = $1 and lab_id = $2)`,
 		clientID, labID,
-	).Scan(&solved); err != nil {
+	).Scan(&alreadySolved); err != nil {
 		return SubmitResult{}, fmt.Errorf("solve check: %w", err)
-	}
-	if solved {
-		return SubmitResult{}, ErrAlreadySolved
 	}
 
 	matches := func(stored string) bool {
@@ -656,17 +653,26 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage stri
 		if !matches(hash) {
 			return SubmitResult{Correct: false, Stage: "single"}, nil
 		}
-		if _, err := s.pool.Exec(ctx, `
+		awarded := points
+		if alreadySolved {
+			awarded = 0
+		}
+		tag, err := s.pool.Exec(ctx, `
 			insert into solves (client_id, lab_id, points)
 			values ($1, $2, $3)
-			on conflict (client_id, lab_id) do nothing`, clientID, labID, points); err != nil {
+			on conflict (client_id, lab_id) do nothing`, clientID, labID, points)
+		if err != nil {
 			return SubmitResult{}, fmt.Errorf("record session solve: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			awarded = 0
+			alreadySolved = true
 		}
 		xp, err := s.totalXP(ctx, clientID)
 		if err != nil {
 			return SubmitResult{}, err
 		}
-		return SubmitResult{Correct: true, Stage: "single", Completed: true, PointsAwarded: points, XP: xp}, nil
+		return SubmitResult{Correct: true, Stage: "single", Completed: true, Already: alreadySolved, PointsAwarded: awarded, XP: xp}, nil
 	}
 
 	if labType == "challenge" {
@@ -676,17 +682,26 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage stri
 		if !matches(challengeHash) {
 			return SubmitResult{Correct: false, Stage: "single"}, nil
 		}
-		if _, err := s.pool.Exec(ctx, `
+		awarded := points
+		if alreadySolved {
+			awarded = 0
+		}
+		tag, err := s.pool.Exec(ctx, `
 			insert into solves (client_id, lab_id, points)
 			values ($1, $2, $3)
-			on conflict (client_id, lab_id) do nothing`, clientID, labID, points); err != nil {
+			on conflict (client_id, lab_id) do nothing`, clientID, labID, points)
+		if err != nil {
 			return SubmitResult{}, fmt.Errorf("record solve: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			awarded = 0
+			alreadySolved = true
 		}
 		xp, err := s.totalXP(ctx, clientID)
 		if err != nil {
 			return SubmitResult{}, err
 		}
-		return SubmitResult{Correct: true, Stage: "single", Completed: true, PointsAwarded: points, XP: xp}, nil
+		return SubmitResult{Correct: true, Stage: "single", Completed: true, Already: alreadySolved, PointsAwarded: awarded, XP: xp}, nil
 	}
 
 	if userHash == "" || rootHash == "" {
@@ -743,6 +758,10 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage stri
 		on conflict (client_id, lab_id, stage) do nothing`, clientID, labID); err != nil {
 		return SubmitResult{}, fmt.Errorf("record root flag: %w", err)
 	}
+	awarded := points
+	if alreadySolved {
+		awarded = 0
+	}
 	tag, err := tx.Exec(ctx, `
 		insert into solves (client_id, lab_id, points)
 		values ($1, $2, $3)
@@ -751,7 +770,8 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage stri
 		return SubmitResult{}, fmt.Errorf("record solve: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return SubmitResult{}, ErrAlreadySolved
+		awarded = 0
+		alreadySolved = true
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return SubmitResult{}, fmt.Errorf("commit root flag: %w", err)
@@ -761,7 +781,7 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage stri
 	if err != nil {
 		return SubmitResult{}, err
 	}
-	return SubmitResult{Correct: true, Stage: "root", Completed: true, PointsAwarded: points, XP: xp}, nil
+	return SubmitResult{Correct: true, Stage: "root", Completed: true, Already: alreadySolved, PointsAwarded: awarded, XP: xp}, nil
 }
 
 func (s *Store) totalXP(ctx context.Context, clientID string) (int, error) {

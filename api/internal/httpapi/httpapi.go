@@ -701,10 +701,6 @@ func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := a.store.SubmitFlag(ctx, slug, cid, body.Flag, body.Stage)
-	if errors.Is(err, store.ErrAlreadySolved) {
-		writeError(w, http.StatusConflict, "already_solved", "This lab is already solved for your client.")
-		return
-	}
 	if errors.Is(err, store.ErrFlagsMissing) {
 		writeError(w, http.StatusConflict, "flags_missing", "This lab's flags have not been configured yet.")
 		return
@@ -745,6 +741,9 @@ func (a *API) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 	case result.Stage == "root":
 		message = "Root flag accepted. Lab cleared."
+	}
+	if result.Completed && result.Already {
+		message = "Flag accepted. Lab already solved — no additional XP awarded."
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

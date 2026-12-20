@@ -123,25 +123,26 @@
     if (access.state !== "open") {
       return '<a class="btn" href="#access">' + S.icon(access.icon) + S.escape(access.label) + "</a>";
     }
-    if (lab.runnable && !lab.solved) {
-      return '<a class="btn btn-primary" href="#access">' + S.icon("terminal") + "Start lab</a>";
+    if (lab.runnable) {
+      return '<a class="btn btn-primary" href="#access">' + S.icon("terminal") +
+        (lab.solved ? "Replay lab" : "Start lab") + "</a>";
     }
     if (lab.labType === "download") {
       return '<button class="btn btn-primary" type="button" data-download>' +
         S.icon("download") + "Download</button>";
     }
-    if (lab.labType === "hosted" && lab.hosted && !lab.runnable) {
+    if (lab.labType === "hosted" && lab.hosted) {
       return '<a class="btn btn-primary" href="' + S.escape(lab.hosted.url) + '" target="_blank" rel="noopener noreferrer">' +
         S.icon("external") + "Launch</a>";
     }
-    if (lab.labType === "challenge" && !lab.solved) {
-      return '<a class="btn btn-primary" href="#access">' + S.icon("flag") + "Submit flag</a>";
+    if (lab.labType === "challenge") {
+      return '<a class="btn ' + (lab.solved ? "" : "btn-primary") + '" href="#access">' +
+        S.icon("flag") + (lab.solved ? "Replay challenge" : "Submit flag") + "</a>";
     }
-    if (lab.labType !== "challenge" && !lab.solved) {
-      return '<a class="btn btn-primary" href="#access">' + S.icon("flag") +
-        (lab.userSolved ? "Submit root flag" : "Submit flags") + "</a>";
+    if (!lab.solved) {
+      return '<a class="btn btn-primary" href="#access">' + S.icon("flag") + "Submit flags</a>";
     }
-    return '<a class="btn" href="/labs">' + S.icon("layers") + "Catalog</a>";
+    return '<a class="btn" href="#access">' + S.icon("flag") + "Replay flags</a>";
   }
 
   function rateCard(lab) {
@@ -280,7 +281,10 @@
           (points
             ? S.formatXP(points) + " recorded against your account."
             : "This delivery type carries no XP, but it counts toward catalog clearance.") +
+          " Re-solving is open for practice and awards no additional XP." +
         "</p>" +
+        '<button class="btn btn-primary btn-block" type="button" data-view-cert>' +
+          S.icon("badge") + "View completion card</button>" +
       "</div>"
     );
   }
@@ -403,7 +407,7 @@
         '<input class="flag-input" id="flag" name="flag" type="text" placeholder="SKLER{...}" ' +
           'autocomplete="off" spellcheck="false" required>' +
         '<button class="btn btn-primary btn-block" type="submit">' + S.icon("flag") + "Submit flag</button>" +
-        '<p class="form-hint">Eight attempts per minute. One solve per account.</p>' +
+        '<p class="form-hint">Eight attempts per minute. Extra solves award no additional XP.</p>' +
         '<div class="form-msg" data-flag-msg role="status"></div>' +
       "</form>"
     );
@@ -411,30 +415,37 @@
 
   // Dual-stage panel for hosted and download labs. The user flag records a
   // partial solve; only the root flag closes the lab and records the solve.
-  function flagPanel(lab) {
+  function flagPanel(lab, replay) {
     if (!lab.flagsReady) {
       return accessNote("alert",
         "<strong>Flags pending.</strong> An administrator has not configured the user and root flags for this lab yet.");
     }
     const userDone = Boolean(lab.userSolved);
     const rootDone = Boolean(lab.rootSolved);
+    const showUserForm = replay || !userDone;
+    const rootLocked = !replay && !userDone;
+    const showRootForm = replay || (userDone && !rootDone);
     return (
       '<div class="flag-stages">' +
         '<div class="flag-stage' + (userDone ? " is-done" : "") + '">' +
           stageHead("01", "User flag", userDone, false) +
-          (userDone
-            ? '<p class="stage-note">Recorded. The root stage is open.</p>'
-            : stageForm("user", "User flag", "SKLER{user...}")) +
+          (showUserForm
+            ? stageForm("user", "User flag", "SKLER{user...}")
+            : '<p class="stage-note">Recorded. The root stage is open.</p>') +
         "</div>" +
-        '<div class="flag-stage' + (userDone ? "" : " is-locked") + (rootDone ? " is-done" : "") + '">' +
-          stageHead("02", "Root flag", rootDone, !userDone) +
-          (rootDone
-            ? '<p class="stage-note">Accepted. This lab is solved.</p>'
-            : userDone
-              ? stageForm("root", "Root flag", "SKLER{root...}") +
-                '<p class="form-hint">The root flag closes the lab and records the solve.</p>'
-              : '<p class="stage-note">' + S.icon("lock") +
-                " Capture the user flag before attempting root.</p>") +
+        '<div class="flag-stage' + (rootLocked ? " is-locked" : "") + (rootDone ? " is-done" : "") + '">' +
+          stageHead("02", "Root flag", rootDone, rootLocked) +
+          (showRootForm
+            ? stageForm("root", "Root flag", "SKLER{root...}") +
+              '<p class="form-hint">' +
+                (replay
+                  ? "Re-solving awards no additional XP."
+                  : "The root flag closes the lab and records the solve.") +
+              "</p>"
+            : rootLocked
+              ? '<p class="stage-note">' + S.icon("lock") +
+                " Capture the user flag before attempting root.</p>"
+              : "") +
         "</div>" +
       "</div>"
     );
@@ -799,7 +810,7 @@
             "Set <code>labs.download_url</code> to your hosted file to go live — the button switches automatically.");
         }
 
-        action += lab.solved ? solvedPanel(lab) : flagPanel(lab);
+        action += (lab.solved ? solvedPanel(lab) : "") + flagPanel(lab, lab.solved);
 
         action +=
           '<figure class="access-sticker">' +
@@ -819,18 +830,17 @@
         row("Solves", S.formatCount(lab.solves));
 
       if (open) {
-        if (lab.solved) {
-          action = solvedPanel(lab);
-        } else if (runnable) {
-          action = runtimePanel() + sessionFlagForm();
+        if (runnable) {
+          action = (lab.solved ? solvedPanel(lab) : "") + runtimePanel() + sessionFlagForm();
         } else {
           action =
+            (lab.solved ? solvedPanel(lab) : "") +
             '<a class="btn btn-primary btn-block" href="' + S.escape(lab.hosted.url) + '" ' +
               'target="_blank" rel="noopener noreferrer">' +
               S.icon("external") + "Launch environment</a>" +
             accessNote("globe",
               "Runs on a third-party public instance. Nothing is hosted by Skeler and no data you enter is stored by us.") +
-            flagPanel(lab);
+            flagPanel(lab, lab.solved);
         }
       }
     } else if (lab.labType === "challenge") {
@@ -844,15 +854,12 @@
         row("Solves", S.formatCount(lab.solves));
 
       if (open) {
-        if (lab.solved) {
-          action = solvedPanel(lab);
-        } else if (!lab.flagsReady) {
-          action = (lab.runnable ? runtimePanel() : "") +
+        action = lab.solved ? solvedPanel(lab) : "";
+        if (!lab.flagsReady) {
+          action += (lab.runnable ? runtimePanel() : "") +
             accessNote("alert", "<strong>Flag pending.</strong> An administrator has not configured this challenge yet.");
         } else {
-          action =
-            (lab.runnable ? runtimePanel() : "") +
-            sessionFlagForm();
+          action += (lab.runnable ? runtimePanel() : "") + sessionFlagForm();
         }
       }
     }
@@ -999,6 +1006,12 @@
   function bindAside(lab) {
     bindDownload(asideEl, lab);
 
+    asideEl.querySelectorAll("[data-view-cert]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        S.shareWin(lab, { pointsAwarded: Number(lab.points) || 0 });
+      });
+    });
+
     asideEl.querySelectorAll("[data-flag-form]").forEach(function (form) {
       form.addEventListener("submit", async function (event) {
         event.preventDefault();
@@ -1030,7 +1043,14 @@
             showFlagMessage(msg, "ok",
               (result.message || "Flag accepted.") +
               (xp ? " +" + xp + " XP · " + S.formatCount(result.xp) + " XP total." : ""));
-            S.toast(xp ? "Lab solved — " + S.formatXP(xp) + " awarded." : "Flag accepted — lab solved.", "ok");
+            S.toast(
+              xp
+                ? "Lab solved — " + S.formatXP(xp) + " awarded."
+                : result.already
+                  ? "Flag accepted — re-solved with no extra XP."
+                  : "Flag accepted — lab solved.",
+              "ok"
+            );
             if (lab.runnable) {
               // A solved lab should not keep one of the three Fly slots busy.
               // The reaper is the backstop if this best-effort stop is lost.
