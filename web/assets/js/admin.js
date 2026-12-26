@@ -29,6 +29,7 @@
     ["Linux", "Linux"],
     ["Windows", "Windows"],
     ["Advance Labs", "Advance Labs"],
+    ["Enterprise Environments", "Enterprise Environments"],
   ];
   const SYSTEMS = [
     ["web", "Web"],

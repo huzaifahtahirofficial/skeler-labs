@@ -284,6 +284,27 @@ var (
 	validSort  = map[string]bool{"newest": true, "points": true, "rating": true, "az": true}
 )
 
+// canonicalCategory maps input onto the fixed lab category list. The second
+// return is false when the value is not a known category.
+func canonicalCategory(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "web":
+		return "Web", true
+	case "network":
+		return "Network", true
+	case "linux":
+		return "Linux", true
+	case "windows":
+		return "Windows", true
+	case "advance", "advance labs", "advance-labs":
+		return "Advance Labs", true
+	case "enterprise", "enterprise environments", "enterprise-environments":
+		return "Enterprise Environments", true
+	default:
+		return "", false
+	}
+}
+
 func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		writeError(w, http.StatusNotFound, "not_found", "Unknown endpoint.")
@@ -472,6 +493,7 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 		Type:       strings.ToLower(strings.TrimSpace(q.Get("type"))),
 		Difficulty: strings.ToLower(strings.TrimSpace(q.Get("difficulty"))),
 		OS:         strings.ToLower(strings.TrimSpace(q.Get("os"))),
+		Category:   strings.TrimSpace(q.Get("category")),
 		Query:      strings.TrimSpace(q.Get("q")),
 		Track:      strings.TrimSpace(q.Get("track")),
 		Month:      strings.TrimSpace(q.Get("month")),
@@ -480,6 +502,16 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 		Offset:     clampInt(q.Get("offset"), 0, 0, 100000),
 		ClientID:   clientID(r),
 		Admin:      admin,
+	}
+
+	if filter.Category != "" {
+		canonical, ok := canonicalCategory(filter.Category)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "invalid_category",
+				"category must be Web, Network, Linux, Windows, Advance Labs or Enterprise Environments.")
+			return
+		}
+		filter.Category = canonical
 	}
 
 	switch {

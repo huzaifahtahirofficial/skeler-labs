@@ -160,6 +160,29 @@ func TestAdvanceLabsIsSeparateSubscription(t *testing.T) {
 	}
 }
 
+func TestEnterpriseEnvironmentsUsesAdvanceSubscription(t *testing.T) {
+	now := time.Now().UTC()
+	lab := store.Lab{AccessTier: "free", Category: "Enterprise Environments", ReleaseAt: now.Add(-time.Hour), PublicOpen: true}
+
+	for _, plan := range []string{"free", "pro", "squad", "premium"} {
+		lab.ApplyAccess(now, plan, false)
+		if lab.Access == nil || lab.Access.State != "locked" {
+			t.Fatalf("plan %q should be locked out of Enterprise Environments, got %+v", plan, lab.Access)
+		}
+		if lab.Access.Tier != "advance" {
+			t.Fatalf("enterprise environment should report tier advance, got %+v", lab.Access)
+		}
+	}
+
+	lab.ApplyAccess(now, "advance", false)
+	if lab.Access == nil || lab.Access.State != "open" {
+		t.Fatalf("advance plan should open an Enterprise Environments lab, got %+v", lab.Access)
+	}
+	if lab.PubliclyOpen(now) {
+		t.Fatal("Enterprise Environments payload must never be downloadable without a ticket")
+	}
+}
+
 func TestDownloadTicketCarriesAdvancePlan(t *testing.T) {
 	a := ticketAPI()
 	ticket := a.signDownloadTicket("lightsaber", "c", "advance", false, time.Now().Add(time.Minute))

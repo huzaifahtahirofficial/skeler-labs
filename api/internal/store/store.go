@@ -102,6 +102,7 @@ type LabFilter struct {
 	Type       string
 	Difficulty string
 	OS         string
+	Category   string
 	Query      string
 	Track      string
 	// Month filters by UTC calendar month in "YYYY-MM" form.
@@ -135,6 +136,10 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 	if f.OS != "" {
 		args = append(args, f.OS)
 		where = append(where, fmt.Sprintf("l.os = $%d", len(args)))
+	}
+	if f.Category != "" {
+		args = append(args, f.Category)
+		where = append(where, fmt.Sprintf("lower(l.category) = lower($%d)", len(args)))
 	}
 	if f.Month != "" {
 		args = append(args, f.Month+"-01")

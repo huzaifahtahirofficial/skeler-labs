@@ -129,11 +129,18 @@ type Lab struct {
 	flagsReady     bool
 }
 
+// isAdvanceCategory reports whether a category belongs to the separate
+// Advance Labs subscription. Enterprise Environments rebuilds big-tech
+// architectures and is bundled into the same paid tier.
+func isAdvanceCategory(category string) bool {
+	return category == "Advance Labs" || category == "Enterprise Environments"
+}
+
 // PubliclyOpen reports whether the lab is downloadable without credentials.
 // Premium labs never are: they always need a signed ticket, even when the
 // operator has opened them early for subscribers.
 func (l *Lab) PubliclyOpen(now time.Time) bool {
-	if l.AccessTier == "premium" || l.Category == "Advance Labs" {
+	if l.AccessTier == "premium" || isAdvanceCategory(l.Category) {
 		return false
 	}
 	if l.PublicOpen {
@@ -166,7 +173,7 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 	if tier != "premium" {
 		tier = "free"
 	}
-	advanceLabs := l.Category == "Advance Labs"
+	advanceLabs := isAdvanceCategory(l.Category)
 	if advanceLabs {
 		tier = "advance"
 	}

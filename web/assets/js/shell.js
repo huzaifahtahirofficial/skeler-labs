@@ -88,6 +88,15 @@
               '<span class="nav-badge" data-count-challenge>—</span>' +
             "</a>" +
           "</nav>" +
+          '<nav class="nav-group" aria-label="Programs">' +
+            '<span class="nav-label">Programs</span>' +
+            '<a class="nav-item" data-nav="advance-labs" href="/advance-labs">' +
+              S.icon("terminal") + "<span>Advance Labs</span>" +
+            "</a>" +
+            '<a class="nav-item" data-nav="enterprise-environments" href="/enterprise-environments">' +
+              S.icon("building") + "<span>Enterprise Environments</span>" +
+            "</a>" +
+          "</nav>" +
           (adminLink
             ? '<nav class="nav-group" aria-label="Administration">' +
                 '<span class="nav-label">Administration</span>' + adminLink +
@@ -180,6 +189,8 @@
         '<a href="/about">Manual</a>' +
         '<a href="/roadmap">Roadmap</a>' +
         '<a href="/tracks">Modules</a>' +
+        '<a href="/advance-labs">Advance Labs</a>' +
+        '<a href="/enterprise-environments">Enterprise Environments</a>' +
         '<a href="/universities">Universities</a>' +
         '<a href="/account">Account</a>' +
         '<a href="/leaderboard">Leaderboard</a>' +

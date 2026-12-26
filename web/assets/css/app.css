@@ -8103,3 +8103,120 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .pf-stat:nth-child(odd) { border-left: 0; }
   .pf-stat:nth-child(n + 3) { border-top: 1px solid var(--line-soft); }
 }
+
+/* -------------------------------------------------------------- blueprints */
+.blueprint-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.blueprint-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(360px 140px at 100% 0%, rgba(229, 27, 35, 0.07), transparent 68%),
+    var(--surface);
+  box-shadow: var(--raise);
+}
+
+.blueprint-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.blueprint-code {
+  color: var(--red-bright);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.blueprint-glyph {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #0a0a0f;
+  color: var(--red-bright);
+}
+
+.blueprint-glyph svg { width: 15px; height: 15px; }
+
+.blueprint-tag {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.blueprint-card h3 { font-size: 16px; }
+.blueprint-card > p { color: var(--muted); font-size: 12px; line-height: 1.6; }
+
+.blueprint-layers {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.blueprint-layers li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.blueprint-layers li::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--red-bright);
+}
+
+.blueprint-layers li + li { border-top: 1px solid var(--line-soft); }
+
+.blueprint-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.blueprint-state {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 1180px) {
+  .blueprint-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .blueprint-grid { grid-template-columns: 1fr; }
+}

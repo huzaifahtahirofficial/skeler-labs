@@ -68,7 +68,7 @@
       return {
         key: "premium",
         label: "Advance Labs active",
-        note: "Advanced Linux-environment labs are unlocked. Billed separately from Pro and Squad.",
+        note: "Advance Labs and Enterprise Environments are unlocked. Billed separately from Pro and Squad.",
         expiry: expires || "",
       };
     }
@@ -188,7 +188,7 @@
       '<div class="tier-grid">' + tierCard("free") + tierCard("pro") + tierCard("squad") + tierCard("advance") + "</div>" +
       '<p class="plan-note">' + S.icon("info") +
         "One membership per account. Advance Labs is a separate subscription for advanced Linux-environment labs and " +
-        "does not unlock Pro labs; Pro and Squad do not unlock Advance Labs. " +
+        "Enterprise Environments (big-tech architecture copies), and does not unlock Pro labs; Pro and Squad do not unlock Advance Labs. " +
         "Squad codes go to friends at sign-up and each grants 30 days of Pro. " +
         "US or Canada operators get 7 days of Pro free by verifying a phone number. " +
         "Receipt screenshots are deleted after three business days; refunds are only possible within 48 hours." +

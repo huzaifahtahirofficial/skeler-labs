@@ -358,23 +358,14 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	}
 	p.ReleaseDate = releaseAt.Format("2006-01-02")
 
-	// category was free text historically; the standard fixes it to four
-	// canonical domains so the catalog filters stay meaningful.
-	switch strings.ToLower(p.Category) {
-	case "":
+	// category was free text historically; the standard fixes it to the
+	// canonical domain list so the catalog filters stay meaningful.
+	if p.Category == "" {
 		p.Category = "Web"
-	case "web":
-		p.Category = "Web"
-	case "network":
-		p.Category = "Network"
-	case "linux":
-		p.Category = "Linux"
-	case "windows":
-		p.Category = "Windows"
-	case "advance", "advance labs", "advance-labs":
-		p.Category = "Advance Labs"
-	default:
-		return store.AdminLabInput{}, "Category must be Web, Network, Linux, Windows or Advance Labs."
+	} else if category, ok := canonicalCategory(p.Category); ok {
+		p.Category = category
+	} else {
+		return store.AdminLabInput{}, "Category must be Web, Network, Linux, Windows, Advance Labs or Enterprise Environments."
 	}
 
 	switch p.LabType {

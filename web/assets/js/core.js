@@ -619,9 +619,10 @@
     const meta = ACCESS_META[state] || ACCESS_META.open;
     const tier = (access && access.tier) || (lab && lab.accessTier) || "free";
     const advanceLocked = state === "locked" && tier === "advance";
+    const enterpriseLocked = advanceLocked && lab && lab.category === "Enterprise Environments";
     return {
       state: state,
-      label: advanceLocked ? "Advance Labs" : meta.label,
+      label: enterpriseLocked ? "Enterprise Environments" : advanceLocked ? "Advance Labs" : meta.label,
       icon: meta.icon,
       note: advanceLocked ? "Advance Labs subscription required" : meta.note,
       tier: tier,
@@ -696,7 +697,7 @@
     features: [
       "Advanced Linux-environment labs on drop day",
       "Separate subscription, independent of Pro and Squad",
-      "Full access to every lab in the Advance Labs category",
+      "Full access to the Advance Labs and Enterprise Environments categories",
       "Activated on this account — cancel any time",
     ],
     paymentTill: "860008826",
@@ -965,7 +966,9 @@
     const value = typeof lab === "string" ? lab : lab && lab.slug;
     if (!value) throw new Error("Unknown lab.");
     const premium = typeof lab === "object" && lab &&
-      (lab.accessTier === "premium" || lab.category === "Advance Labs");
+      (lab.accessTier === "premium" ||
+        lab.category === "Advance Labs" ||
+        lab.category === "Enterprise Environments");
     try {
       const data = await api("/api/labs/" + encodeURIComponent(value) + "/download-ticket", {
         method: "POST",

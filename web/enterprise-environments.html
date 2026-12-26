@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Enterprise Environments · Skeler Labs</title>
+  <meta name="description" content="Enterprise Environments — lab replicas of the architectures run at large technology companies: cloud control planes, service meshes, identity fabrics, data platforms and build pipelines.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://skeler-labs-api-skully.onrender.com" crossorigin>
+  <link rel="dns-prefetch" href="https://skeler-labs-api-skully.onrender.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=53">
+</head>
+<body>
+  <main class="page" id="page" data-program-category="Enterprise Environments">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Programs <span class="slash">/</span> Enterprise Environments</div>
+        <h1>Big-tech architecture, rebuilt as a target.</h1>
+        <p class="page-sub">
+          Training environments modelled on the production architectures inside large technology
+          companies — cloud control planes, service meshes, identity fabrics, data platforms and
+          build pipelines. Each one copies the layers and trust boundaries, not just the service names.
+        </p>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="/labs"><span data-icon="layers"></span>Full catalog</a>
+        <a class="btn btn-primary" data-advance-link href="/upgrade">
+          <span data-icon="key"></span><span data-advance-cta-label>Get Advance Labs</span>
+        </a>
+      </div>
+    </div>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Blueprints <span class="slash">/</span> Architecture copies</div>
+          <h2>What the environments copy</h2>
+        </div>
+        <span class="results-meta">Edge → identity → services → data</span>
+      </div>
+      <div class="blueprint-grid">
+        <article class="blueprint-card">
+          <div class="blueprint-top">
+            <span class="blueprint-code">ENV-01</span>
+            <span class="blueprint-glyph" data-icon="server"></span>
+          </div>
+          <div class="blueprint-tag">Cloud / IAM</div>
+          <h3>Cloud control plane</h3>
+          <p>Multi-account cloud estate with metadata services, workload identity and a permissive trust boundary between tenants.</p>
+          <ol class="blueprint-layers">
+            <li>Edge gateway</li>
+            <li>Workload IAM</li>
+            <li>Serverless jobs</li>
+            <li>Object store</li>
+          </ol>
+          <div class="blueprint-foot">
+            <span class="chip">Training replica</span>
+            <span class="blueprint-state">Blueprint</span>
+          </div>
+        </article>
+
+        <article class="blueprint-card">
+          <div class="blueprint-top">
+            <span class="blueprint-code">ENV-02</span>
+            <span class="blueprint-glyph" data-icon="layers"></span>
+          </div>
+          <div class="blueprint-tag">Kubernetes / Mesh</div>
+          <h3>Service mesh east-west</h3>
+          <p>Microservice fleet behind an ingress tier with weak mTLS policy and an internal admin plane on the east-west network.</p>
+          <ol class="blueprint-layers">
+            <li>Ingress tier</li>
+            <li>Service mesh</li>
+            <li>Internal APIs</li>
+            <li>Secret store</li>
+          </ol>
+          <div class="blueprint-foot">
+            <span class="chip">Training replica</span>
+            <span class="blueprint-state">Blueprint</span>
+          </div>
+        </article>
+
+        <article class="blueprint-card">
+          <div class="blueprint-top">
+            <span class="blueprint-code">ENV-03</span>
+            <span class="blueprint-glyph" data-icon="fingerprint"></span>
+          </div>
+          <div class="blueprint-tag">Directory / Mail / PKI</div>
+          <h3>Corporate identity fabric</h3>
+          <p>Directory, DNS and mail services copied from a large enterprise HQ with delegation paths, relay rules and an internal certificate authority.</p>
+          <ol class="blueprint-layers">
+            <li>DNS</li>
+            <li>Directory</li>
+            <li>Mail relay</li>
+            <li>Internal PKI</li>
+          </ol>
+          <div class="blueprint-foot">
+            <span class="chip">Training replica</span>
+            <span class="blueprint-state">Blueprint</span>
+          </div>
+        </article>
+
+        <article class="blueprint-card">
+          <div class="blueprint-top">
+            <span class="blueprint-code">ENV-04</span>
+            <span class="blueprint-glyph" data-icon="database"></span>
+          </div>
+          <div class="blueprint-tag">Data / Queues</div>
+          <h3>Streaming data platform</h3>
+          <p>Event ingestion, queue workers and an analytics warehouse where pipeline credentials cross producer and consumer zones.</p>
+          <ol class="blueprint-layers">
+            <li>Ingest API</li>
+            <li>Event queue</li>
+            <li>Warehouse</li>
+            <li>Batch jobs</li>
+          </ol>
+          <div class="blueprint-foot">
+            <span class="chip">Training replica</span>
+            <span class="blueprint-state">Blueprint</span>
+          </div>
+        </article>
+
+        <article class="blueprint-card">
+          <div class="blueprint-top">
+            <span class="blueprint-code">ENV-05</span>
+            <span class="blueprint-glyph" data-icon="box"></span>
+          </div>
+          <div class="blueprint-tag">CI/CD / Registry</div>
+          <h3>Container supply chain</h3>
+          <p>Build runners, artifact registry and deployment controllers — a poisoned pipeline shipping into a production namespace.</p>
+          <ol class="blueprint-layers">
+            <li>Source</li>
+            <li>Build runner</li>
+            <li>Registry</li>
+            <li>Deploy controller</li>
+          </ol>
+          <div class="blueprint-foot">
+            <span class="chip">Training replica</span>
+            <span class="blueprint-state">Blueprint</span>
+          </div>
+        </article>
+
+        <article class="blueprint-card">
+          <div class="blueprint-top">
+            <span class="blueprint-code">ENV-06</span>
+            <span class="blueprint-glyph" data-icon="globe"></span>
+          </div>
+          <div class="blueprint-tag">Edge / Proxy</div>
+          <h3>Edge and CDN shield</h3>
+          <p>Reverse proxies, cache tiers and origin shielding with routing and header-trust bugs inherited from real edge deployments.</p>
+          <ol class="blueprint-layers">
+            <li>CDN edge</li>
+            <li>Reverse proxy</li>
+            <li>Cache tier</li>
+            <li>Origin shield</li>
+          </ol>
+          <div class="blueprint-foot">
+            <span class="chip">Training replica</span>
+            <span class="blueprint-state">Blueprint</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Published <span class="slash">/</span> Enterprise Environments</div>
+          <h2>Live environments <span class="count" data-enterprise-count>—</span></h2>
+        </div>
+        <span class="results-meta" data-enterprise-meta aria-live="polite">Loading environments…</span>
+      </div>
+      <div data-enterprise-results>
+        <div class="lab-grid">
+          <div class="skel" style="height:312px"></div>
+          <div class="skel" style="height:312px"></div>
+          <div class="skel" style="height:312px"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pro-strip" aria-labelledby="enterprise-plan-title">
+      <div class="pro-strip-copy">
+        <div class="eyebrow">Access <span class="slash">/</span> Advance Labs</div>
+        <h2 id="enterprise-plan-title">Enterprise Environments are part of Advance Labs.</h2>
+        <p data-advance-tagline>The Advance Labs subscription opens both the Advance Labs and Enterprise Environments collections. Pro and Squad include neither.</p>
+        <ul class="pro-features" data-advance-features>
+          <li><span data-icon="check"></span>Every Enterprise Environments blueprint</li>
+          <li><span data-icon="check"></span>Every lab in the Advance Labs category</li>
+          <li><span data-icon="check"></span>Separate subscription, independent of Pro and Squad</li>
+          <li><span data-icon="check"></span>Activated on this account — cancel any time</li>
+        </ul>
+      </div>
+      <div class="pro-strip-buy">
+        <span class="pro-price" data-advance-price>PKR 2,000</span>
+        <span class="pro-period" data-advance-period>per month</span>
+        <a class="btn btn-primary btn-block" data-advance-link href="/upgrade">
+          <span data-icon="key"></span><span data-advance-cta-label>Get Advance Labs</span>
+        </a>
+        <p class="form-hint">
+          Voucher · QR · Till <strong data-advance-till>860008826</strong> — attach the receipt
+          screenshot on the upgrade page for verification.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2>How the environments are built</h2></div>
+      <div class="manual-grid">
+        <article class="card manual-card">
+          <h3><span data-icon="shield"></span>Copied trust boundaries</h3>
+          <p>Each environment reproduces the layers and mistakes of a real architecture — routing, identity, secrets and data flow — so the attack path follows the design, not an arbitrary puzzle.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="server"></span>Isolated per session</h3>
+          <p>Environments run in disposable lab containers scoped to your session. Nothing carries over between operators and teardown is immediate.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="key"></span>Unlocked with Advance Labs</h3>
+          <p>Enterprise Environments live beside the Advance Labs category under the same separate subscription. Pro and Squad accounts do not open them.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js?v=34"></script>
+  <script src="assets/js/shell.js?v=26"></script>
+  <script src="assets/js/enterprise-environments.js?v=1"></script>
+</body>
+</html>

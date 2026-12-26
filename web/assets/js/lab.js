@@ -304,6 +304,8 @@
     const access = S.accessMeta(lab);
     const drop = dropLabel(access);
     const isAdvance = access.tier === "advance";
+    const isEnterprise = isAdvance && lab && lab.category === "Enterprise Environments";
+    const advancedName = isEnterprise ? "Enterprise Environments" : "Advance Labs";
     const pro = S.proPlan();
     const plan = isAdvance
       ? (S.planBySlug("advance") || { name: "Advance Labs", pricePkr: 2000, periodDays: 30 })
@@ -331,17 +333,22 @@
           '<div class="gate-head">' +
             '<span class="gate-icon">' + S.icon("lock") + "</span>" +
             (isAdvance
-              ? "<div><strong>Advance Labs</strong><span>Separate subscription required</span></div>"
+              ? "<div><strong>" + advancedName + "</strong><span>Separate subscription required</span></div>"
               : "<div><strong>Subscriber lab</strong><span>Active membership required</span></div>") +
           "</div>" +
           "<p>" + (isAdvance
-            ? "This advanced Linux-environment lab is part of Advance Labs. The Advance Labs subscription opens it, billed separately from Pro and Squad."
+            ? (isEnterprise
+              ? "This environment copies a big-tech architecture and is part of Enterprise Environments. The Advance Labs subscription opens it, billed separately from Pro and Squad."
+              : "This advanced Linux-environment lab is part of Advance Labs. The Advance Labs subscription opens it, billed separately from Pro and Squad.")
             : "This drop is held back for subscribers. A membership opens it for good, along with the retired premium archive.") + "</p>" +
           priceLine +
           '<ul class="gate-list">' +
             (isAdvance
-              ? "<li>" + S.icon("terminal") + "Advanced Linux-environment labs on drop day</li>" +
-                "<li>" + S.icon("layers") + "Every lab in the Advance Labs category</li>" +
+              ? "<li>" + S.icon(isEnterprise ? "building" : "terminal") +
+                (isEnterprise
+                  ? "Every Enterprise Environments blueprint"
+                  : "Advanced Linux-environment labs on drop day") + "</li>" +
+                "<li>" + S.icon("layers") + "Every Advance Labs and Enterprise Environments lab</li>" +
                 "<li>" + S.icon("key") + "Hints and artifacts included with the lab</li>"
               : "<li>" + S.icon("clock") + "New free labs before they go public</li>" +
                 "<li>" + S.icon("layers") + "Every old premium lab, permanently unlocked</li>" +
