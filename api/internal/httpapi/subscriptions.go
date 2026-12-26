@@ -33,13 +33,17 @@ func (a *API) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request) {
 	items := make([]store.AdminUser, 0, len(users))
 	stats := subscriptionStats{}
 	for _, user := range users {
-		if user.Plan != "premium" {
+		if user.Plan != "premium" && user.PlanTier == "free" {
 			continue
 		}
 		items = append(items, user)
-		if user.Premium(now) {
+		if user.Tier(now) != "free" {
 			stats.Active++
-			if user.PlanExpiresAt != nil && user.PlanExpiresAt.Before(now.AddDate(0, 0, 7)) {
+			expires := user.PlanExpiresAt
+			if user.SubscriptionEndsAt != nil {
+				expires = user.SubscriptionEndsAt
+			}
+			if expires != nil && expires.Before(now.AddDate(0, 0, 7)) {
 				stats.Expiring++
 			}
 		} else {
@@ -53,19 +57,21 @@ func (a *API) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleAdminGrantSubscription gives an account Pro access for N months.
+// handleAdminGrantSubscription gives an account paid access for N months.
 func (a *API) handleAdminGrantSubscription(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		UserID string `json:"userId"`
 		Months int    `json:"months"`
+		Tier   string `json:"tier"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with userId and months.")
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with userId, months and tier.")
 		return
 	}
 	body.UserID = strings.TrimSpace(body.UserID)
+	body.Tier = strings.ToLower(strings.TrimSpace(body.Tier))
 	if !uuidPattern.MatchString(body.UserID) {
 		writeError(w, http.StatusBadRequest, "invalid_user", "Choose an account to grant access.")
 		return
@@ -74,11 +80,15 @@ func (a *API) handleAdminGrantSubscription(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusUnprocessableEntity, "invalid_months", "Grant between 1 and 24 months.")
 		return
 	}
+	if body.Tier != "" && body.Tier != "pro" && body.Tier != "squad" && body.Tier != "advance" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_tier", "Choose the Pro, Squad or Advance Labs plan.")
+		return
+	}
 
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	user, err := a.store.GrantSubscription(ctx, body.UserID, body.Months)
+	user, err := a.store.GrantSubscription(ctx, body.UserID, body.Months, body.Tier)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "Account not found.")
 		return

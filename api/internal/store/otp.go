@@ -138,7 +138,7 @@ const PhoneTrialDays = 7
 func (s *Store) ConfirmPhone(ctx context.Context, userID string) (User, error) {
 	// Every CASE reads the pre-update row, so the "already paid" test is
 	// consistent across the columns it guards.
-	const paidFor = `plan_tier in ('pro', 'squad')
+	const paidFor = `plan_tier in ('pro', 'squad', 'advance')
 		and (subscription_ends_at is null or subscription_ends_at > now())`
 	tag, err := s.pool.Exec(ctx, `
 		update users set

@@ -371,8 +371,10 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 		p.Category = "Linux"
 	case "windows":
 		p.Category = "Windows"
+	case "advance", "advance labs", "advance-labs":
+		p.Category = "Advance Labs"
 	default:
-		return store.AdminLabInput{}, "Category must be Web, Network, Linux or Windows."
+		return store.AdminLabInput{}, "Category must be Web, Network, Linux, Windows or Advance Labs."
 	}
 
 	switch p.LabType {

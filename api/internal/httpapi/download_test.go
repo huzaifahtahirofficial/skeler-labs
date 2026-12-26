@@ -124,6 +124,51 @@ func TestPremiumStaysProOnly(t *testing.T) {
 	}
 }
 
+// Advance Labs is a separate subscription: Pro, Squad and the legacy premium
+// flag do not open it, and an Advance Labs plan does not open ordinary Pro
+// labs.
+func TestAdvanceLabsIsSeparateSubscription(t *testing.T) {
+	now := time.Now().UTC()
+	lab := store.Lab{AccessTier: "premium", Category: "Advance Labs", ReleaseAt: now.Add(-time.Hour), PublicOpen: true}
+
+	for _, plan := range []string{"free", "pro", "squad", "premium"} {
+		lab.ApplyAccess(now, plan, false)
+		if lab.Access == nil || lab.Access.State != "locked" {
+			t.Fatalf("plan %q should be locked out of Advance Labs, got %+v", plan, lab.Access)
+		}
+		if lab.Access.Tier != "advance" {
+			t.Fatalf("advance lab should report tier advance, got %+v", lab.Access)
+		}
+	}
+
+	lab.ApplyAccess(now, "advance", false)
+	if lab.Access == nil || lab.Access.State != "open" {
+		t.Fatalf("advance plan should open an Advance Labs lab, got %+v", lab.Access)
+	}
+	lab.ApplyAccess(now, "free", true)
+	if lab.Access == nil || lab.Access.State != "open" {
+		t.Fatalf("admin should open an Advance Labs lab, got %+v", lab.Access)
+	}
+	if lab.PubliclyOpen(now) {
+		t.Fatal("Advance Labs payload must never be downloadable without a ticket")
+	}
+
+	proLab := store.Lab{AccessTier: "premium", Category: "Linux", ReleaseAt: now.Add(-time.Hour)}
+	proLab.ApplyAccess(now, "advance", false)
+	if proLab.Access == nil || proLab.Access.State != "locked" {
+		t.Fatalf("advance plan should not open Pro labs, got %+v", proLab.Access)
+	}
+}
+
+func TestDownloadTicketCarriesAdvancePlan(t *testing.T) {
+	a := ticketAPI()
+	ticket := a.signDownloadTicket("lightsaber", "c", "advance", false, time.Now().Add(time.Minute))
+	claim, ok := a.readDownloadTicket("lightsaber", ticket)
+	if !ok || claim.Plan != "advance" {
+		t.Fatalf("advance plan should survive the ticket, got %+v ok=%v", claim, ok)
+	}
+}
+
 func TestDownloadTicketRejectsWrongSlugTamperAndExpiry(t *testing.T) {
 	a := ticketAPI()
 	ticket := a.signDownloadTicket("bone-vault", "c", "premium", false, time.Now().Add(time.Minute))

@@ -40,8 +40,8 @@ func (a *API) handleQuoteDiscount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tier := strings.ToLower(strings.TrimSpace(body.PlanTier))
-	if tier != "pro" && tier != "squad" {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_plan", "Choose the Pro or Squad plan.")
+	if tier != "pro" && tier != "squad" && tier != "advance" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_plan", "Choose the Pro, Squad or Advance Labs plan.")
 		return
 	}
 	months := body.Months
@@ -129,8 +129,8 @@ func (a *API) handleAdminCreateDiscount(w http.ResponseWriter, r *http.Request) 
 	case kind != "percent" && kind != "flat":
 		writeError(w, http.StatusUnprocessableEntity, "invalid_kind", "Choose a percentage or flat discount.")
 		return
-	case tier != "" && tier != "pro" && tier != "squad":
-		writeError(w, http.StatusUnprocessableEntity, "invalid_plan", "Choose all plans, Pro or Squad.")
+	case tier != "" && tier != "pro" && tier != "squad" && tier != "advance":
+		writeError(w, http.StatusUnprocessableEntity, "invalid_plan", "Choose all plans, Pro, Squad or Advance Labs.")
 		return
 	case body.MaxUses < 0 || body.MaxUses > 100000:
 		writeError(w, http.StatusUnprocessableEntity, "invalid_limit", "Max uses must be between 0 and 100000.")

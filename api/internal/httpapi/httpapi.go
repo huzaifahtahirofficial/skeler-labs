@@ -878,11 +878,14 @@ func viewerAccess(r *http.Request) (plan string, admin bool) {
 	return planFor(user, time.Now().UTC()), user.Role == "admin"
 }
 
+// planFor resolves the viewer's effective plan (free, pro, squad or advance)
+// for the access evaluator. Paid access ends automatically when the
+// subscription expires.
 func planFor(user *store.User, now time.Time) string {
-	if user != nil && user.Premium(now) {
-		return "premium"
+	if user == nil {
+		return "free"
 	}
-	return "free"
+	return user.Tier(now)
 }
 
 var errLabLocked = errors.New("lab is not open to this account")

@@ -40,8 +40,11 @@
   function planState(account) {
     if (!account) return { premium: false, expired: false, expiresAt: "", tier: "free" };
     if (account.role === "admin") return { premium: true, expired: false, expiresAt: "", tier: "admin" };
-    const hasPaidTier = account.planTier === "pro" || account.planTier === "squad" || account.plan === "premium";
-    const tier = account.planTier === "squad" ? "squad" : hasPaidTier ? "pro" : "free";
+    let tier = "free";
+    if (account.planTier === "advance") tier = "advance";
+    else if (account.planTier === "squad") tier = "squad";
+    else if (account.planTier === "pro" || account.plan === "premium") tier = "pro";
+    const hasPaidTier = tier !== "free";
     const raw = account.subscriptionEndsAt || account.planExpiresAt;
     const expires = raw ? new Date(raw) : null;
     const expired = Boolean(expires && expires.getTime() <= Date.now());
@@ -65,20 +68,25 @@
     if (plan.premium) {
       const admin = user.role === "admin";
       const squad = plan.tier === "squad";
-      const activePlan = (squad && S.planBySlug("squad")) || pro;
+      const advance = plan.tier === "advance";
+      const activePlan = (advance && S.planBySlug("advance")) || (squad && S.planBySlug("squad")) || pro;
+      const manageMessage = S.upgradeMessage(user, activePlan);
       membershipEl.innerHTML =
         '<div class="membership-head">' +
           '<span class="membership-icon">' + S.icon(admin ? "shield" : "key") + "</span>" +
           "<div><span class=\"eyebrow\">Membership</span><h2>" +
-            (admin ? "Administrator access" : squad ? "Squad member" : "Active subscriber") + "</h2></div>" +
-          '<span class="tier-tag ranked">' + (admin ? "ADMIN" : squad ? "SQUAD" : "PREMIUM") + "</span>" +
+            (admin ? "Administrator access" : advance ? "Advance Labs member" : squad ? "Squad member" : "Active subscriber") + "</h2></div>" +
+          '<span class="tier-tag ranked">' +
+            (admin ? "ADMIN" : advance ? "ADVANCE" : squad ? "SQUAD" : "PREMIUM") + "</span>" +
         "</div>" +
         '<p class="membership-copy">' +
           (admin
             ? "Every lab, monthly drop and premium machine is open to your account."
-            : squad
-              ? "Pro access plus two friend codes. The premium archive and early drops are unlocked."
-              : "New labs open on drop day and the retired premium archive is unlocked. Free accounts join later.") +
+            : advance
+              ? "Advanced Linux-environment labs are unlocked. Billed separately from Pro and Squad."
+              : squad
+                ? "Pro access plus two friend codes. The premium archive and early drops are unlocked."
+                : "New labs open on drop day and the retired premium archive is unlocked. Free accounts join later.") +
         "</p>" +
         '<div class="membership-meta">' +
           "<span><strong>Plan</strong> " +
@@ -91,7 +99,7 @@
           ? '<a class="btn btn-ghost btn-block" href="upgrade.html">' + S.icon("users") +
               "View squad codes</a>"
           : '<a class="btn btn-ghost btn-block" target="_blank" rel="noopener noreferrer" href="' +
-              S.whatsappUrl(memberMessage) + '">' + S.icon("external") + "Manage on WhatsApp</a>");
+              S.whatsappUrl(manageMessage) + '">' + S.icon("external") + "Manage on WhatsApp</a>");
     } else if (user.paymentStatus === "pending") {
       const features = (pro.features || []).map(function (feature) {
         return "<li>" + S.icon("check") + S.escape(feature) + "</li>";

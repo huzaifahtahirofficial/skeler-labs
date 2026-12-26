@@ -54,8 +54,8 @@ func (a *API) handleRequestUpgrade(w http.ResponseWriter, r *http.Request) {
 
 	input.PlanTier = strings.ToLower(strings.TrimSpace(input.PlanTier))
 	switch {
-	case input.PlanTier != "pro" && input.PlanTier != "squad":
-		writeError(w, http.StatusUnprocessableEntity, "invalid_plan", "Choose the Pro or Squad plan.")
+	case input.PlanTier != "pro" && input.PlanTier != "squad" && input.PlanTier != "advance":
+		writeError(w, http.StatusUnprocessableEntity, "invalid_plan", "Choose the Pro, Squad or Advance Labs plan.")
 		return
 	case input.Months < 1 || input.Months > upgradeMonthsMax:
 		writeError(w, http.StatusUnprocessableEntity, "invalid_months", "Choose between 1 and 24 months.")

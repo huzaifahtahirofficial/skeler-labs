@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=51">
+  <link rel="stylesheet" href="assets/css/app.css?v=52">
 </head>
 <body>
   <main class="page" id="page">
@@ -208,8 +208,10 @@
           out of the public catalog, roadmap, track listings and leaderboard totals until published.
           Deleting a lab also removes its solves, hints and track membership.
           <strong>Open now</strong> skips the release time and the early-access window. Premium
-          labs still open to Pro subscribers only — switch Access to Free to release them to
-          everyone permanently.
+          labs still open to Pro subscribers only, and Advance Labs category labs open to the
+          separate Advance Labs subscription only — switch Access to Free or move the lab out of
+          Advance Labs to release it. Hidden (inactive) labs stay out of every public catalog,
+          while admins can still find and edit them here.
         </p>
       </section>
 
@@ -223,9 +225,10 @@
             <span class="admin-count" data-admin-plans-count></span>
           </div>
           <p class="admin-note">
-            The Pro plan drives every upgrade CTA, the upgrade page and the WhatsApp enquiry copy.
-            Change the price, billing period, benefits, payment till and QR here — the storefront,
-            receipt upload and lab gates read this catalogue.
+            The plan catalogue drives every upgrade CTA, the upgrade page and the WhatsApp enquiry
+            copy. Pro, Squad and Advance Labs each carry their own price, billing period, benefits,
+            payment till and QR here — the storefront, receipt upload and lab gates read this
+            catalogue.
           </p>
           <div class="plan-admin-grid" data-admin-plans>
             <p class="muted">Loading plans…</p>
@@ -240,7 +243,7 @@
           <div class="admin-panel-head">
             <div>
               <span class="eyebrow">Manual activation</span>
-              <h2>Grant Pro access</h2>
+              <h2>Grant subscription access</h2>
             </div>
           </div>
           <form class="subs-grant-form" data-sub-grant novalidate>
@@ -251,6 +254,14 @@
               <datalist id="admin-grant-accounts" data-grant-accounts></datalist>
             </label>
             <label class="field">
+              <span class="field-label">Plan</span>
+              <select name="tier">
+                <option value="pro" selected>Pro</option>
+                <option value="squad">Squad</option>
+                <option value="advance">Advance Labs</option>
+              </select>
+            </label>
+            <label class="field">
               <span class="field-label">Months</span>
               <select name="months">
                 <option value="1" selected>1 month</option>
@@ -259,7 +270,7 @@
                 <option value="12">12 months</option>
               </select>
             </label>
-            <button class="btn btn-primary" type="submit" data-sub-grant-submit>Grant Pro</button>
+            <button class="btn btn-primary" type="submit" data-sub-grant-submit>Grant access</button>
             <p class="form-hint">
               Months stack on the account's current expiry. Payment is collected outside the app —
               this only activates access.
@@ -309,8 +320,8 @@
           </div>
           <p class="admin-note">
             Tier requests come from the pricing page. Open the receipt, match the amount to the
-            Pro or Squad price, then approve. Approval sets the tier for the purchased months on
-            that account; a Squad approval also mints two friend codes to share.
+            Pro, Squad or Advance Labs price, then approve. Approval sets the tier for the purchased
+            months on that account; a Squad approval also mints two friend codes to share.
           </p>
           <div class="upgrade-queue" data-admin-upgrades>
             <p class="muted">Loading upgrade requests…</p>
@@ -393,7 +404,8 @@
             </div>
           </div>
           <p class="admin-note">
-            A discount lowers the amount owed on a Pro or Squad receipt, by a percentage or a flat
+            A discount lowers the amount owed on a Pro, Squad or Advance Labs receipt, by a
+            percentage or a flat
             PKR amount. The operator applies the code on the upgrade page and the server recomputes
             the price when the receipt arrives. Each submitted receipt reserves one use; rejecting it
             returns the use. Pause a code to stop new redemptions without deleting its history.
@@ -696,8 +708,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=32"></script>
+  <script src="assets/js/core.js?v=33"></script>
   <script src="assets/js/shell.js?v=25"></script>
-  <script src="assets/js/admin.js?v=30"></script>
+  <script src="assets/js/admin.js?v=31"></script>
 </body>
 </html>

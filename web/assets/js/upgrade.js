@@ -1,7 +1,7 @@
 /* ==========================================================================
    Skeler Labs — upgrade.js
-   Three-tier pricing (Free / Pro / Squad), manual receipt verification,
-   voucher redemption, squad invite codes and the account's own history.
+   Four-tier pricing (Free / Pro / Squad / Advance Labs), manual receipt
+   verification, voucher redemption, squad invite codes and the account's own history.
    ========================================================================== */
 (function () {
   "use strict";
@@ -30,7 +30,7 @@
   let appliedDiscount = null;
 
   if (helpLink) {
-    helpLink.href = S.whatsappUrl("Hi Skeler Labs — I need help activating Pro or Squad access.");
+    helpLink.href = S.whatsappUrl("Hi Skeler Labs — I need help activating Pro, Squad or Advance Labs access.");
   }
 
   function planFor(tier) {
@@ -61,6 +61,14 @@
         key: "premium",
         label: "Squad active",
         note: "Pro access plus two friend codes. Renewing stacks another 30 days on the current expiry.",
+        expiry: expires || "",
+      };
+    }
+    if (tier === "advance" && !expired) {
+      return {
+        key: "premium",
+        label: "Advance Labs active",
+        note: "Advanced Linux-environment labs are unlocked. Billed separately from Pro and Squad.",
         expiry: expires || "",
       };
     }
@@ -150,7 +158,9 @@
       features = plan.features || [];
       badge = tier === "squad"
         ? '<span class="tier-badge">Team</span>'
-        : '<span class="tier-badge">Popular</span>';
+        : tier === "advance"
+          ? '<span class="tier-badge">Advanced</span>'
+          : '<span class="tier-badge">Popular</span>';
     }
 
     const state = current ? "Current plan" : selected ? "Selected" : tier === "free" ? "Included" : "Select";
@@ -175,9 +185,11 @@
     planEl.setAttribute("aria-busy", "false");
     planEl.innerHTML =
       '<div class="card-head"><h2>Membership tiers</h2><span>Monthly · manual verification</span></div>' +
-      '<div class="tier-grid">' + tierCard("free") + tierCard("pro") + tierCard("squad") + "</div>" +
+      '<div class="tier-grid">' + tierCard("free") + tierCard("pro") + tierCard("squad") + tierCard("advance") + "</div>" +
       '<p class="plan-note">' + S.icon("info") +
-        "One membership per account. Squad codes go to friends at sign-up and each grants 30 days of Pro. " +
+        "One membership per account. Advance Labs is a separate subscription for advanced Linux-environment labs and " +
+        "does not unlock Pro labs; Pro and Squad do not unlock Advance Labs. " +
+        "Squad codes go to friends at sign-up and each grants 30 days of Pro. " +
         "US or Canada operators get 7 days of Pro free by verifying a phone number. " +
         "Receipt screenshots are deleted after three business days; refunds are only possible within 48 hours." +
       "</p>";
@@ -498,6 +510,7 @@
   }
 
   function tierLabel(tier) {
+    if (tier === "advance") return "Advance Labs";
     if (tier === "squad") return "Squad";
     if (tier === "pro") return "Pro";
     return "Free";
@@ -537,7 +550,7 @@
       historyEl.innerHTML =
         '<div class="card-head"><h2>Your submissions</h2><span>Last 20</span></div>' +
         '<div class="history-empty">' + S.icon("clock") +
-          "<p>No upgrade requests yet. Choose Pro or Squad, upload a receipt and it appears here while it waits for review.</p>" +
+          "<p>No upgrade requests yet. Choose Pro, Squad or Advance Labs, upload a receipt and it appears here while it waits for review.</p>" +
         "</div>" + invites;
       S.icons(historyEl);
       return;

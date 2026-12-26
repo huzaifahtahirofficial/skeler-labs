@@ -96,8 +96,9 @@ func (a *API) readDownloadTicket(slug, ticket string) (downloadClaim, bool) {
 }
 
 func normalizeTicketPlan(plan string) string {
-	if plan == "premium" {
-		return "premium"
+	switch plan {
+	case "pro", "squad", "advance", "premium":
+		return plan
 	}
 	return "free"
 }

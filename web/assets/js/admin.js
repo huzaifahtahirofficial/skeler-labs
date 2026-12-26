@@ -28,6 +28,7 @@
     ["Network", "Network"],
     ["Linux", "Linux"],
     ["Windows", "Windows"],
+    ["Advance Labs", "Advance Labs"],
   ];
   const SYSTEMS = [
     ["web", "Web"],
@@ -3483,14 +3484,25 @@
   }
 
   function upgradeTierLabel(tier) {
+    if (tier === "advance") return "Advance Labs";
     if (tier === "squad") return "Squad";
     if (tier === "pro") return "Pro";
     return "Free";
   }
 
+  function adminUserTier(user) {
+    if (!user) return "free";
+    if (user.planTier === "advance") return "advance";
+    if (user.planTier === "squad") return "squad";
+    if (user.planTier === "pro" || user.plan === "premium") return "pro";
+    return "free";
+  }
+
   function upgradeRow(item) {
     const pending = item.status === "pending";
-    const tierClass = item.planTier === "squad" ? "is-squad" : "is-pro";
+    const tierClass = item.planTier === "advance"
+      ? "is-advance"
+      : item.planTier === "squad" ? "is-squad" : "is-pro";
     const codes = state.upgradeCodes[item.id] || [];
     return (
       '<article class="upgrade-queue-item">' +
@@ -3548,7 +3560,7 @@
         : "Queue clear";
     }
     if (!state.upgrades.length) {
-      upgradesEl.innerHTML = '<p class="muted">No tier requests yet. Pro and Squad receipts uploaded from the pricing page land here.</p>';
+      upgradesEl.innerHTML = '<p class="muted">No tier requests yet. Pro, Squad and Advance Labs receipts uploaded from the pricing page land here.</p>';
       return;
     }
     upgradesEl.innerHTML = state.upgrades.map(upgradeRow).join("");
@@ -4097,6 +4109,7 @@
   function discountScope(discount) {
     if (discount.planTier === "pro") return "Pro only";
     if (discount.planTier === "squad") return "Squad only";
+    if (discount.planTier === "advance") return "Advance Labs only";
     return "All paid plans";
   }
 
@@ -4187,6 +4200,7 @@
                 '<option value="" selected>All paid plans</option>' +
                 '<option value="pro">Pro only</option>' +
                 '<option value="squad">Squad only</option>' +
+                '<option value="advance">Advance Labs only</option>' +
               "</select></label>" +
           "</div>" +
           '<div class="field-row">' +
@@ -4642,7 +4656,7 @@
     const planActive = user.plan === "premium" &&
       (!user.planExpiresAt || new Date(user.planExpiresAt).getTime() > Date.now());
     const plan = planActive
-      ? '<span class="access-pill">Premium</span>' +
+      ? '<span class="access-pill">' + S.escape(upgradeTierLabel(adminUserTier(user))) + "</span>" +
         (user.planExpiresAt
           ? '<span class="admin-sub">until ' + S.escape(S.shortDate(user.planExpiresAt)) + "</span>"
           : '<span class="admin-sub">no expiry</span>')
@@ -4699,7 +4713,8 @@
     if (!grantAccountsEl) return;
     grantAccountsEl.innerHTML = (state.users || [])
       .map(function (user) {
-        const label = user.handle + (user.plan === "premium" ? " · Pro" : " · free");
+        const planLabel = upgradeTierLabel(adminUserTier(user));
+        const label = user.handle + " · " + (planLabel === "Free" ? "free" : planLabel);
         return '<option value="' + S.escape(user.email) + '">' + S.escape(label) + "</option>" +
           '<option value="' + S.escape(user.handle) + '">' + S.escape(user.email) + "</option>";
       })
@@ -5036,7 +5051,7 @@
     if (!subsStatsEl || !subsRowsEl) return;
     const stats = state.subsStats || {};
     subsStatsEl.innerHTML = [
-      ["Active Pro", stats.active || 0],
+      ["Active subscriptions", stats.active || 0],
       ["Expiring in 7 days", stats.expiring || 0],
       ["Expired", stats.expired || 0],
       ["Accounts on file", state.users.length],
@@ -5053,7 +5068,7 @@
 
     if (!state.subs.length) {
       subsRowsEl.innerHTML =
-        '<tr><td colspan="7" class="muted">No Pro subscriptions yet. Grant access above after payment is confirmed.</td></tr>';
+        '<tr><td colspan="7" class="muted">No paid subscriptions yet. Grant access above after payment is confirmed.</td></tr>';
       return;
     }
 
@@ -5070,7 +5085,8 @@
           "<tr>" +
             '<td><div class="admin-user-cell">' + S.avatar(user, "sm") +
               '<div><span class="admin-name">' + S.escape(user.email) + "</span>" +
-              '<span class="admin-sub">' + S.escape(user.handle) + "</span></div></div></td>" +
+              '<span class="admin-sub">' + S.escape(user.handle) + " · " +
+                S.escape(upgradeTierLabel(adminUserTier(user))) + "</span></div></div></td>" +
             "<td>" + status + "</td>" +
             '<td class="admin-sub">' + S.escape(expires) + "</td>" +
             '<td class="mono hide-sm' + (active && left !== null && left <= 7 ? " text-red" : "") + '">' +
@@ -5105,35 +5121,37 @@
     }
   }
 
-  async function grantSubscription(userId, months) {
+  async function grantSubscription(userId, months, tier) {
     const target = state.users.filter(function (u) { return u.id === userId; })[0];
     const label = target ? target.handle : "Account";
+    const planTier = tier || "pro";
     try {
       await adminApi("/api/admin/subscriptions", {
         method: "POST",
-        body: JSON.stringify({ userId: userId, months: months }),
+        body: JSON.stringify({ userId: userId, months: months, tier: planTier }),
       });
-      S.toast(label + " granted " + months + " " + S.plural(months, "month") + " of Pro.", "ok");
+      S.toast(label + " granted " + months + " " + S.plural(months, "month") + " of " +
+        upgradeTierLabel(planTier) + ".", "ok");
       await loadSubscriptions();
       await loadUsers();
     } catch (err) {
       if (authExpired(err)) return;
-      S.toast(err.message || "Could not grant Pro access.", "warn");
+      S.toast(err.message || "Could not grant access.", "warn");
     }
   }
 
   async function revokeSubscription(user) {
     const ok = await confirmDialog({
-      title: "Revoke Pro access?",
+      title: "Revoke subscription access?",
       body:
         "<strong>" + S.escape(user.handle) + "</strong> returns to the free plan immediately. " +
-        "Their sessions stay signed in; premium labs lock on the next request.",
+        "Their sessions stay signed in; paid labs lock on the next request.",
       confirm: "Revoke access",
     });
     if (!ok) return;
     try {
       await adminApi("/api/admin/subscriptions/" + encodeURIComponent(user.id), { method: "DELETE" });
-      S.toast("Pro access revoked.", "ok");
+      S.toast("Subscription access revoked.", "ok");
       await loadSubscriptions();
       await loadUsers();
     } catch (err) {
@@ -5146,7 +5164,10 @@
     subsRowsEl.addEventListener("click", function (event) {
       const extend = event.target.closest("[data-sub-extend]");
       if (extend) {
-        grantSubscription(extend.getAttribute("data-id"), 1);
+        const id = extend.getAttribute("data-id");
+        const target = state.subs.filter(function (u) { return u.id === id; })[0];
+        const tier = target ? adminUserTier(target) : "pro";
+        grantSubscription(id, 1, tier === "free" ? "pro" : tier);
         return;
       }
       const revoke = event.target.closest("[data-sub-revoke]");
@@ -5162,6 +5183,7 @@
       event.preventDefault();
       const account = fieldValue(grantForm, "account").trim().toLowerCase();
       const months = parseInt(fieldValue(grantForm, "months"), 10) || 1;
+      const tier = fieldValue(grantForm, "tier") || "pro";
       if (!account) {
         S.toast("Enter the account email or handle.", "warn");
         return;
@@ -5176,7 +5198,7 @@
       }
       if (grantSubmit) grantSubmit.disabled = true;
       try {
-        await grantSubscription(target.id, months);
+        await grantSubscription(target.id, months, tier);
         grantForm.reset();
       } finally {
         if (grantSubmit) grantSubmit.disabled = false;

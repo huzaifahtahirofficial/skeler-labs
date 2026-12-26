@@ -87,7 +87,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now().UTC()
-	premium := user.Premium(now)
+	premium := user.Tier(now) != "free"
 	admin := user.Role == "admin"
 	// Event mode is a database switch read through a short-lived cache. When
 	// the operator turns it on, every account launches on Northflank and the

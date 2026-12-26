@@ -32,8 +32,8 @@ type User struct {
 	ClientID      string     `json:"clientId"`
 	Plan          string     `json:"plan"`
 	PlanExpiresAt *time.Time `json:"planExpiresAt,omitempty"`
-	// PlanTier is the paid tier (free, pro, squad). Plan/PlanExpiresAt are kept
-	// in sync for the older UI and voucher flow.
+	// PlanTier is the paid tier (free, pro, squad, advance). Plan/PlanExpiresAt
+	// are kept in sync for the older UI and voucher flow.
 	PlanTier           string     `json:"planTier"`
 	PaymentStatus      string     `json:"paymentStatus"`
 	SubscriptionEndsAt *time.Time `json:"subscriptionEndsAt,omitempty"`
@@ -47,9 +47,13 @@ type User struct {
 	CreatedAt          time.Time  `json:"createdAt"`
 }
 
-// Premium reports whether the account has an active paid plan at the given
-// moment. Admins are handled separately by the access evaluator.
+// Premium reports whether the account has an active Pro or Squad plan at the
+// given moment. Advance Labs is a separate subscription and is reported by
+// Tier, not Premium. Admins are handled separately by the access evaluator.
 func (u User) Premium(now time.Time) bool {
+	if u.PlanTier == "advance" {
+		return false
+	}
 	if u.PlanTier == "pro" || u.PlanTier == "squad" {
 		if u.SubscriptionEndsAt == nil || u.SubscriptionEndsAt.After(now) {
 			return true
@@ -64,6 +68,12 @@ func (u User) Premium(now time.Time) bool {
 // Tier is the effective paid tier at now, collapsing an expired subscription
 // back to free.
 func (u User) Tier(now time.Time) string {
+	if u.PlanTier == "advance" {
+		if u.SubscriptionEndsAt == nil || u.SubscriptionEndsAt.After(now) {
+			return "advance"
+		}
+		return "free"
+	}
 	if !u.Premium(now) {
 		return "free"
 	}
@@ -499,6 +509,8 @@ func (s *Store) AdminUpdateUser(ctx context.Context, id, role, status, plan stri
 		   set role = $2, status = $3, plan = $4, plan_expires_at = $5::timestamptz,
 		       plan_tier = case
 		           when $4::text <> 'premium' then 'free'
+		           when plan_tier = 'advance' and subscription_ends_at is not null
+		                and subscription_ends_at > now() then 'advance'
 		           when plan_tier = 'squad' and subscription_ends_at is not null
 		                and subscription_ends_at > now() then 'squad'
 		           else 'pro' end,

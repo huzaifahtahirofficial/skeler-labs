@@ -133,7 +133,7 @@ type Lab struct {
 // Premium labs never are: they always need a signed ticket, even when the
 // operator has opened them early for subscribers.
 func (l *Lab) PubliclyOpen(now time.Time) bool {
-	if l.AccessTier == "premium" {
+	if l.AccessTier == "premium" || l.Category == "Advance Labs" {
 		return false
 	}
 	if l.PublicOpen {
@@ -166,7 +166,20 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 	if tier != "premium" {
 		tier = "free"
 	}
-	paid := admin || plan == "premium"
+	advanceLabs := l.Category == "Advance Labs"
+	if advanceLabs {
+		tier = "advance"
+	}
+	// Advance Labs is a separate subscription: only the advance tier (or an
+	// admin) opens it. Pro, Squad and the legacy premium flag open ordinary
+	// premium labs but never Advance Labs.
+	paidPro := admin || plan == "pro" || plan == "squad" || plan == "premium"
+	paidAdvance := admin || plan == "advance"
+	entitled := paidPro
+	if advanceLabs {
+		entitled = paidAdvance
+	}
+	paid := paidPro || paidAdvance
 
 	release := l.ReleaseAt
 	state := "open"
@@ -176,7 +189,9 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 	// The premium gate is absolute: an "open now" override releases a premium
 	// lab to subscribers ahead of schedule, but free accounts stay locked until
 	// the operator switches the lab's access tier to free.
-	case tier == "premium" && !paid:
+	case advanceLabs && !entitled:
+		state = "locked"
+	case tier == "premium" && !entitled:
 		state = "locked"
 	case l.PublicOpen:
 		state = "open"

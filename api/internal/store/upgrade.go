@@ -229,14 +229,19 @@ func (s *Store) RedeemVoucher(ctx context.Context, userID, code string) (User, V
 	tag, err := tx.Exec(ctx, `
 		update users set
 			plan = 'premium',
-			plan_tier = case when plan_tier = 'squad' then 'squad' else 'pro' end,
+			plan_tier = case
+				when plan_tier = 'advance' and subscription_ends_at is not null
+				     and subscription_ends_at > now() then 'advance'
+				when $3 = 'advance' then 'advance'
+				when plan_tier = 'squad' or $3 = 'squad' then 'squad'
+				else 'pro' end,
 			payment_status = 'active',
 			plan_expires_at = greatest(coalesce(plan_expires_at, now()), now())
 				+ make_interval(months => $2),
 			subscription_ends_at = greatest(coalesce(subscription_ends_at, now()), now())
 				+ make_interval(months => $2),
 			updated_at = now()
-		where id::text = $1`, userID, v.Months)
+		where id::text = $1`, userID, v.Months, v.PlanSlug)
 	if err != nil {
 		return User{}, Voucher{}, fmt.Errorf("grant voucher: %w", err)
 	}
@@ -419,14 +424,14 @@ func (s *Store) ApprovePayment(ctx context.Context, id, reviewerID string) (Paym
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var userID, status string
+	var userID, status, planSlug string
 	var months int
 	err = tx.QueryRow(ctx, `
-		select user_id::text, status, months
+		select user_id::text, status, months, plan_slug
 		  from payment_proofs
 		 where id::text = $1
 		 for update`, id,
-	).Scan(&userID, &status, &months)
+	).Scan(&userID, &status, &months, &planSlug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PaymentProof{}, User{}, ErrNotFound
 	}
@@ -435,6 +440,13 @@ func (s *Store) ApprovePayment(ctx context.Context, id, reviewerID string) (Paym
 	}
 	if status != "pending" {
 		return PaymentProof{}, User{}, ErrAlreadyReviewed
+	}
+	tier := "pro"
+	switch planSlug {
+	case "squad":
+		tier = "squad"
+	case "advance":
+		tier = "advance"
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -447,10 +459,14 @@ func (s *Store) ApprovePayment(ctx context.Context, id, reviewerID string) (Paym
 	if _, err := tx.Exec(ctx, `
 		update users set
 			plan = 'premium',
+			plan_tier = $3,
+			payment_status = 'active',
 			plan_expires_at = greatest(coalesce(plan_expires_at, now()), now())
 				+ make_interval(months => $2),
+			subscription_ends_at = greatest(coalesce(subscription_ends_at, now()), now())
+				+ make_interval(months => $2),
 			updated_at = now()
-		where id::text = $1`, userID, months); err != nil {
+		where id::text = $1`, userID, months, tier); err != nil {
 		return PaymentProof{}, User{}, fmt.Errorf("grant paid access: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

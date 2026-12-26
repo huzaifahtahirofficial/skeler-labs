@@ -617,12 +617,14 @@
     const access = lab && lab.access;
     const state = access && access.state ? access.state : "open";
     const meta = ACCESS_META[state] || ACCESS_META.open;
+    const tier = (access && access.tier) || (lab && lab.accessTier) || "free";
+    const advanceLocked = state === "locked" && tier === "advance";
     return {
       state: state,
-      label: meta.label,
+      label: advanceLocked ? "Advance Labs" : meta.label,
       icon: meta.icon,
-      note: meta.note,
-      tier: (access && access.tier) || (lab && lab.accessTier) || "free",
+      note: advanceLocked ? "Advance Labs subscription required" : meta.note,
+      tier: tier,
       opensAt: (access && access.opensAt) || "",
     };
   }
@@ -685,18 +687,39 @@
     paymentNote: "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.",
   };
 
+  const FALLBACK_ADVANCE = {
+    slug: "advance",
+    name: "Advance Labs",
+    tagline: "Advanced Linux-environment labs, billed separately from Pro and Squad.",
+    pricePkr: 2000,
+    periodDays: 30,
+    features: [
+      "Advanced Linux-environment labs on drop day",
+      "Separate subscription, independent of Pro and Squad",
+      "Full access to every lab in the Advance Labs category",
+      "Activated on this account — cancel any time",
+    ],
+    paymentTill: "860008826",
+    paymentQr: "assets/img/payment-qr.webp",
+    paymentNote: "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.",
+  };
+
   function planBySlug(slug) {
     const list = state.plans || [];
     const found = list.filter(function (plan) { return plan.slug === slug; })[0];
     if (found) return found;
+    if (slug === "advance") return FALLBACK_ADVANCE;
     if (slug === "squad") return FALLBACK_SQUAD;
     if (slug === "pro") return FALLBACK_PRO;
     return null;
   }
 
+  // premiumActive refers to the Pro/Squad membership specifically. Advance Labs
+  // is a separate subscription reported by currentTier.
   function premiumActive(user) {
     if (!user) return false;
     if (user.role === "admin") return true;
+    if (user.planTier === "advance") return false;
     if (user.planTier === "pro" || user.planTier === "squad") {
       return !user.subscriptionEndsAt || new Date(user.subscriptionEndsAt).getTime() > Date.now();
     }
@@ -707,7 +730,13 @@
   // currentTier collapses the legacy plan flag into the tier model the API
   // returns. Admins are shown as their own state by callers that care.
   function currentTier(user) {
-    if (!user || !premiumActive(user)) return "free";
+    if (!user) return "free";
+    if (user.role === "admin") return "pro";
+    if (user.planTier === "advance") {
+      const active = !user.subscriptionEndsAt || new Date(user.subscriptionEndsAt).getTime() > Date.now();
+      return active ? "advance" : "free";
+    }
+    if (!premiumActive(user)) return "free";
     return user.planTier === "squad" ? "squad" : "pro";
   }
 
@@ -738,8 +767,8 @@
     };
   }
 
-  function upgradeMessage(subject) {
-    const plan = proPlan();
+  function upgradeMessage(subject, subjectPlan) {
+    const plan = subjectPlan || proPlan();
     const price = planPrice(plan);
     const who = subject ? " for the account " + (subject.email || subject.handle) + "." : ".";
     return "Hi Skeler Labs — I would like " + plan.name + " (" + price.label + ")" + who;
@@ -935,7 +964,8 @@
   async function downloadLab(lab) {
     const value = typeof lab === "string" ? lab : lab && lab.slug;
     if (!value) throw new Error("Unknown lab.");
-    const premium = typeof lab === "object" && lab && lab.accessTier === "premium";
+    const premium = typeof lab === "object" && lab &&
+      (lab.accessTier === "premium" || lab.category === "Advance Labs");
     try {
       const data = await api("/api/labs/" + encodeURIComponent(value) + "/download-ticket", {
         method: "POST",

@@ -469,7 +469,11 @@ func (s *Store) RedeemSquadInvite(ctx context.Context, userID, code string) (boo
 	if _, err := tx.Exec(ctx, `
 		update users set
 			plan = 'premium',
-			plan_tier = case when plan_tier = 'squad' then 'squad' else 'pro' end,
+			plan_tier = case
+				when plan_tier = 'advance' and subscription_ends_at is not null
+				     and subscription_ends_at > now() then 'advance'
+				when plan_tier = 'squad' then 'squad'
+				else 'pro' end,
 			payment_status = 'active',
 			subscription_ends_at = greatest(coalesce(subscription_ends_at, now()), now())
 				+ interval '30 days',

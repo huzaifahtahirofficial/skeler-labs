@@ -303,8 +303,12 @@
   function gatePanel(lab) {
     const access = S.accessMeta(lab);
     const drop = dropLabel(access);
+    const isAdvance = access.tier === "advance";
     const pro = S.proPlan();
-    const price = S.planPrice(pro);
+    const plan = isAdvance
+      ? (S.planBySlug("advance") || { name: "Advance Labs", pricePkr: 2000, periodDays: 30 })
+      : pro;
+    const price = S.planPrice(plan);
     const accountLink = S.session()
       ? '<a class="btn btn-ghost btn-block" href="/account">Membership status</a>'
       : '<a class="btn btn-ghost btn-block" href="' + S.loginPath() + '">Sign in to your account</a>';
@@ -316,7 +320,7 @@
     };
     const priceLine =
       '<div class="membership-price"><strong>' + S.escape(price.price) + "</strong><span>" +
-        S.escape(price.period) + " · " + S.escape(pro.name) + "</span></div>";
+        S.escape(price.period) + " · " + S.escape(plan.name) + "</span></div>";
     const number =
       '<p class="form-hint">Redeem a voucher instantly, or pay by QR / till and attach the ' +
       "receipt screenshot on the upgrade page.</p>";
@@ -326,14 +330,22 @@
         '<div class="gate-panel">' +
           '<div class="gate-head">' +
             '<span class="gate-icon">' + S.icon("lock") + "</span>" +
-            "<div><strong>Subscriber lab</strong><span>Active membership required</span></div>" +
+            (isAdvance
+              ? "<div><strong>Advance Labs</strong><span>Separate subscription required</span></div>"
+              : "<div><strong>Subscriber lab</strong><span>Active membership required</span></div>") +
           "</div>" +
-          "<p>This drop is held back for subscribers. A membership opens it for good, along with the retired premium archive.</p>" +
+          "<p>" + (isAdvance
+            ? "This advanced Linux-environment lab is part of Advance Labs. The Advance Labs subscription opens it, billed separately from Pro and Squad."
+            : "This drop is held back for subscribers. A membership opens it for good, along with the retired premium archive.") + "</p>" +
           priceLine +
           '<ul class="gate-list">' +
-            "<li>" + S.icon("clock") + "New free labs before they go public</li>" +
-            "<li>" + S.icon("layers") + "Every old premium lab, permanently unlocked</li>" +
-            "<li>" + S.icon("key") + "Hints and artifacts included with the lab</li>" +
+            (isAdvance
+              ? "<li>" + S.icon("terminal") + "Advanced Linux-environment labs on drop day</li>" +
+                "<li>" + S.icon("layers") + "Every lab in the Advance Labs category</li>" +
+                "<li>" + S.icon("key") + "Hints and artifacts included with the lab</li>"
+              : "<li>" + S.icon("clock") + "New free labs before they go public</li>" +
+                "<li>" + S.icon("layers") + "Every old premium lab, permanently unlocked</li>" +
+                "<li>" + S.icon("key") + "Hints and artifacts included with the lab</li>") +
           "</ul>" +
           upgrade() + number + accountLink +
         "</div>"
