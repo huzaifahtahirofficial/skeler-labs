@@ -28,7 +28,7 @@ func TestRegisterSessionSendsBearerAndDecodes(t *testing.T) {
 			HubPublicKey:       "hub-public",
 			Endpoint:           "203.0.113.10:51820",
 			LabPrivateEndpoint: "[fdaa:0:1::2]:51820",
-			RelayEndpoint:      "203.0.113.10:8443",
+			RelayEndpoint:      "203.0.113.10:443",
 			RelayToken:         "relay-token-1234567890",
 			PlayerConfig:       "[Interface]\nPrivateKey = peer\n",
 			ExpiresAt:          "2026-12-27T12:00:00Z",
@@ -59,7 +59,7 @@ func TestRegisterSessionSendsBearerAndDecodes(t *testing.T) {
 	if sess.LabPrivateKey != "lab-private" || sess.PlayerConfig == "" || sess.Endpoint != "203.0.113.10:51820" {
 		t.Fatalf("session = %+v", sess)
 	}
-	if sess.LabPrivateEndpoint != "[fdaa:0:1::2]:51820" || sess.RelayEndpoint != "203.0.113.10:8443" || sess.RelayToken != "relay-token-1234567890" {
+	if sess.LabPrivateEndpoint != "[fdaa:0:1::2]:51820" || sess.RelayEndpoint != "203.0.113.10:443" || sess.RelayToken != "relay-token-1234567890" {
 		t.Fatalf("transport fields = %+v", sess)
 	}
 }

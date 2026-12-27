@@ -487,7 +487,7 @@ func newFakeVPNServer(t *testing.T, statusFn func(poll int) vpnhub.Status) *fake
 				HubPublicKey:       "hub-public-key",
 				Endpoint:           "66.51.126.58:51820",
 				LabPrivateEndpoint: "[fdaa:0:1::2]:51820",
-				RelayEndpoint:      "66.51.126.58:8443",
+				RelayEndpoint:      "66.51.126.58:443",
 				RelayToken:         "0123456789abcdef0123456789abcdef0123456789abcdef",
 				PlayerConfig:       "[Interface]\nPrivateKey = player\nAddress = " + req.PeerIP + "/32\nMTU = 1200\n\n[Peer]\nPublicKey = hub-public-key\nAllowedIPs = 10.20.0.0/16\nEndpoint = 66.51.126.58:51820\nPersistentKeepalive = 25\n",
 				ExpiresAt:          time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
@@ -667,7 +667,7 @@ func TestLaunchMarksRunningOnlyAfterLabHandshake(t *testing.T) {
 	if !strings.Contains(st.runningRun.VPNRelayConf, "Endpoint = 127.0.0.1:51920") {
 		t.Fatalf("relay config = %q", st.runningRun.VPNRelayConf)
 	}
-	if st.runningRun.VPNRelayEndpoint != "66.51.126.58:8443" || st.runningRun.VPNRelayToken == "" {
+	if st.runningRun.VPNRelayEndpoint != "66.51.126.58:443" || st.runningRun.VPNRelayToken == "" {
 		t.Fatalf("relay identity = %q token=%q", st.runningRun.VPNRelayEndpoint, st.runningRun.VPNRelayToken)
 	}
 	if got := hub.pollCount(); got < 2 {
@@ -777,7 +777,7 @@ func TestWriteLabSessionAddsTransportAndRelayPayload(t *testing.T) {
 		Status:           "running",
 		VPNConf:          "[Interface]\nPrivateKey = player\n",
 		VPNRelayConf:     relayConfig,
-		VPNRelayEndpoint: "66.51.126.58:8443",
+		VPNRelayEndpoint: "66.51.126.58:443",
 		VPNRelayToken:    "0123456789abcdef0123456789abcdef0123456789abcdef",
 	})
 	var live labSessionPayload
@@ -788,7 +788,7 @@ func TestWriteLabSessionAddsTransportAndRelayPayload(t *testing.T) {
 		t.Fatalf("transport = %q, want udp", live.Session.Transport)
 	}
 	relay := live.Session.VPNRelay
-	if relay == nil || relay.Endpoint != "66.51.126.58:8443" || relay.LocalPort != vpnhub.RelayLocalPort ||
+	if relay == nil || relay.Endpoint != "66.51.126.58:443" || relay.LocalPort != vpnhub.RelayLocalPort ||
 		relay.Config != relayConfig || relay.Token == "" || relay.SessionID != id {
 		t.Fatalf("relay payload = %+v", relay)
 	}
@@ -802,7 +802,7 @@ func TestWriteLabSessionAddsTransportAndRelayPayload(t *testing.T) {
 		Status:           "stopped",
 		VPNConf:          "[Interface]\nPrivateKey = player\n",
 		VPNRelayConf:     relayConfig,
-		VPNRelayEndpoint: "66.51.126.58:8443",
+		VPNRelayEndpoint: "66.51.126.58:443",
 		VPNRelayToken:    "0123456789abcdef0123456789abcdef0123456789abcdef",
 	})
 	var ended labSessionPayload
@@ -843,7 +843,7 @@ func TestAttachVPNHealthSwitchesDegradedSessionToRelay(t *testing.T) {
 		Status:           "running",
 		VPNConf:          "[Interface]\nPrivateKey = player\n",
 		VPNRelayConf:     "[Interface]\nPrivateKey = player\n\n[Peer]\nEndpoint = 127.0.0.1:51920\n",
-		VPNRelayEndpoint: "66.51.126.58:8443",
+		VPNRelayEndpoint: "66.51.126.58:443",
 		VPNRelayToken:    "0123456789abcdef0123456789abcdef0123456789abcdef",
 	}
 	api.attachVPNHealth(context.Background(), &session, "127.0.0.1")

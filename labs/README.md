@@ -334,7 +334,8 @@ Then poll `GET /v1/apps/skeler-paid-slot-N/machines/<id>` until `state` is
 wait for the hub to report the lab WireGuard handshake, and return the session
 with `internalIp` (`10.20.<slot>.10`) and `vpnConf`. Do **not** return
 `private_ip` as a player target; that is the 6PN address. The hub itself is the
-only app with a dedicated IPv4, and players connect to it over UDP 51820.
+only app with a dedicated IPv4, and players connect to it over UDP 51820
+or the raw TCP 443 relay fallback.
 
 The env-based flag injection keeps the image clean. `config.files` with a
 base64 `raw_value` is an alternative, but it duplicates the whole dump per

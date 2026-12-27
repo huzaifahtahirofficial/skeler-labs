@@ -103,7 +103,7 @@ type Config struct {
 	PaidMaxConcurrentSessions int
 
 	// VPNHubURL is the base HTTPS URL of the shared WireGuard hub in the
-	// SkelerSecurity org (for example https://skeler-vpn-hub.fly.dev) and
+	// SkelerSecurity org (for example https://skeler-vpn-hub.fly.dev:8443) and
 	// VPNHubControlToken authenticates the control API. Lab launches fail
 	// closed unless both are configured.
 	VPNHubURL          string

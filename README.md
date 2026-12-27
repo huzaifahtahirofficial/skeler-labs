@@ -892,8 +892,9 @@ it takes effect immediately. The bulk-promote SQL alternative is in [DEPLOYMENT.
 
 Every hosted lab (terminal and web) plays HackTheBox-style over one always-on WireGuard hub
 app, `skeler-vpn-hub`, in the SkelerSecurity org. The hub owns `10.20.0.0/16`, needs its own
-dedicated IPv4 for UDP 51820, and is controlled by the API with `VPN_HUB_URL` and
-`VPN_HUB_CONTROL_TOKEN`. Each session Machine joins the hub as a WireGuard client on
+dedicated IPv4 for UDP 51820 and the raw TCP 443 relay, and is controlled by the API with
+`VPN_HUB_URL` (HTTPS on port 8443) and `VPN_HUB_CONTROL_TOKEN`. Each session Machine joins the
+hub as a WireGuard client on
 `10.20.<slot>.10`; the API registers the session before launch and revokes it on stop,
 expiry and reaping (the hub TTL is a backstop). Players always dial the hub's public UDP
 endpoint. Lab Machines are in the same Fly org as the hub, so they dial the hub's private 6PN
@@ -909,7 +910,9 @@ denied. Session status reports `quotaBytes`, `bytesUsed` and `quotaExceeded`.
 
 Some upstream networks drop UDP toward the hub after the first datagram of a flow (measured on a
 Pakistani ISP path: TCP 443 stable, every UDP destination port to the hub IP affected in the same
-windows), so the hub also exposes a WireGuard-over-TCP relay on TCP 8443. The relay authenticates
+windows), so the hub exposes a raw WireGuard-over-TCP relay on TCP 443 (no TLS handler; the Fly
+service forwards TCP 443 straight to the relay listener on `0.0.0.0:443`, and the HTTPS control
+API uses 8443). The relay authenticates
 each connection with `${sessionId} ${relayToken}` on its first line and then carries 2-byte
 big-endian length-prefixed datagrams to the hub's local `wg0` socket; WireGuard roams the session's
 peer to the relay's ephemeral port automatically. No lab image or hub firewall rule changes are

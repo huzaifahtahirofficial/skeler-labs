@@ -84,7 +84,7 @@ MONTHLY_LAB_QUOTA_SECONDS=144000
 FLY_PAID_MONTHLY_POOL_HOURS=200
 PAID_MAX_CONCURRENT_SESSIONS=23
 EVENT_PAID_OVERRIDE_MAX_MINUTES=480
-VPN_HUB_URL=https://skeler-vpn-hub.fly.dev
+VPN_HUB_URL=https://skeler-vpn-hub.fly.dev:8443
 VPN_HUB_CONTROL_TOKEN=<same token set on the hub, see section 3>
 ```
 
@@ -241,17 +241,18 @@ it stops or expires (hard cut-off). `GET /v1/sessions/{id}` reports
 `quotaBytes`, `bytesUsed` and `quotaExceeded`. The lab Machine's own firewall
 also allows egress only to its assigned player peer and the hub UDP port.
 
-The dedicated IPv4 is required for inbound WireGuard UDP on port 51820; shared
-IPv4 cannot route arbitrary UDP ports. It is the only dedicated address in the
-system — do not allocate dedicated IPv4 to slot apps. Control traffic uses the
-hub's HTTPS origin on TCP 443 (`https://skeler-vpn-hub.fly.dev`), handled by
-the Fly proxy. The hub persists its WireGuard key and session registry on the
-`vpn_hub_data` volume.
+The dedicated IPv4 is required for inbound WireGuard UDP on port 51820 and the
+raw TCP relay on port 443; shared IPv4 cannot route arbitrary UDP ports. It is
+the only dedicated address in the system — do not allocate dedicated IPv4 to
+slot apps. The relay is raw TCP pass-through on 443 (no Fly TLS handler), so
+the HTTPS control API uses TCP 8443 (`https://skeler-vpn-hub.fly.dev:8443`).
+The hub persists its WireGuard key and session registry on the `vpn_hub_data`
+volume.
 
 Then set the same token and URL on the Render API service (or `render.yaml`):
 
 ```sh
-VPN_HUB_URL=https://skeler-vpn-hub.fly.dev
+VPN_HUB_URL=https://skeler-vpn-hub.fly.dev:8443
 VPN_HUB_CONTROL_TOKEN=<the same token set on the hub>
 ```
 
@@ -406,7 +407,7 @@ Then test one paid session:
 
 Then verify the shared VPN hub and a VPN lab:
 
-1. `curl -fsS https://skeler-vpn-hub.fly.dev/healthz` should report
+1. `curl -fsS https://skeler-vpn-hub.fly.dev:8443/healthz` should report
    `status: ok` and `endpointConfigured: true`.
 2. Start `openline` as a paid account (or as a free account with the event
    override active). The response should be `running`, with `internalIp`
@@ -488,7 +489,7 @@ Keep this short checklist next to the event:
 4. **ISP matrix (deferred for now).** Before selling seats, test PTCL, Zong,
    Jazz and StormFiber/Nayatel player→hub WireGuard UDP (51820) handshake, data
    flow, packet loss and time-to-connect, plus UK/Saudi latency to `fra`. If UDP
-   loss persists, plan the TCP relay fallback (8443) without changing default
+   loss persists, plan the TCP relay fallback (raw TCP 443) without changing default
    routing until measured.
 5. **One `.conf` end-to-end.** Download `skeler-<slug>.conf` from the lab page,
    import it, connect, confirm the UI shows only `10.20.<slot>.10` (no
@@ -541,7 +542,7 @@ machine limit, or launches will fail with Fly `422`.
 **A VPN lab launch fails with `503 vpn_hub_unavailable` or `vpn tunnel did not become ready`**
 Confirm Render has `VPN_HUB_URL` and `VPN_HUB_CONTROL_TOKEN` and that the token
 matches the hub's `VPN_HUB_CONTROL_TOKEN`. `curl -fsS
-https://skeler-vpn-hub.fly.dev/healthz` should report `endpointConfigured: true`;
+https://skeler-vpn-hub.fly.dev:8443/healthz` should report `endpointConfigured: true`;
 the API startup log includes `vpn_hub`. If the hub was redeployed, confirm the
 `vpn_hub_data` volume is mounted at `/data`, the dedicated IPv4 is still
 attached, and `VPN_HUB_ENDPOINT` matches that address on port 51820.

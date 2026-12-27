@@ -9,9 +9,10 @@
 #     VPN_HUB_ENDPOINT=<dedicated-ip>:51820 -a skeler-vpn-hub
 #   fly deploy -c vpn-hub/fly.toml -a skeler-vpn-hub
 #
-# The dedicated IPv4 is required for inbound WireGuard UDP; the shared IPv4
-# cannot route UDP. The hub is the only app that needs a dedicated address.
-# Isolation and the per-session byte quota are enforced in nftables on the hub.
+# The dedicated IPv4 is required for inbound WireGuard UDP and the raw TCP
+# relay; the shared IPv4 cannot route UDP or arbitrary raw TCP. The hub is the
+# only app that needs a dedicated address. Isolation and the per-session byte
+# quota are enforced in nftables on the hub.
 # Optional secret VPN_HUB_PEER_BYTE_QUOTA overrides the default 2 GiB shared
 # quota per session pair (bytes, 1024..1 TiB); traffic is hard-dropped once a
 # session exceeds it.
@@ -25,6 +26,8 @@ primary_region = "fra"
 [env]
   CONTROL_PORT = "8080"
   WG_PORT = "51820"
+  RELAY_PORT = "443"
+  RELAY_PUBLIC_PORT = "443"
   # VPN_HUB_PEER_BYTE_QUOTA = "2147483648"  # 2 GiB default; set as a secret
 
 [[mounts]]
@@ -35,6 +38,8 @@ primary_region = "fra"
   size = "shared-cpu-1x"
   memory = "256mb"
 
+# Raw WireGuard UDP. The kernel wg0 listener on port 51820 is reached through
+# Fly's public UDP service on the dedicated IPv4.
 [[services]]
   internal_port = 51820
   protocol = "udp"
@@ -42,19 +47,21 @@ primary_region = "fra"
   [[services.ports]]
     port = 51820
 
+# Raw TCP pass-through for the WireGuard-over-TCP relay. No TLS handler: the
+# relay authenticates with its own first-line token and TCP 443 keeps the
+# transport usable on networks that filter UDP and non-443 ports.
+[[services]]
+  internal_port = 443
+  protocol = "tcp"
+
+  [[services.ports]]
+    port = 443
+
+# Control API stays HTTPS, moved to 8443 because the raw relay owns TCP 443.
 [[services]]
   internal_port = 8080
   protocol = "tcp"
 
   [[services.ports]]
-    port = 443
-    handlers = ["tls", "http"]
-
-# WireGuard TCP relay for lab Machines outside the SkelerSecurity org (the
-# personal-org free pool cannot reach the hub's public UDP service or 6PN).
-[[services]]
-  internal_port = 51821
-  protocol = "tcp"
-
-  [[services.ports]]
     port = 8443
+    handlers = ["tls", "http"]

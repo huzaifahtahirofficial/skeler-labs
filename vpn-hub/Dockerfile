@@ -17,6 +17,6 @@ COPY hub.mjs /app/hub.mjs
 ENV NODE_ENV=production \
     CONTROL_PORT=8080
 
-EXPOSE 8080
+EXPOSE 8080 443
 
 CMD ["node", "/app/hub.mjs"]

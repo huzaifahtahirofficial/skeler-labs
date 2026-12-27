@@ -26,8 +26,10 @@ const WG_PORT = Number(process.env.WG_PORT || 51820);
 // Fly Machines cannot reach another Fly app's public UDP address, so labs in
 // another organisation dial the hub's WireGuard port through this TCP relay.
 // Labs in the same organisation use the hub's private 6PN address instead.
-const RELAY_PORT = Number(process.env.RELAY_PORT || 51821);
-const RELAY_PUBLIC_PORT = Number(process.env.RELAY_PUBLIC_PORT || 8443);
+// The relay is exposed as raw TCP on port 443 (no TLS handler) so networks that
+// drop UDP and non-443 TCP still carry it; the HTTPS control API moves to 8443.
+const RELAY_PORT = Number(process.env.RELAY_PORT || 443);
+const RELAY_PUBLIC_PORT = Number(process.env.RELAY_PUBLIC_PORT || 443);
 const MAX_RELAY_FRAME = 65535;
 const CONTROL_TOKEN = String(process.env.VPN_HUB_CONTROL_TOKEN || '');
 const ENDPOINT = String(process.env.VPN_HUB_ENDPOINT || '').trim();
@@ -839,6 +841,6 @@ server.listen(CONTROL_PORT, () => {
   console.log(`[vpn-hub] control listening on :${CONTROL_PORT} udp=${WG_PORT} endpoint_configured=${Boolean(ENDPOINT)} sessions=${Object.keys(sessions).length}`);
 });
 
-relayServer.listen(RELAY_PORT, () => {
-  console.log(`[vpn-hub] wg relay listening on :${RELAY_PORT} public=${RELAY_PUBLIC_PORT}`);
+relayServer.listen(RELAY_PORT, '0.0.0.0', () => {
+  console.log(`[vpn-hub] wg relay listening on 0.0.0.0:${RELAY_PORT} public=${RELAY_PUBLIC_PORT}`);
 });
