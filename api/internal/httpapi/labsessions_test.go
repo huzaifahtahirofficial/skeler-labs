@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/skelersecurity/skeler-labs/internal/fly"
 	"github.com/skelersecurity/skeler-labs/internal/openlinevpn"
 	"github.com/skelersecurity/skeler-labs/internal/store"
+	"github.com/skelersecurity/skeler-labs/internal/vpnhub"
 )
 
 func TestNewLabFlagIsUniqueAndFormatted(t *testing.T) {
@@ -389,5 +392,342 @@ func TestFairUseLabels(t *testing.T) {
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	if got := quotaResetLabel(now); got != "1 Jan 2027" {
 		t.Fatalf("quotaResetLabel = %q, want %q", got, "1 Jan 2027")
+	}
+}
+
+type fakeLaunchStore struct {
+	mu          sync.Mutex
+	session     store.LabSession
+	flagHash    string
+	failed      bool
+	failReason  string
+	running     bool
+	runningRun  store.RunningLabSession
+	runningTTL  time.Duration
+	claimCalled int
+}
+
+func (f *fakeLaunchStore) ClaimLabSessionLaunch(_ context.Context, id string, _ time.Duration) (store.LabSession, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id != f.session.ID {
+		return store.LabSession{}, false, nil
+	}
+	f.claimCalled++
+	return f.session, true, nil
+}
+
+func (f *fakeLaunchStore) LabSessionByID(_ context.Context, id, _ string) (store.LabSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id != f.session.ID {
+		return store.LabSession{}, store.ErrNotFound
+	}
+	return f.session, nil
+}
+
+func (f *fakeLaunchStore) SetLabSessionFlag(_ context.Context, _, flagSHA256 string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.flagHash = flagSHA256
+	return nil
+}
+
+func (f *fakeLaunchStore) FailLabSession(_ context.Context, _, reason string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failed = true
+	f.failReason = reason
+	return nil
+}
+
+func (f *fakeLaunchStore) MarkLabSessionRunning(_ context.Context, _ string, run store.RunningLabSession, ttl time.Duration) (store.LabSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.running = true
+	f.runningRun = run
+	f.runningTTL = ttl
+	out := f.session
+	out.Status = "running"
+	out.MachineID = run.MachineID
+	out.VPNConf = run.VPNConf
+	out.PublicURL = run.PublicURL
+	return out, nil
+}
+
+type fakeVPNServer struct {
+	server   *httptest.Server
+	mu       sync.Mutex
+	polls    int
+	revoked  []string
+	register int
+}
+
+func newFakeVPNServer(t *testing.T, statusFn func(poll int) vpnhub.Status) *fakeVPNServer {
+	t.Helper()
+	f := &fakeVPNServer{}
+	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/sessions":
+			var req vpnhub.RegisterRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode register: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			f.mu.Lock()
+			f.register++
+			f.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(vpnhub.Session{
+				SessionID:          req.SessionID,
+				LabPrivateKey:      "lab-private-key",
+				LabAddress:         req.LabIP,
+				PeerAddress:        req.PeerIP,
+				HubPublicKey:       "hub-public-key",
+				Endpoint:           "66.51.126.58:51820",
+				LabPrivateEndpoint: "[fdaa:0:1::2]:51820",
+				PlayerConfig:       "[Interface]\nPrivateKey = player\n",
+				ExpiresAt:          time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+			})
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/sessions/"):
+			f.mu.Lock()
+			f.polls++
+			poll := f.polls
+			f.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(statusFn(poll))
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/sessions/"):
+			f.mu.Lock()
+			f.revoked = append(f.revoked, strings.TrimPrefix(r.URL.Path, "/v1/sessions/"))
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected hub request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+func (f *fakeVPNServer) pollCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.polls
+}
+
+func (f *fakeVPNServer) revokedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.revoked...)
+}
+
+type fakeFlyServer struct {
+	server    *httptest.Server
+	mu        sync.Mutex
+	created   int
+	destroyed []string
+}
+
+func newFakeFlyServer(t *testing.T) *fakeFlyServer {
+	t.Helper()
+	f := &fakeFlyServer{}
+	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/machines"):
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/machines"):
+			f.mu.Lock()
+			f.created++
+			f.mu.Unlock()
+			_, _ = w.Write([]byte(`{"id":"m-ready","state":"started"}`))
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/machines/"):
+			_, _ = w.Write([]byte(`{"id":"m-ready","state":"started"}`))
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/machines/"):
+			f.mu.Lock()
+			f.destroyed = append(f.destroyed, r.URL.Path)
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected fly request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+func (f *fakeFlyServer) destroyedPaths() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.destroyed...)
+}
+
+func (f *fakeFlyServer) createCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.created
+}
+
+func readinessTestAPI(t *testing.T, hub *fakeVPNServer, flySrv *fakeFlyServer, st *fakeLaunchStore) *API {
+	t.Helper()
+	return &API{
+		cfg: config.Config{
+			FlyPaidAPIToken:    "paid-token",
+			FlyPaidLabImage:    "registry.fly.io/skeler-labs/web-exposed-backup:test",
+			FlyPaidLabSlots:    []string{"skeler-paid-slot-1"},
+			FlyPaidLabRegion:   "fra",
+			FlyPaidLabMemoryMB: 512,
+			FlyPaidLabCPUs:     1,
+			FlyPaidLabTTL:      30 * time.Minute,
+			FlyStartTimeout:    5 * time.Second,
+			VPNHubURL:          hub.server.URL,
+			VPNHubControlToken: "0123456789abcdef0123456789abcdef",
+		},
+		flyPaid:  fly.New(fly.Options{Token: "paid-token", BaseURL: flySrv.server.URL}),
+		vpnHub:   vpnhub.New(vpnhub.Options{BaseURL: hub.server.URL, Token: "0123456789abcdef0123456789abcdef"}),
+		labStore: st,
+	}
+}
+
+func newReadinessSession() store.LabSession {
+	return store.LabSession{
+		ID:       "11111111-2222-3333-4444-555555555555",
+		UserID:   "user-1",
+		LabID:    "lab-1",
+		Slug:     "openline",
+		Provider: config.ProviderFlyPaid,
+		SlotApp:  "skeler-paid-slot-1",
+		Status:   "starting",
+		Region:   "fra",
+	}
+}
+
+func TestWaitForVPNHandshakeWaitsForLabReadiness(t *testing.T) {
+	prev := vpnHandshakePollInterval
+	vpnHandshakePollInterval = 2 * time.Millisecond
+	defer func() { vpnHandshakePollInterval = prev }()
+
+	statuses := []vpnhub.Status{
+		{Active: false},
+		{Active: true, LabHandshake: false},
+		{Active: true, LabHandshake: false},
+		{Active: true, LabHandshake: true},
+	}
+	hub := newFakeVPNServer(t, func(poll int) vpnhub.Status {
+		if poll > len(statuses) {
+			return statuses[len(statuses)-1]
+		}
+		return statuses[poll-1]
+	})
+	api := &API{vpnHub: vpnhub.New(vpnhub.Options{BaseURL: hub.server.URL, Token: "0123456789abcdef"})}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := api.waitForVPNHandshake(ctx, newReadinessSession().ID); err != nil {
+		t.Fatalf("waitForVPNHandshake: %v", err)
+	}
+	if got := hub.pollCount(); got < len(statuses) {
+		t.Fatalf("handshake returned after %d polls, want at least %d", got, len(statuses))
+	}
+}
+
+func TestLaunchMarksRunningOnlyAfterLabHandshake(t *testing.T) {
+	prev := vpnHandshakePollInterval
+	vpnHandshakePollInterval = 2 * time.Millisecond
+	defer func() { vpnHandshakePollInterval = prev }()
+
+	hub := newFakeVPNServer(t, func(poll int) vpnhub.Status {
+		if poll < 2 {
+			return vpnhub.Status{Active: true, LabHandshake: false}
+		}
+		return vpnhub.Status{Active: true, LabHandshake: true}
+	})
+	flySrv := newFakeFlyServer(t)
+	st := &fakeLaunchStore{session: newReadinessSession()}
+	api := readinessTestAPI(t, hub, flySrv, st)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	running, err := api.launchFlyLabSession(ctx, st.session, "registry.fly.io/skeler-labs/web-exposed-backup:test")
+	if err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	if !st.running || running.Status != "running" {
+		t.Fatalf("session was not marked running after readiness: %+v", st)
+	}
+	if st.flagHash == "" {
+		t.Fatal("flag hash was not stored before launch")
+	}
+	if st.runningRun.VPNConf == "" {
+		t.Fatal("running session lost its WireGuard config")
+	}
+	if got := hub.pollCount(); got < 2 {
+		t.Fatalf("launch marked running after %d hub polls, want handshake wait", got)
+	}
+	if flySrv.createCount() != 1 {
+		t.Fatalf("machines created = %d, want 1", flySrv.createCount())
+	}
+	if len(flySrv.destroyedPaths()) != 0 {
+		t.Fatalf("ready machine was destroyed: %v", flySrv.destroyedPaths())
+	}
+	if len(hub.revokedIDs()) != 0 {
+		t.Fatalf("ready session hub peer was revoked: %v", hub.revokedIDs())
+	}
+}
+
+func TestLaunchFailsCleanlyWhenLabNeverBecomesReady(t *testing.T) {
+	prev := vpnHandshakePollInterval
+	vpnHandshakePollInterval = 2 * time.Millisecond
+	defer func() { vpnHandshakePollInterval = prev }()
+
+	hub := newFakeVPNServer(t, func(int) vpnhub.Status {
+		return vpnhub.Status{Active: true, LabHandshake: false}
+	})
+	flySrv := newFakeFlyServer(t)
+	st := &fakeLaunchStore{session: newReadinessSession()}
+	api := readinessTestAPI(t, hub, flySrv, st)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := api.launchFlyLabSession(ctx, st.session, "registry.fly.io/skeler-labs/web-exposed-backup:test"); err == nil {
+		t.Fatal("launch succeeded although the lab never became ready")
+	}
+
+	st.mu.Lock()
+	failed, reason, running := st.failed, st.failReason, st.running
+	st.mu.Unlock()
+	if running {
+		t.Fatal("unready session was marked running")
+	}
+	if !failed {
+		t.Fatal("unready session was not marked failed")
+	}
+	if reason != "vpn tunnel did not become ready" {
+		t.Fatalf("failure reason = %q", reason)
+	}
+
+	destroyed := flySrv.destroyedPaths()
+	foundDestroy := false
+	for _, path := range destroyed {
+		if strings.Contains(path, "/machines/m-ready") {
+			foundDestroy = true
+		}
+	}
+	if !foundDestroy {
+		t.Fatalf("machine was not destroyed on readiness failure: %v", destroyed)
+	}
+	revoked := hub.revokedIDs()
+	foundRevoke := false
+	for _, id := range revoked {
+		if id == st.session.ID {
+			foundRevoke = true
+		}
+	}
+	if !foundRevoke {
+		t.Fatalf("hub peer was not revoked on readiness failure: %v", revoked)
+	}
+	if got := hub.pollCount(); got < 2 {
+		t.Fatalf("readiness polled %d times, want repeated polling before timeout", got)
 	}
 }

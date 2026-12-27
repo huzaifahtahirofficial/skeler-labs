@@ -7916,7 +7916,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .system-pool-badge { flex: 0 0 auto; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
 .system-pool-badge.live { border-color: var(--red-line); background: var(--red-soft); color: var(--red-bright); }
 .system-pool .admin-note { margin: 0; }
-.system-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 10px; }
+.system-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 0 0 10px; }
 .system-control { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .system-control .admin-note { margin: 0; }
 .system-control-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 2px 0 0; }

@@ -115,6 +115,8 @@
   const overrideMsgEl = document.querySelector("[data-override-msg]");
   const budgetStateEl = document.querySelector("[data-budget-state]");
   const budgetDetailEl = document.querySelector("[data-budget-detail]");
+  const concurrencyStateEl = document.querySelector("[data-concurrency-state]");
+  const concurrencyDetailEl = document.querySelector("[data-concurrency-detail]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -4476,16 +4478,21 @@
         detailEl.textContent = configured ? onlineCopy(slots) : offlineCopy;
       }
     };
+    const paidOn = !!(hosting && hosting.flyPaidConfigured);
+    const concurrencyCap = hosting ? Number(hosting.paidMaxConcurrentSessions) || 0 : 0;
+    const liveSessions = hosting ? Number(hosting.paidLiveSessions) || 0 : 0;
     renderPool(
       poolPaidStateEl,
       poolPaidDetailEl,
-      !!(hosting && hosting.flyPaidConfigured),
+      paidOn,
       hosting ? hosting.paidPoolSlots : 0,
       "Not configured. Set FLY_PAID_API_TOKEN, FLY_PAID_LAB_IMAGE and FLY_PAID_LAB_SLOTS to run hosted labs in the SkelerSecurity org.",
-      function (n) { return "Serving paying accounts, admins and overridden events on " + n + " " + plural(n) + " billed to the SkelerSecurity org."; }
+      function (n) {
+        return "Serving paying accounts, admins and overridden events on " + n + " pre-created " + plural(n) +
+          " billed to the SkelerSecurity org. Concurrency is capped at " + concurrencyCap + " live sessions.";
+      }
     );
 
-    const paidOn = !!(hosting && hosting.flyPaidConfigured);
     const overrideActive = !!(hosting && hosting.eventOverrideActive);
     if (overrideStateEl) {
       overrideStateEl.textContent = !loaded
@@ -4511,7 +4518,9 @@
       } else if (overrideActive && hosting.eventOverrideUntil) {
         const until = new Date(hosting.eventOverrideUntil);
         const untilText = isNaN(until.getTime()) ? hosting.eventOverrideUntil : until.toLocaleString();
+        const minutesLeft = isNaN(until.getTime()) ? null : Math.max(1, Math.ceil((until.getTime() - Date.now()) / 60000));
         overrideDetailEl.textContent = "Active until " + untilText +
+          (minutesLeft ? " (about " + minutesLeft + " min left)" : "") +
           ". Free accounts currently start sessions on the SkelerSecurity paid pool; the override clears itself at expiry.";
       } else {
         overrideDetailEl.textContent = "Off. Start a time-boxed window to route free accounts to the SkelerSecurity paid pool for a large demo; it expires automatically.";
@@ -4537,6 +4546,25 @@
           " machine time this month across " + hosting.paidPoolSlots + " paid " +
           plural(hosting.paidPoolSlots) + ". New paid launches pause at the cap."
         : "Not billing yet. Set the paid Fly pool environment variables to enable the monthly machine-hour guard.";
+    }
+
+    if (concurrencyStateEl) {
+      if (!loaded) {
+        concurrencyStateEl.textContent = "Loading…";
+        concurrencyStateEl.classList.remove("live");
+      } else if (!hosting || !paidOn) {
+        concurrencyStateEl.textContent = "Offline";
+        concurrencyStateEl.classList.remove("live");
+      } else {
+        concurrencyStateEl.textContent = liveSessions + " / " + concurrencyCap + " live";
+        concurrencyStateEl.classList.toggle("live", concurrencyCap > 0 && liveSessions >= concurrencyCap);
+      }
+    }
+    if (concurrencyDetailEl && loaded && hosting) {
+      concurrencyDetailEl.textContent = paidOn
+        ? "Cap: " + concurrencyCap + " starting or running paid sessions at once (PAID_MAX_CONCURRENT_SESSIONS), " +
+          liveSessions + " live now across " + hosting.paidPoolSlots + " slot apps. Extra launches queue instead of failing at Fly's org machine limit; larger events run in waves of at most " + concurrencyCap + "."
+        : "Not configured. PAID_MAX_CONCURRENT_SESSIONS defaults to 23 and caps paid concurrency once the pool is enabled.";
     }
 
     if (systemNoteEl) {

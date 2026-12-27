@@ -103,8 +103,10 @@ func scanLabSession(row scanner) (LabSession, error) {
 // believe slot 1 is free. An account that already has a live session gets that
 // session back instead of a second machine. New sessions only lease the
 // SkelerSecurity paid pool (or legacy Northflank); the personal Fly pool is
-// retired and its provider value is read-only for historical rows.
-func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots []string) (LabSession, error) {
+// retired and its provider value is read-only for historical rows. maxConcurrent
+// caps live starting/running paid sessions below the slot count so launches
+// queue before the hosting org machine limit is reached.
+func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots []string, maxConcurrent int) (LabSession, error) {
 	if in.UserID == "" || in.LabID == "" || in.Slug == "" {
 		return LabSession{}, errors.New("lease lab session: missing identity")
 	}
@@ -203,10 +205,14 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		if err != nil {
 			return LabSession{}, err
 		}
-		slot = firstFreeSlot(slots, used)
+		live, err := liveSessionCount(ctx, tx, in.Provider)
+		if err != nil {
+			return LabSession{}, err
+		}
+		slot = nextPaidSlot(slots, used, live, maxConcurrent)
 		if slot == "" {
-			// Every slot in the paid pool is busy. The session waits in Postgres
-			// and the promoter launches it when a slot frees up.
+			// The pool is at its slot or concurrency cap. The session waits in
+			// Postgres and the promoter launches it when capacity frees up.
 			status = "queued"
 			if err := tx.QueryRow(ctx,
 				`select count(*)::int from lab_sessions where status = 'queued' and provider = $1`,
@@ -236,9 +242,10 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 }
 
 // ClaimNextQueuedLabSession promotes the oldest queued session for the paid
-// pool when one of its slots has freed up. It returns (zero, nil) when the
-// queue is empty or every slot is still occupied.
-func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, provider string, slots []string, ttl time.Duration) (LabSession, bool, error) {
+// pool when one of its slots has freed up and the concurrency cap allows
+// another launch. It returns (zero, nil) when the queue is empty or capacity is
+// still full.
+func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, provider string, slots []string, ttl time.Duration, maxConcurrent int) (LabSession, bool, error) {
 	if provider != "fly_paid" {
 		return LabSession{}, false, errors.New("promote lab session: unknown provider")
 	}
@@ -264,7 +271,11 @@ func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, provider string, 
 	if err != nil {
 		return LabSession{}, false, err
 	}
-	slot := firstFreeSlot(slots, used)
+	live, err := liveSessionCount(ctx, tx, provider)
+	if err != nil {
+		return LabSession{}, false, err
+	}
+	slot := nextPaidSlot(slots, used, live, maxConcurrent)
 	if slot == "" {
 		return LabSession{}, false, nil
 	}
@@ -670,6 +681,30 @@ func usedSlots(ctx context.Context, tx pgx.Tx, provider string) (map[string]bool
 	return used, rows.Err()
 }
 
+// LiveLabSessionCount returns how many sessions for provider are starting or
+// running and unexpired. It backs the admin hosting concurrency display.
+func (s *Store) LiveLabSessionCount(ctx context.Context, provider string) (int, error) {
+	var count int
+	if err := s.pool.QueryRow(ctx, `
+		select count(*)::int from lab_sessions
+		 where provider = $1 and status in ('starting', 'running') and expires_at > now()`,
+		provider).Scan(&count); err != nil {
+		return 0, fmt.Errorf("live lab session count: %w", err)
+	}
+	return count, nil
+}
+
+func liveSessionCount(ctx context.Context, tx pgx.Tx, provider string) (int, error) {
+	var count int
+	if err := tx.QueryRow(ctx, `
+		select count(*)::int from lab_sessions
+		 where provider = $1 and status in ('starting', 'running') and expires_at > now()`,
+		provider).Scan(&count); err != nil {
+		return 0, fmt.Errorf("live session count: %w", err)
+	}
+	return count, nil
+}
+
 func firstFreeSlot(slots []string, used map[string]bool) string {
 	for _, slot := range slots {
 		if !used[slot] {
@@ -677,6 +712,13 @@ func firstFreeSlot(slots []string, used map[string]bool) string {
 		}
 	}
 	return ""
+}
+
+func nextPaidSlot(slots []string, used map[string]bool, live, maxConcurrent int) string {
+	if maxConcurrent > 0 && live >= maxConcurrent {
+		return ""
+	}
+	return firstFreeSlot(slots, used)
 }
 
 func cleanSlots(slots []string) []string {

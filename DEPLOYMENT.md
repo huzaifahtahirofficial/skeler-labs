@@ -41,11 +41,16 @@ SkelerSecurity org pulls each lab's GHCR package directly through the lab's
 ### 1. Enable the paid Fly pool in the SkelerSecurity org
 
 Create pre-created slot apps in the SkelerSecurity org — one per concurrent
-session, because each slot app runs one Machine at a time. A 50-user concurrent
-demo needs about 50 paid slot apps listed in `FLY_PAID_LAB_SLOTS`. Use the
-script instead of creating apps by hand; it is idempotent, allocates a **shared**
-IPv4 plus IPv6 per app, refuses to continue if any slot app has a dedicated
-IPv4, and prints `FLY_PAID_LAB_SLOTS`:
+session, because each slot app runs one Machine at a time. Keep about 50 paid
+slot apps listed in `FLY_PAID_LAB_SLOTS`, but do **not** advertise 50 concurrent
+seats: the SkelerSecurity Developer org returned `422` "Your organization has
+reached its machine limit" after 23 live lab Machines plus the hub in `fra`.
+New paid launches queue at `PAID_MAX_CONCURRENT_SESSIONS` (default 23) instead
+of hitting that Fly error, and larger events run in waves of at most 23 until
+Fly raises the org machine limit. Use the script instead of creating apps by
+hand; it is idempotent, allocates a **shared** IPv4 plus IPv6 per app, refuses
+to continue if any slot app has a dedicated IPv4, and prints
+`FLY_PAID_LAB_SLOTS`:
 
 ```sh
 fly orgs list
@@ -77,6 +82,7 @@ FLY_LAB_START_TIMEOUT_SECONDS=90
 FLY_LAB_QUEUE_ESTIMATE_SECONDS=300
 MONTHLY_LAB_QUOTA_SECONDS=144000
 FLY_PAID_MONTHLY_POOL_HOURS=200
+PAID_MAX_CONCURRENT_SESSIONS=23
 EVENT_PAID_OVERRIDE_MAX_MINUTES=480
 VPN_HUB_URL=https://skeler-vpn-hub.fly.dev
 VPN_HUB_CONTROL_TOKEN=<same token set on the hub, see section 3>
@@ -105,7 +111,8 @@ accounts at the ceiling get `403 quota_exceeded` until the counter resets.
 ceiling per calendar month across every account and live session. Set it to
 the plan you are actually running:
 
-- **200 hours** — the first 50-user event only (50 users × 2 hours = 100h fits).
+- **200 hours** — the first event only (50 users × 2 hours = 100h fits, in
+  waves of at most 23 concurrent sessions).
 - **400–500 hours** — a month with 8 events of 23 users × 2 hours (368h).
 - **~4,800 hours** — 200 paying users at 20 hours each (4,000h), with headroom.
 
@@ -114,6 +121,17 @@ ceiling. When the sum of machine uptime reaches the ceiling, the API refuses new
 launches with `503 paid_pool_budget_reached` and pauses queue promotion; existing
 sessions still expire at their TTL. Raise or lower it with your budget — the
 admin Hosting panel shows used/cap hours live.
+
+`PAID_MAX_CONCURRENT_SESSIONS` (default 23, clamped to 1–200) bounds how many
+paid sessions may be `starting` or `running` at once. It exists because the
+SkelerSecurity Developer org refused the 27th additional launch with Fly `422`
+machine-limit errors at 23 live lab Machines plus the hub. At the cap, a new
+paid launch is **queued** (HTTP `202`, `queued: true`, queue position and wait
+estimate) with the player message "All lab seats are busy", and queue promotion
+also stops at the cap. The 50 slot apps remain provisioned so raising this
+value (after Fly raises the org limit) takes only an env change and restart.
+The admin **Overview → Lab hosting** panel shows the cap and live session count
+(`paidLiveSessions / paidMaxConcurrentSessions`).
 
 The SkelerSecurity org has no Free-plan allowance or under-$5 waiver, so also
 set a Fly usage/spend alert for the organisation. An alert is notification-only;
@@ -128,12 +146,12 @@ while pre-cutover sessions may still need teardown; see
 
 ### 2. Event override and bulk promotion for demos
 
-Free accounts get an upgrade prompt by default, so a 50-user university demo
-runs on the paid pool through one of two supported paths. Both still need
-enough paid slot apps for concurrency: each slot app runs one Machine, so create
-about 50 paid slot apps with
-`scripts/create-paid-slots.sh --org <slug> --count 50` and list them in
-`FLY_PAID_LAB_SLOTS`.
+Free accounts get an upgrade prompt by default, so a university demo runs on the
+paid pool through one of two supported paths. Both still keep about 50 paid slot
+apps listed in `FLY_PAID_LAB_SLOTS` (`scripts/create-paid-slots.sh --org <slug>
+--count 50`), but concurrency is bounded by `PAID_MAX_CONCURRENT_SESSIONS`
+(default 23) until Fly raises the org machine limit — run larger audiences in
+waves of at most 23 concurrent sessions.
 
 The 50-slot-app layout is a demo-only bridge. After the demo, move hosting to
 one paid Fly app running many Machines (one Machine per session), because one
@@ -250,6 +268,20 @@ launch or reaper cleanup the API calls `DELETE /v1/sessions/{id}`; the hub also
 expires stale sessions on its own TTL as a backstop and evicts an address if a
 revoke was ever missed.
 
+#### Readiness gate
+
+The API only marks a session `running` once the lab is actually serving, closing
+the "running before ready" window. Each bootstrap (`init_web.sh`, `init_labs.sh`
+and `init.sh`) creates `wg0` with only its private key, starts the lab service,
+waits for its listening port, installs the nftables firewall, and only then adds
+the hub peer and waits for the WireGuard handshake. The hub's `labHandshake`
+therefore cannot become true before the service and firewall are ready, so the
+API's existing handshake poll (`waitForVPNHandshake`) is the readiness gate.
+If the lab never becomes ready before the startup deadline, the launch fails
+cleanly: the Fly Machine is destroyed, the session is marked `failed`
+(`vpn tunnel did not become ready`), and the hub peer is revoked. The player
+UI shows a provisioning state with a timer while waiting.
+
 Because every lab Machine lives in the SkelerSecurity org with the hub, it dials
 the hub's private 6PN IPv6 endpoint directly. The older public TCP relay branch
 for the retired personal org is no longer used by the API; neither path changes
@@ -267,9 +299,12 @@ so the bootstrap can configure `wg0` and nftables; rebuild the lab images with
 the Deploy Labs workflow after changing a Dockerfile or bootstrap.
 
 Player instructions: while a session is running, the lab page's **Download
-WireGuard config** button saves `skeler-<slug>.conf` and shows the target IP
-(`10.20.<slot>.10`). The API clears `vpnConf` as soon as the session is no
-longer running.
+WireGuard config** button saves `skeler-<slug>.conf` and shows a single primary
+target IP, `10.20.<slot>.10`. The public `sslip.io` edge name is hidden for
+WireGuard labs because nftables drops non-`wg0` input, so there is no public-edge
+**Open Terminal** button for them; only the `.conf` download and the tunnel
+target are offered. The API clears `vpnConf` as soon as the session is no longer
+running.
 
 1. Import the `.conf` into any WireGuard client and connect (only
    `10.20.0.0/16` routes through the tunnel).
@@ -295,15 +330,33 @@ Consequences for the paid org:
   ~15 paying users to **~6 paying users**. If Vercel Pro ($20) is added later,
   fixed hosting returns to **~$31.58/month** and break-even to ~15. Machine
   hours flow through `FLY_PAID_MONTHLY_POOL_HOURS`.
-- Size `FLY_PAID_LAB_SLOTS` to the concurrency you need: each slot app runs one
-  Machine, so a 50-user concurrent demo needs about 50 paid slot apps. This is
-  for the demo only; after it, refactor lab hosting to **one paid app running
-  many Machines** (one Machine per session) before scaling to 200 paying users.
+- Keep `FLY_PAID_LAB_SLOTS` around 50 slot apps, but size **advertised
+  concurrency** to `PAID_MAX_CONCURRENT_SESSIONS` (23 while the Fly org machine
+  limit blocks further launches). Larger events run in waves of ≤23. After the
+  demo, refactor lab hosting to **one paid app running many Machines** (one
+  Machine per session) before scaling to 200 paying users.
 
-Before pricing Standard, measure latency from Pakistan, UK and Saudi
-Arabia against the `fra` hub/slots. Frankfurt is closer to UK/Saudi but may be
-slower than Singapore for Pakistan; adjust `FLY_PAID_LAB_REGION` and the hub
-region together if the numbers justify it.
+### Invoice and egress-region finding
+
+After the first paid session, the SkelerSecurity org invoice should list only
+the paid slot apps (`skeler-paid-slot-*`) and the `skeler-vpn-hub` app/volume
+and its dedicated IPv4 — no personal-org or free-pool charges. Watch the
+egress-region line: Machines run in `fra`, so traffic should bill at the Europe
+rate rather than an edge rate; if an edge/other-region egress line appears,
+investigate the hub/slot region list before scaling.
+
+The Fly Machines API does not expose invoice line items, so this check is
+confirmed in the Fly dashboard's org invoice (not by API). **Status
+(2026-12-27): not yet confirmed in the dashboard** — the operator must record
+the observed invoice date and egress-region line here after the first paid
+session. Do not advertise 50 concurrent seats until both this check and the org
+machine-limit increase are done.
+
+Before pricing Standard, measure latency from Pakistan, UK and Saudi Arabia
+against the `fra` hub/slots (the ISP/latency matrix was deferred for now; run it
+before selling seats). Frankfurt is closer to UK/Saudi but may be slower than
+Singapore for Pakistan; adjust `FLY_PAID_LAB_REGION` and the hub region together
+if the numbers justify it.
 
 ## Triggering a deploy
 
@@ -415,6 +468,37 @@ These are deliberate and should not be "simplified":
   enforced per account, and `FLY_PAID_MONTHLY_POOL_HOURS` caps total org machine
   hours per calendar month. Set a Fly spend alert on the org as a backstop.
 
+## Before-event runbook
+
+Keep this short checklist next to the event:
+
+1. **Raise the Fly limit request.** Ask Fly support to raise the SkelerSecurity
+   org machine limit above the current 23 live lab Machines + hub. Until it is
+   granted, plan the audience in waves of at most 23 concurrent sessions.
+2. **Set the concurrency cap.** Confirm Render `PAID_MAX_CONCURRENT_SESSIONS=23`
+   (or lower) and `FLY_PAID_MONTHLY_POOL_HOURS` covers the event hours
+   (`waves × 2h`). The admin **Overview → Lab hosting** panel should show the
+   cap, live count and monthly budget. If the event needs free accounts, start
+   the time-boxed **Event override**; it expires on its own at the timestamp.
+3. **Readiness check.** Start one paid/admin session and confirm it stays
+   provisioning until the lab service and firewall are ready, then flips to
+   `running` with a `.conf`. A failed launch must end `failed` with the machine
+   destroyed and hub peer revoked — never a running session pointed at a dead
+   lab.
+4. **ISP matrix (deferred for now).** Before selling seats, test PTCL, Zong,
+   Jazz and StormFiber/Nayatel player→hub WireGuard UDP (51820) handshake, data
+   flow, packet loss and time-to-connect, plus UK/Saudi latency to `fra`. If UDP
+   loss persists, plan the TCP relay fallback (8443) without changing default
+   routing until measured.
+5. **One `.conf` end-to-end.** Download `skeler-<slug>.conf` from the lab page,
+   import it, connect, confirm the UI shows only `10.20.<slot>.10` (no
+   `sslip.io`, no public **Open Terminal**), reach the lab service and submit
+   the flag.
+6. **Teardown.** Stop every test session and confirm `fly machines list` on the
+   used slot apps is empty, hub `/healthz` session count is back to zero, the
+   event override is cleared or expired, and no demo accounts or test rows are
+   left behind.
+
 ## Troubleshooting
 
 **A new session fails because the GHCR image is missing**
@@ -447,6 +531,13 @@ The retired personal org should have no Machines at all. Check that org's apps
 with `fly machines list` and destroy any leftover smoke-test Machine; the API
 no longer creates any there.
 
+**A paid session comes back `queued` (HTTP 202) instead of `starting`**
+The pool is at `PAID_MAX_CONCURRENT_SESSIONS` or all slots are busy. That is the
+intended guard; the player sees "All lab seats are busy" and the queue promotes
+automatically as sessions stop or expire. In the admin panel confirm the live
+count against the cap. Do not raise the cap above ~23 until Fly raises the org
+machine limit, or launches will fail with Fly `422`.
+
 **A VPN lab launch fails with `503 vpn_hub_unavailable` or `vpn tunnel did not become ready`**
 Confirm Render has `VPN_HUB_URL` and `VPN_HUB_CONTROL_TOKEN` and that the token
 matches the hub's `VPN_HUB_CONTROL_TOKEN`. `curl -fsS
@@ -454,3 +545,6 @@ https://skeler-vpn-hub.fly.dev/healthz` should report `endpointConfigured: true`
 the API startup log includes `vpn_hub`. If the hub was redeployed, confirm the
 `vpn_hub_data` volume is mounted at `/data`, the dedicated IPv4 is still
 attached, and `VPN_HUB_ENDPOINT` matches that address on port 51820.
+`vpn tunnel did not become ready` also covers a lab whose service never became
+ready before the handshake deadline; the launch destroys the machine, marks the
+session failed and revokes the hub peer.

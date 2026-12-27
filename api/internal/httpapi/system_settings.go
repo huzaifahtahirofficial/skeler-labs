@@ -7,18 +7,22 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/skelersecurity/skeler-labs/internal/config"
 )
 
 type adminSettingsPayload struct {
-	FlyPaidConfigured       bool   `json:"flyPaidConfigured"`
-	PaidPoolSlots           int    `json:"paidPoolSlots"`
-	PaidPoolUsedSeconds     int    `json:"paidPoolUsedSeconds"`
-	PaidPoolMonthlySeconds  int    `json:"paidPoolMonthlySeconds"`
-	PaidPoolBudgetReached   bool   `json:"paidPoolBudgetReached"`
-	EventOverrideActive     bool   `json:"eventOverrideActive"`
-	EventOverrideUntil      string `json:"eventOverrideUntil,omitempty"`
-	EventOverrideMaxMinutes int    `json:"eventOverrideMaxMinutes"`
-	ServerTime              string `json:"serverTime"`
+	FlyPaidConfigured         bool   `json:"flyPaidConfigured"`
+	PaidPoolSlots             int    `json:"paidPoolSlots"`
+	PaidMaxConcurrentSessions int    `json:"paidMaxConcurrentSessions"`
+	PaidLiveSessions          int    `json:"paidLiveSessions"`
+	PaidPoolUsedSeconds       int    `json:"paidPoolUsedSeconds"`
+	PaidPoolMonthlySeconds    int    `json:"paidPoolMonthlySeconds"`
+	PaidPoolBudgetReached     bool   `json:"paidPoolBudgetReached"`
+	EventOverrideActive       bool   `json:"eventOverrideActive"`
+	EventOverrideUntil        string `json:"eventOverrideUntil,omitempty"`
+	EventOverrideMaxMinutes   int    `json:"eventOverrideMaxMinutes"`
+	ServerTime                string `json:"serverTime"`
 }
 
 type eventOverrideRequest struct {
@@ -30,10 +34,11 @@ type eventOverrideRequest struct {
 // auto-expiring event override stored in Postgres and set from the admin portal.
 func (a *API) settingsPayload() adminSettingsPayload {
 	return adminSettingsPayload{
-		FlyPaidConfigured:       a.cfg.FlyPaidLabsEnabled(),
-		PaidPoolSlots:           len(a.cfg.FlyPaidLabSlots),
-		PaidPoolMonthlySeconds:  a.cfg.PaidPoolMonthlyPoolSeconds(),
-		EventOverrideMaxMinutes: int(a.cfg.EventOverrideMaxDuration() / time.Minute),
+		FlyPaidConfigured:         a.cfg.FlyPaidLabsEnabled(),
+		PaidPoolSlots:             len(a.cfg.FlyPaidLabSlots),
+		PaidMaxConcurrentSessions: a.cfg.PaidConcurrencyCap(),
+		PaidPoolMonthlySeconds:    a.cfg.PaidPoolMonthlyPoolSeconds(),
+		EventOverrideMaxMinutes:   int(a.cfg.EventOverrideMaxDuration() / time.Minute),
 	}
 }
 
@@ -50,6 +55,12 @@ func (a *API) adminSettings(ctx context.Context) adminSettingsPayload {
 	} else {
 		payload.PaidPoolUsedSeconds = used
 		payload.PaidPoolBudgetReached = used >= payload.PaidPoolMonthlySeconds
+	}
+	live, err := a.store.LiveLabSessionCount(ctx, config.ProviderFlyPaid)
+	if err != nil {
+		slog.Error("read paid pool live sessions", "err", err)
+	} else {
+		payload.PaidLiveSessions = live
 	}
 	until, err := a.store.EventPaidOverrideUntil(ctx)
 	if err != nil {

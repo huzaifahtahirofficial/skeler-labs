@@ -288,3 +288,30 @@ func TestLabStartTimeoutFollowsProvider(t *testing.T) {
 		t.Fatalf("northflank timeout = %s", got)
 	}
 }
+
+func TestPaidConcurrencyCapDefaults(t *testing.T) {
+	if defaultPaidMaxConcurrentSessions != 23 {
+		t.Fatalf("default paid concurrency cap = %d, want 23", defaultPaidMaxConcurrentSessions)
+	}
+	if got := (Config{}).PaidConcurrencyCap(); got != 23 {
+		t.Fatalf("zero config cap = %d, want 23", got)
+	}
+	if got := (Config{PaidMaxConcurrentSessions: 40}).PaidConcurrencyCap(); got != 40 {
+		t.Fatalf("custom cap = %d, want 40", got)
+	}
+	if got := (Config{PaidMaxConcurrentSessions: -5}).PaidConcurrencyCap(); got != 23 {
+		t.Fatalf("negative cap = %d, want 23", got)
+	}
+	if got := (Config{PaidMaxConcurrentSessions: maxFlyPaidLabSlots + 50}).PaidConcurrencyCap(); got != maxFlyPaidLabSlots {
+		t.Fatalf("oversized cap = %d, want %d", got, maxFlyPaidLabSlots)
+	}
+
+	t.Setenv("PAID_MAX_CONCURRENT_SESSIONS", "31")
+	if got := Load().PaidConcurrencyCap(); got != 31 {
+		t.Fatalf("loaded cap = %d, want 31", got)
+	}
+	t.Setenv("PAID_MAX_CONCURRENT_SESSIONS", "999")
+	if got := Load().PaidConcurrencyCap(); got != maxFlyPaidLabSlots {
+		t.Fatalf("loaded oversized cap = %d, want %d", got, maxFlyPaidLabSlots)
+	}
+}

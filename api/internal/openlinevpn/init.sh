@@ -92,7 +92,7 @@ chown operator:operator /var/backups/.meridian/network_config.bak
 chmod 400 /var/backups/.meridian/network_config.bak
 unset LAB_FLAG
 
-echo "step wireguard client"
+echo "step wireguard interface"
 install -d -m 700 /etc/wireguard
 cat > /etc/wireguard/wg0.conf <<EOF
 [Interface]
@@ -107,17 +107,17 @@ Endpoint = ${VPN_HUB_ENDPOINT}
 PersistentKeepalive = 25
 EOF
 chmod 600 /etc/wireguard/wg0.conf
-# wg setconf accepts only Interface/Peer keys; Address, MTU and route are
-# applied by hand below.
+cat > /etc/wireguard/wg0.peer <<EOF
+VPN_HUB_PUBLIC_KEY='${VPN_HUB_PUBLIC_KEY}'
+VPN_HUB_ENDPOINT='${VPN_HUB_ENDPOINT}'
+EOF
+chmod 600 /etc/wireguard/wg0.peer
+# The hub peer is added only after the lab service and firewall are ready. The
+# hub treats the lab's first handshake as the readiness signal, so no handshake
+# must happen while the service is still starting.
 cat > /etc/wireguard/wg0.sync <<EOF
 [Interface]
 PrivateKey = ${LAB_WG_PRIVATE_KEY}
-
-[Peer]
-PublicKey = ${VPN_HUB_PUBLIC_KEY}
-AllowedIPs = ${LAB_WG_PEER}/32
-Endpoint = ${VPN_HUB_ENDPOINT}
-PersistentKeepalive = 25
 EOF
 chmod 600 /etc/wireguard/wg0.sync
 ip link add dev wg0 type wireguard
@@ -125,29 +125,7 @@ wg setconf wg0 /etc/wireguard/wg0.sync
 rm -f /etc/wireguard/wg0.sync
 ip addr add "${LAB_WG_IP}/32" dev wg0
 ip link set dev wg0 mtu 1200 up
-ip route add "${LAB_WG_PEER}/32" dev wg0
-
-echo "step handshake"
-# One packet towards the player's tunnel address makes WireGuard dial the hub
-# immediately instead of waiting for the keepalive timer.
-ping -c 1 -W 1 -I wg0 "$LAB_WG_PEER" >/dev/null 2>&1 || true
-attempt=0
-handshake=0
-while [ "$attempt" -lt 30 ]; do
-  latest=$(wg show wg0 latest-handshakes 2>/dev/null | awk 'NR==1 {print $2+0}')
-  if [ "${latest:-0}" -gt 0 ]; then
-    handshake=1
-    break
-  fi
-  attempt=$((attempt + 1))
-  sleep 1
-done
-if [ "$handshake" -ne 1 ]; then
-  echo "no WireGuard handshake with the hub after 30 seconds"
-  wg show wg0 || true
-  exit 1
-fi
-echo "wireguard handshake established with the hub"
+unset LAB_WG_PRIVATE_KEY VPN_HUB_PUBLIC_KEY VPN_HUB_ENDPOINT
 
 echo "step xinetd telnet"
 install -d /etc/xinetd.d
@@ -217,6 +195,36 @@ table inet openline {
 }
 NFT_EOF
 nft -f /etc/nftables-openline-vpn.nft
+
+echo "step handshake (readiness gate)"
+. /etc/wireguard/wg0.peer
+rm -f /etc/wireguard/wg0.peer
+wg set wg0 peer "$VPN_HUB_PUBLIC_KEY" \
+  allowed-ips "${LAB_WG_PEER}/32" \
+  endpoint "$VPN_HUB_ENDPOINT" \
+  persistent-keepalive 25
+unset VPN_HUB_PUBLIC_KEY VPN_HUB_ENDPOINT
+ip route add "${LAB_WG_PEER}/32" dev wg0
+# One packet towards the player's tunnel address makes WireGuard dial the hub
+# immediately instead of waiting for the keepalive timer.
+ping -c 1 -W 1 -I wg0 "$LAB_WG_PEER" >/dev/null 2>&1 || true
+attempt=0
+handshake=0
+while [ "$attempt" -lt 30 ]; do
+  latest=$(wg show wg0 latest-handshakes 2>/dev/null | awk 'NR==1 {print $2+0}')
+  if [ "${latest:-0}" -gt 0 ]; then
+    handshake=1
+    break
+  fi
+  attempt=$((attempt + 1))
+  sleep 1
+done
+if [ "$handshake" -ne 1 ]; then
+  echo "no WireGuard handshake with the hub after 30 seconds"
+  wg show wg0 || true
+  exit 1
+fi
+echo "wireguard handshake established with the hub"
 
 echo "OPENLINE_VPN_READY $(date -u)"
 trap - EXIT

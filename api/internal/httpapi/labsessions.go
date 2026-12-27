@@ -45,6 +45,27 @@ const (
 	vpnHubGraceSeconds = 900
 )
 
+// vpnHandshakePollInterval is how often the launch polls the hub for the lab
+// handshake. Tests shorten it.
+var vpnHandshakePollInterval = 2 * time.Second
+
+// labLaunchStore is the subset of the store needed by the Fly launch path.
+// Production always passes the real *store.Store; tests substitute a fake.
+type labLaunchStore interface {
+	ClaimLabSessionLaunch(ctx context.Context, id string, maxAge time.Duration) (store.LabSession, bool, error)
+	LabSessionByID(ctx context.Context, id, userID string) (store.LabSession, error)
+	SetLabSessionFlag(ctx context.Context, id, flagSHA256 string) error
+	FailLabSession(ctx context.Context, id, reason string) error
+	MarkLabSessionRunning(ctx context.Context, id string, run store.RunningLabSession, ttl time.Duration) (store.LabSession, error)
+}
+
+func (a *API) launchStore() labLaunchStore {
+	if a.labStore != nil {
+		return a.labStore
+	}
+	return a.store
+}
+
 // launchBudget is the hard ceiling for one provider launch.
 func (a *API) launchBudget(provider string) time.Duration {
 	return a.cfg.LabStartTimeout(provider) + launchExtraBudget
@@ -234,7 +255,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		Provider: provider,
 		Region:   region,
 		TTL:      ttl,
-	}, slots)
+	}, slots, a.cfg.PaidConcurrencyCap())
 	if errors.Is(err, store.ErrSessionAlreadyActive) {
 		message := "You already have a live lab session. Stop that session before starting another lab."
 		if session.Slug != "" {
@@ -491,14 +512,14 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 	if session.MachineID != "" {
 		return session, nil
 	}
-	claimed, ok, err := a.store.ClaimLabSessionLaunch(ctx, session.ID, a.launchClaimAge(provider))
+	claimed, ok, err := a.launchStore().ClaimLabSessionLaunch(ctx, session.ID, a.launchClaimAge(provider))
 	if err != nil {
 		return session, err
 	}
 	if !ok {
 		// Someone else owns the launch. Return the freshest state rather than
 		// creating a duplicate machine.
-		current, err := a.store.LabSessionByID(ctx, session.ID, session.UserID)
+		current, err := a.launchStore().LabSessionByID(ctx, session.ID, session.UserID)
 		if err != nil {
 			return session, err
 		}
@@ -518,7 +539,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 	}
 
 	rawFlag, flagHash := newLabFlag(claimed.Slug)
-	if err := a.store.SetLabSessionFlag(ctx, claimed.ID, flagHash); err != nil {
+	if err := a.launchStore().SetLabSessionFlag(ctx, claimed.ID, flagHash); err != nil {
 		a.failLaunch(ctx, claimed, "could not store the session flag")
 		return claimed, err
 	}
@@ -632,7 +653,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, fmt.Errorf("wait for vpn tunnel: %w", err)
 	}
 
-	running, err := a.store.MarkLabSessionRunning(ctx, claimed.ID, store.RunningLabSession{
+	running, err := a.launchStore().MarkLabSessionRunning(ctx, claimed.ID, store.RunningLabSession{
 		Provider:  provider,
 		MachineID: machine.ID,
 		PublicURL: "",
@@ -774,7 +795,7 @@ func (a *API) clearSlot(ctx context.Context, client *fly.Client, app string) err
 }
 
 func (a *API) failLaunch(ctx context.Context, session store.LabSession, reason string) {
-	if err := a.store.FailLabSession(ctx, session.ID, reason); err != nil {
+	if err := a.launchStore().FailLabSession(ctx, session.ID, reason); err != nil {
 		slog.Error("mark lab launch failed", "session", session.ID, "err", err)
 		return
 	}
@@ -879,7 +900,7 @@ func (a *API) promoteFlyPool(ctx context.Context, provider string) bool {
 	}
 	promoted := false
 	for i := 0; i < len(pool.Slots); i++ {
-		session, ok, err := a.store.ClaimNextQueuedLabSession(ctx, provider, pool.Slots, pool.TTL)
+		session, ok, err := a.store.ClaimNextQueuedLabSession(ctx, provider, pool.Slots, pool.TTL, a.cfg.PaidConcurrencyCap())
 		if err != nil {
 			slog.Error("promote queued lab", "provider", provider, "err", err)
 			return promoted
@@ -1358,9 +1379,10 @@ func (a *API) revokeVPNHub(ctx context.Context, sessionID string) error {
 	return nil
 }
 
-// waitForVPNHandshake polls the hub until the lab machine completes its
-// WireGuard handshake. The lab bootstrap starts WireGuard and pings the hub, so
-// the hub sees the handshake within seconds of the machine reaching started.
+// waitForVPNHandshake polls the hub until the lab machine completes its first
+// WireGuard handshake. The bootstraps add the hub peer only after the lab
+// service is listening and the nftables firewall is loaded, so this handshake
+// is the readiness gate: it cannot happen while the lab is still starting.
 func (a *API) waitForVPNHandshake(ctx context.Context, sessionID string) error {
 	deadline := time.Now().Add(vpnReadyTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
@@ -1387,7 +1409,7 @@ func (a *API) waitForVPNHandshake(ctx context.Context, sessionID string) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(2 * time.Second):
+		case <-time.After(vpnHandshakePollInterval):
 		}
 	}
 }

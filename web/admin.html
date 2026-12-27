@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=56">
+  <link rel="stylesheet" href="assets/css/app.css?v=57">
 </head>
 <body>
   <main class="page" id="page">
@@ -167,6 +167,13 @@
                 <button class="btn btn-sm btn-ghost" type="button" data-override-clear>Clear</button>
               </form>
               <p class="form-msg" data-override-msg role="status"></p>
+            </div>
+            <div class="system-control">
+              <div class="system-pool-head">
+                <strong>Paid concurrency cap</strong>
+                <span class="system-pool-badge" data-concurrency-state>Loading…</span>
+              </div>
+              <p class="admin-note" data-concurrency-detail>PAID_MAX_CONCURRENT_SESSIONS bounds starting or running paid sessions. Launches above the cap queue instead of failing at Fly's org machine limit.</p>
             </div>
             <div class="system-control">
               <div class="system-pool-head">
@@ -732,6 +739,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=34"></script>
   <script src="assets/js/shell.js?v=26"></script>
-  <script src="assets/js/admin.js?v=35"></script>
+  <script src="assets/js/admin.js?v=36"></script>
 </body>
 </html>

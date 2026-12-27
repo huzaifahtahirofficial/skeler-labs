@@ -860,7 +860,7 @@ nor Fly budget; machines launched during an admin event override bill the same o
 The SkelerSecurity org bills all `fly_paid` sessions, so the API also enforces a pool-wide monthly
 machine-hour ceiling (`FLY_PAID_MONTHLY_POOL_HOURS`, default 200). Size it to the campaign and change
 it with the budget:
-- 200h: the first 50-user event (50 users x 2h = 100h fits).
+- 200h: the first event (50 users x 2h = 100h fits in waves of at most 23 concurrent sessions).
 - 400–500h: a schedule of 8 events x 23 users x 2h = 368h.
 - ~4,800h: 200 paying users x 20h = 4,000h.
 
@@ -868,6 +868,21 @@ The per-account 40h quota remains the individual cap in every case. Once the poo
 reached, new paid launches answer `503 paid_pool_budget_reached` and queue promotion pauses until
 the next calendar month. Usage and the current cap are shown in the admin portal's **Lab hosting
 pools** panel.
+
+Paid concurrency is capped by `PAID_MAX_CONCURRENT_SESSIONS` (default 23, clamped 1–200) because
+the SkelerSecurity Developer org returned Fly `422` machine-limit errors after 23 live lab Machines
+plus the hub. The 50 slot apps stay provisioned, but launches beyond the cap queue (HTTP `202`
+`queued: true`) instead of failing, and paid queue promotion stops at the same cap; advertise
+waves of at most 23 concurrent seats until Fly raises the org machine limit. The admin hosting
+panel shows the cap and live session count.
+
+A session is marked `running` only after a readiness gate: each lab bootstrap starts its service,
+waits for the listening port and loads nftables before adding the WireGuard hub peer, so the hub
+handshake (and the API's handshake poll) completes only once the lab is actually serving. If the
+lab never becomes ready, the Machine is destroyed, the hub peer revoked and the session marked
+`failed`. The lab page shows one target, `10.20.<slot>.10`, with the `.conf` download; the public
+`sslip.io` name and public **Open Terminal** button are hidden for WireGuard labs because
+nftables drops non-`wg0` input.
 
 For a time-boxed demo, an admin can enable the **event override** from that same panel
 (`POST /api/admin/settings/event-override` with `{"minutes": N}`). It is off by default, capped by
@@ -893,18 +908,19 @@ and only allows egress to that peer plus hub UDP, so lab-to-internet and student
 denied. Session status reports `quotaBytes`, `bytesUsed` and `quotaExceeded`.
 
 The lab page offers **Download WireGuard config** for a plain `skeler-<slug>.conf` — no chisel
-client — and shows the target IP. The player `.conf` routes only `10.20.0.0/16` (split tunnel,
+client — and shows a single target IP. The player `.conf` routes only `10.20.0.0/16` (split tunnel,
 like HackTheBox) and the player attacks the target IP directly: `telnet 10.20.<slot>.10 2323`
 with `operator` / `operator` for OpenLine, `ftp` 2121 / `redis-cli` 6379 for AnonDrop / MemoryLeak,
 or `nmap -sT -p- 10.20.<slot>.10` and `http://10.20.<slot>.10:8080` for every web lab. Every lab
 image runs the generic `init_web.sh` WireGuard bootstrap (root at start, app dropped to `lab`),
 except the four wrapper labs with their specialized bootstraps.
-Only the hub app needs a dedicated IPv4; slot apps keep shared IPv4 + IPv6 (both free), so 50 slot
-apps add no per-app IPv4 charges. Use `scripts/create-paid-slots.sh --org <SkelerSecurity org slug>
+Only the hub app needs a dedicated IPv4; slot apps keep shared IPv4 + IPv6 (both free), so the 50
+slot apps add no per-app IPv4 charges. Use `scripts/create-paid-slots.sh --org <SkelerSecurity org slug>
 --count 50` to create them; it is idempotent, allocates shared IPv4 + IPv6 only, and stops if any
 slot app has a dedicated IPv4. Each slot app runs one concurrent session, so 50 apps is a demo-only
-layout; after the demo, refactor lab hosting to one paid app running many Machines (one per session)
-before scaling toward 200 paying users.
+layout whose effective concurrency is capped at `PAID_MAX_CONCURRENT_SESSIONS` (23); after the
+demo, refactor lab hosting to one paid app running many Machines (one per session) before scaling
+toward 200 paying users.
 
 Fixed hosting with Vercel Free: hub 256 MB `fra` ~$2.53 + dedicated IPv4 $2.00 + hub volume ~$0.15
 + paid database $6.00 + domain amortised $0.90 + Vercel Free $0 = **~$11.58/month (~PKR 3,210)**,

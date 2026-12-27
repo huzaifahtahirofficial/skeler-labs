@@ -56,6 +56,8 @@ type API struct {
 
 	// labWake nudges the lab worker when a queued session may be promoted.
 	labWake chan struct{}
+	// labStore overrides the store used by the Fly launch path in tests.
+	labStore labLaunchStore
 }
 
 // New builds the full middleware chain around the router.

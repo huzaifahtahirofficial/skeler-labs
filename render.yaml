@@ -78,9 +78,10 @@ services:
       # event windows route here; free accounts get an upgrade prompt. Leave
       # the token, image, or slots empty to keep hosted lab sessions disabled
       # (launches then fail closed). Slots are pre-created Fly apps in
-      # SkelerSecurity with shared IPv4 + IPv6; each slot app runs one session,
-      # so list one app per concurrent session (about 50 apps for a 50-user
-      # concurrent demo).
+      # SkelerSecurity with shared IPv4 + IPv6; each slot app runs one session.
+      # Keep about 50 apps for the demo layout, but advertised concurrency is
+      # capped by PAID_MAX_CONCURRENT_SESSIONS (default 23) until Fly raises
+      # the org machine limit; run larger events in waves.
       - key: FLY_PAID_API_TOKEN
         sync: false
       - key: FLY_PAID_LAB_IMAGE
@@ -118,11 +119,19 @@ services:
       # Aggregate safety ceiling on machine time billed to the SkelerSecurity
       # org per calendar month across every paid session. New paid launches
       # and queue promotions pause at the cap even if a per-user quota remains.
-      # 200h is for the first 50-user event (50 x 2h = 100h fits); use 400-500h
-      # for 8 events x 23 users x 2h = 368h, or ~4800h for 200 paying users x
-      # 20h = 4000h. The 40h per-account quota still applies on top.
+      # 200h is for the first event (50 users x 2h = 100h fits in waves of at
+      # most 23 concurrent sessions); use 400-500h for 8 events x 23 users x 2h
+      # = 368h, or ~4800h for 200 paying users x 20h = 4000h. The 40h
+      # per-account quota still applies on top.
       - key: FLY_PAID_MONTHLY_POOL_HOURS
         value: "200"
+      # Maximum paid lab sessions starting or running at once (default 23).
+      # Fly's Developer org rejected launches at 23 live lab Machines + hub
+      # with 422 machine-limit errors, so launches above this cap queue and
+      # queue promotion respects the cap. Raise only after Fly raises the org
+      # limit; larger events run in waves of at most this many.
+      - key: PAID_MAX_CONCURRENT_SESSIONS
+        value: "23"
       # Maximum admin-enabled event window that routes free accounts to the
       # paid org for a demo; the override is stored in Postgres and expires.
       # Free accounts otherwise get 403 upgrade_required on hosted labs.

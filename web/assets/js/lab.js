@@ -582,6 +582,20 @@
     provisionTimer = window.setInterval(tick, 1000);
   }
 
+  // Every Fly lab is reachable only over the WireGuard tunnel; its public
+  // sslip.io edge drops non-wg0 input, so the UI must never offer it as a
+  // target or an "Open" link. Older Northflank sessions keep their HTTPS URL.
+  function runtimeIsWireGuard(session) {
+    const provider = String((session && session.provider) || "");
+    if (provider === "fly_paid" || provider === "fly") return true;
+    return Boolean(session && session.vpnConf);
+  }
+
+  function runtimeTarget(session, wireGuard) {
+    if (session.internalIp) return session.internalIp;
+    return wireGuard ? "" : (session.prettyHost || "");
+  }
+
   function renderRuntime(panel, session, hint) {
     const stateEl = panel.querySelector("[data-runtime-state]");
     const rowsEl = panel.querySelector("[data-runtime-rows]");
@@ -594,6 +608,7 @@
     runtimeVPNConf = "";
 
     const status = String(session.status || "");
+    const wireGuard = runtimeIsWireGuard(session);
     const cancel = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Cancel</button>';
     let rows = "";
     let actions = runtimeStartButton();
@@ -605,21 +620,19 @@
 
     if (status === "queued") {
       rows = row("State", "Queued");
-      if (session.internalIp || session.prettyHost) {
-        rows += row("Target", S.escape(session.internalIp || session.prettyHost));
-      }
+      const queuedTarget = wireGuard ? "" : (session.internalIp || session.prettyHost);
+      if (queuedTarget) rows += row("Target", S.escape(queuedTarget));
       if (session.queuePosition) rows += row("Position", S.escape(session.queuePosition));
       if (hint && hint.estimatedWaitSeconds) {
         rows += row("Estimate", S.escape(Math.max(1, Math.ceil(hint.estimatedWaitSeconds / 60))) + " min");
       }
       actions =
         '<button class="btn btn-primary btn-block" type="button" disabled>Waiting for a slot…</button>' + cancel;
-      message = "All slots are busy. This page checks again every few seconds; leave it open.";
+      message = "All lab seats are busy. This page checks again every few seconds; leave it open.";
     } else if (status === "starting") {
       rows = row("State", "Provisioning");
-      if (session.internalIp || session.prettyHost) {
-        rows += row("Target", S.escape(session.internalIp || session.prettyHost));
-      }
+      const startingTarget = runtimeTarget(session, wireGuard);
+      if (startingTarget) rows += row("Target", S.escape(startingTarget));
       rows +=
         '<div class="runtime-provision">' +
           '<span class="runtime-provision-label">Provisioning your target machine…</span>' +
@@ -633,9 +646,11 @@
       provisionStart = (session.createdAt && Date.parse(session.createdAt)) || Date.now();
     } else if (status === "running") {
       rows = row("State", "Running");
-      const targetIp = session.internalIp || session.prettyHost;
+      const targetIp = runtimeTarget(session, wireGuard);
       if (targetIp) rows += row("Target", S.escape(targetIp));
-      if (session.internalIp && session.prettyHost) rows += row("Host", S.escape(session.prettyHost));
+      if (!wireGuard && session.internalIp && session.prettyHost) {
+        rows += row("Host", S.escape(session.prettyHost));
+      }
       if (session.expiresAt) rows += row("Expires", S.escape(runtimeClock(session.expiresAt)));
       if (session.vpnConf) {
         runtimeVPNConf = session.vpnConf;
@@ -654,6 +669,10 @@
           '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
         message = "Import the WireGuard config, connect, then attack " + target + " (" + nextStep +
           "). Only 10.20.0.0/16 routes through the lab tunnel. Submit the flag below.";
+        kind = "ok";
+      } else if (wireGuard) {
+        actions = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
+        message = "This lab is reachable only through WireGuard. Refresh in a few seconds to fetch the tunnel config.";
         kind = "ok";
       } else {
         actions =
@@ -1133,7 +1152,7 @@
               "ok"
             );
             if (lab.runnable) {
-              // A solved lab should not keep one of the three Fly slots busy.
+              // A solved lab should not keep one of the paid Fly slots busy.
               // The reaper is the backstop if this best-effort stop is lost.
               const sessionID = runtimeSessionID(lab.slug);
               if (sessionID) {
