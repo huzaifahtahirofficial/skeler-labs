@@ -335,6 +335,9 @@ function writeOpenVPNConfigs() {
     'push "route 10.20.0.0 255.255.0.0"',
     'verb 3',
   ];
+  // Missing CCD entries are rejected rather than assigned a dynamic address,
+  // so removed players cannot silently join with an address the forward chain
+  // will never route to a lab.
   const udpLocal = resolveFlyGlobalServices();
   const udp = [
     ...(udpLocal ? [`local ${udpLocal}`] : []),
@@ -343,6 +346,7 @@ function writeOpenVPNConfigs() {
     `dev ${OPENVPN_UDP_DEV}`,
     `server ${OPENVPN_UDP_SUBNET} ${OPENVPN_SUBNET_MASK}`,
     `client-config-dir ${OPENVPN_CCD_UDP_DIR}`,
+    'ccd-exclusive',
     `status ${OPENVPN_STATUS_UDP} 5`,
     'status-version 2',
     ...common,
@@ -354,6 +358,7 @@ function writeOpenVPNConfigs() {
     `dev ${OPENVPN_TCP_DEV}`,
     `server ${OPENVPN_TCP_SUBNET} ${OPENVPN_SUBNET_MASK}`,
     `client-config-dir ${OPENVPN_CCD_TCP_DIR}`,
+    'ccd-exclusive',
     `status ${OPENVPN_STATUS_TCP} 5`,
     'status-version 2',
     ...common,
