@@ -239,6 +239,202 @@ func TestFlyPoolIsPaidOrgOnly(t *testing.T) {
 	}
 }
 
+func TestFlyLabsEnabledRequiresAllConfig(t *testing.T) {
+	base := Config{
+		FlyAPIToken: "free-token",
+		FlyLabImage: "ghcr.io/skeler/lab:latest",
+		FlyLabSlots: []string{"skeler-lab-slot-1"},
+	}
+	if !base.FlyLabsEnabled() {
+		t.Fatal("complete free web config should be enabled")
+	}
+
+	missingToken := base
+	missingToken.FlyAPIToken = ""
+	if missingToken.FlyLabsEnabled() {
+		t.Fatal("missing token should disable the free pool")
+	}
+
+	missingImage := base
+	missingImage.FlyLabImage = ""
+	if missingImage.FlyLabsEnabled() {
+		t.Fatal("missing image should disable the free pool")
+	}
+
+	missingSlots := base
+	missingSlots.FlyLabSlots = nil
+	if missingSlots.FlyLabsEnabled() {
+		t.Fatal("missing slots should disable the free pool")
+	}
+}
+
+func TestFlyLabSlotsAreDedupedAndCapped(t *testing.T) {
+	got := flyLabSlots("skeler-lab-slot-1,skeler-lab-slot-2,skeler-lab-slot-1,skeler-lab-slot-3,skeler-lab-slot-4")
+	if len(got) != maxFlyLabSlots {
+		t.Fatalf("free slots = %d, want %d", len(got), maxFlyLabSlots)
+	}
+	want := []string{"skeler-lab-slot-1", "skeler-lab-slot-2", "skeler-lab-slot-3"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("free slots = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestFlyPersonalPoolResolvesFreeWebConfig(t *testing.T) {
+	cfg := Config{
+		FlyAPIToken:            "free-token",
+		FlyLabImage:            "ghcr.io/skeler/web:latest",
+		FlyLabSlots:            []string{"skeler-lab-slot-1", "skeler-lab-slot-2"},
+		FlyLabRegion:           "sin",
+		FlyLabMemoryMB:         256,
+		FlyLabCPUs:             1,
+		FlyLabTTL:              30 * time.Minute,
+		FlyLabMonthlyPoolHours: 1600,
+		// A configured paid pool must not leak into the free pool.
+		FlyPaidAPIToken: "paid-token",
+		FlyPaidLabImage: "registry.fly.io/paid:latest",
+		FlyPaidLabSlots: []string{"paid-1"},
+	}
+
+	free, ok := cfg.FlyPool(ProviderFly)
+	if !ok || free.Provider != ProviderFly || len(free.Slots) != 2 || free.Slots[0] != "skeler-lab-slot-1" ||
+		free.Region != "sin" || free.MemoryMB != 256 || free.CPUs != 1 || free.TTL != 30*time.Minute ||
+		free.Image != "ghcr.io/skeler/web:latest" {
+		t.Fatalf("free pool = %+v (ok=%v)", free, ok)
+	}
+
+	// Free pool slots must stay out of VPN addressing, which is paid-only.
+	all := cfg.AllFlySlots()
+	if len(all) != 1 || all[0] != "paid-1" {
+		t.Fatalf("AllFlySlots = %v, want paid slots only", all)
+	}
+
+	// Paid-only config still fails the free pool closed.
+	if _, ok := (Config{
+		FlyPaidAPIToken: "paid-token",
+		FlyPaidLabImage: "registry.fly.io/paid:latest",
+		FlyPaidLabSlots: []string{"paid-1"},
+	}).FlyPool(ProviderFly); ok {
+		t.Fatal("free pool must stay disabled without free credentials")
+	}
+}
+
+func TestLabProviderForLabRoutesFreeWebToPersonalPool(t *testing.T) {
+	both := Config{
+		FlyAPIToken:     "free-token",
+		FlyLabImage:     "ghcr.io/skeler/web:latest",
+		FlyLabSlots:     []string{"skeler-lab-slot-1"},
+		FlyPaidAPIToken: "paid-token",
+		FlyPaidLabImage: "registry.fly.io/paid:latest",
+		FlyPaidLabSlots: []string{"paid-1"},
+	}
+	freeOnly := Config{
+		FlyAPIToken: "free-token",
+		FlyLabImage: "ghcr.io/skeler/web:latest",
+		FlyLabSlots: []string{"skeler-lab-slot-1"},
+	}
+	paidOnly := Config{
+		FlyPaidAPIToken: "paid-token",
+		FlyPaidLabImage: "registry.fly.io/paid:latest",
+		FlyPaidLabSlots: []string{"paid-1"},
+	}
+
+	tests := []struct {
+		name          string
+		cfg           Config
+		premium       bool
+		admin         bool
+		eventOverride bool
+		freeWeb       bool
+		want          string
+	}{
+		{"free web uses personal pool", both, false, false, false, true, ProviderFly},
+		{"free network lab is refused", both, false, false, false, false, ""},
+		{"paid web lab uses paid pool", both, true, false, false, true, ProviderFlyPaid},
+		{"paid network lab uses paid pool", both, true, false, false, false, ProviderFlyPaid},
+		{"admin uses paid pool", both, false, true, false, true, ProviderFlyPaid},
+		{"event override sends free web to paid pool", both, false, false, true, true, ProviderFlyPaid},
+		{"event override sends free network to paid pool", both, false, false, true, false, ProviderFlyPaid},
+		{"free web fails closed without personal pool", paidOnly, false, false, false, true, ""},
+		{"free web fails closed without any pool", Config{}, false, false, false, true, ""},
+		{"paid fails closed without paid pool", freeOnly, true, false, false, true, ""},
+		{"event override falls back to personal pool for free web without paid pool", freeOnly, false, false, true, true, ProviderFly},
+		{"event override fails closed for free network without paid pool", freeOnly, false, false, true, false, ""},
+		{"free network never falls back to personal pool", freeOnly, false, false, false, false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.cfg.LabProviderForLab(tt.premium, tt.admin, tt.eventOverride, tt.freeWeb); got != tt.want {
+				t.Fatalf("provider = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFreePoolMonthlyBudgetDefaults(t *testing.T) {
+	if defaultFlyLabMonthlyPoolHours != 1600 {
+		t.Fatalf("default free pool hours = %d, want 1600", defaultFlyLabMonthlyPoolHours)
+	}
+	if got := (Config{}).FreePoolMonthlyPoolSeconds(); got != 1600*3600 {
+		t.Fatalf("default free pool budget = %d, want %d", got, 1600*3600)
+	}
+	if got := (Config{FlyLabMonthlyPoolHours: 20}).FreePoolMonthlyPoolSeconds(); got != 20*3600 {
+		t.Fatalf("custom free pool budget = %d, want %d", got, 20*3600)
+	}
+	if got := (Config{FlyLabMonthlyPoolHours: -3}).FreePoolMonthlyPoolSeconds(); got != 1600*3600 {
+		t.Fatalf("negative free pool budget = %d, want default", got)
+	}
+}
+
+func TestParseLabSlotHostsReadsOverrides(t *testing.T) {
+	got := parseLabSlotHosts(" skeler-lab-slot-1 = https://a.example.com/ , badpair, skeler-lab-slot-2=b.example.com, =x , skeler-lab-slot-3=c.example.com/extra ")
+	if len(got) != 2 || got["skeler-lab-slot-1"] != "a.example.com" || got["skeler-lab-slot-2"] != "b.example.com" {
+		t.Fatalf("slot hosts = %v", got)
+	}
+	if len(parseLabSlotHosts("")) != 0 {
+		t.Fatal("empty slot hosts should be empty")
+	}
+}
+
+func TestLoadReadsFreePoolEnvironment(t *testing.T) {
+	t.Setenv("FLY_API_TOKEN", "free-token")
+	t.Setenv("FLY_LAB_IMAGE", "ghcr.io/skeler/web:latest")
+	t.Setenv("FLY_LAB_SLOTS", "skeler-lab-slot-1, skeler-lab-slot-2, skeler-lab-slot-1")
+	t.Setenv("FLY_LAB_REGION", "")
+	t.Setenv("FLY_LAB_MEMORY_MB", "")
+	t.Setenv("FLY_LAB_CPUS", "")
+	t.Setenv("FLY_LAB_TTL_SECONDS", "")
+	t.Setenv("FLY_LAB_MONTHLY_POOL_HOURS", "")
+
+	cfg := Load()
+	if !cfg.FlyLabsEnabled() {
+		t.Fatal("loaded free pool should be enabled")
+	}
+	if len(cfg.FlyLabSlots) != 2 || cfg.FlyLabSlots[0] != "skeler-lab-slot-1" || cfg.FlyLabSlots[1] != "skeler-lab-slot-2" {
+		t.Fatalf("loaded free slots = %v", cfg.FlyLabSlots)
+	}
+	if cfg.FlyLabRegion != "sin" {
+		t.Fatalf("default free region = %q, want sin", cfg.FlyLabRegion)
+	}
+	if cfg.FlyLabMemoryMB != 256 || cfg.FlyLabCPUs != 1 {
+		t.Fatalf("default free guest = %dMB/%dCPU", cfg.FlyLabMemoryMB, cfg.FlyLabCPUs)
+	}
+	if cfg.FlyLabTTL != 30*time.Minute {
+		t.Fatalf("default free ttl = %s, want 30m", cfg.FlyLabTTL)
+	}
+	if cfg.FreePoolMonthlyPoolSeconds() != 1600*3600 {
+		t.Fatalf("default free budget = %d", cfg.FreePoolMonthlyPoolSeconds())
+	}
+
+	t.Setenv("FLY_LAB_TTL_SECONDS", "1800")
+	t.Setenv("FLY_LAB_MONTHLY_POOL_HOURS", "100")
+	t.Setenv("FLY_LAB_MEMORY_MB", "512")
+	if cfg := Load(); cfg.FlyLabTTL != 30*time.Minute || cfg.FreePoolMonthlyPoolSeconds() != 100*3600 || cfg.FlyLabMemoryMB != 512 {
+		t.Fatalf("loaded overrides = ttl %s, budget %d, mem %d", cfg.FlyLabTTL, cfg.FreePoolMonthlyPoolSeconds(), cfg.FlyLabMemoryMB)
+	}
+}
+
 func TestVPNHubEnabledRequiresURLAndToken(t *testing.T) {
 	base := Config{VPNHubURL: "https://skeler-vpn-hub.fly.dev", VPNHubControlToken: "0123456789abcdef"}
 	if !base.VPNHubEnabled() {
@@ -283,6 +479,9 @@ func TestLabStartTimeoutFollowsProvider(t *testing.T) {
 	}
 	if got := cfg.LabStartTimeout(ProviderFlyPaid); got != 90*time.Second {
 		t.Fatalf("fly_paid timeout = %s", got)
+	}
+	if got := cfg.LabStartTimeout(ProviderFly); got != 90*time.Second {
+		t.Fatalf("fly timeout = %s", got)
 	}
 	if got := cfg.LabStartTimeout(ProviderNorthflank); got != 120*time.Second {
 		t.Fatalf("northflank timeout = %s", got)

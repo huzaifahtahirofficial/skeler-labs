@@ -14,12 +14,14 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `memoryleak` | ttyd + redis-server | unauthenticated Redis, root attack shell |
 | `lightsaber` | ttyd + PJL printer + gRPC feed engine + Solr mock | PJL job crypto, gRPC SSRF/gopher to Solr Velocity RCE, nested container escape |
 
-All hosted sessions run on the SkelerSecurity paid Fly pool for paying accounts,
-admins and admin-overridden event windows; free accounts get an upgrade prompt
-(legacy Northflank is drain-only). Every hosted lab now plays HackTheBox-style
-over the shared WireGuard hub, including the web labs; see
-[Universal WireGuard play](#universal-wireguard-play) and
-[Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak-lightsaber).
+All VPN/Network hosted sessions run on the SkelerSecurity paid Fly pool
+(`fly_paid`) for paying accounts, admins and admin-overridden event windows.
+Free accounts play browser Web labs (category `Web`, OS `web`) on the personal
+Fly pool (`fly`) over public HTTPS `sslip.io` links with a 30-minute TTL and no
+VPN; free accounts get an upgrade prompt for Network labs (legacy Northflank is
+drain-only). Paid labs now play HackTheBox-style over the shared WireGuard hub,
+including the web labs; see [Universal WireGuard play](#universal-wireguard-play)
+and [Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak-lightsaber).
 
 ## Why a web lab first, not SSH
 
@@ -32,8 +34,9 @@ The original $0 architecture had hard blockers for a raw SSH/Telnet/FTP lab:
    shared public endpoint; every machine in the same app on port 10000 is
    load-balanced behind that one port. It does not give each user their own
    port.
-3. **The Free plan allows only 3 Machines** and no longer hosts any lab. Every
-   hosted lab runs on the SkelerSecurity paid pool.
+3. **The Free plan allows only 3 Machines.** The personal free pool is limited
+   to `skeler-lab-slot-1..3` and runs only free browser Web labs; VPN/Network
+   labs run on the SkelerSecurity paid pool.
 
 Hosted labs now solve raw TCP with the shared WireGuard hub: only the hub needs
 a dedicated IPv4 for UDP 51820, and players reach each lab at its private
@@ -385,16 +388,17 @@ outbound requests. Do not relax that for SSH/Telnet/FTP or RCE labs without:
 - running the vulnerable service as an unprivileged user where possible;
 - per-session credentials, no shared persistent volumes;
 - `auto_destroy`, `restart: "no"`, a TTL, and the reaper;
-- keeping hosted labs paid-only on the SkelerSecurity org so abuse cannot touch
-  a personal Fly account.
+- keeping VPN/Network labs paid-only on the SkelerSecurity org so abuse cannot
+  touch a personal Fly account; only browser Web labs run on the personal org
+  over public HTTPS, capped by `FLY_LAB_MONTHLY_POOL_HOURS`.
 
 ## Orchestration status
 
 The API now implements:
 
 1. verified-email gate and a per-account rate limit;
-2. atomic slot leasing and a Postgres-backed queue (`lab_sessions`) on the
-   SkelerSecurity paid pool, with one live session per account;
+2. atomic slot leasing and a Postgres-backed queue (`lab_sessions`) per pool
+   (`fly` and `fly_paid`), with one live session per account;
 3. a fresh flag per session, with only the SHA-256 stored;
 4. stale-machine cleanup before launch, Machine create, poll to `started`,
    WireGuard hub registration and session return;
@@ -403,12 +407,15 @@ The API now implements:
 7. session-flag verification in `POST /api/labs/{slug}/submit`;
 8. start, queue, cancel, and open controls on the lab page (`web/assets/js/lab.js`);
 9. provider routing: paying accounts, admins and admin-overridden event windows
-   run on `fly_paid`; free accounts get `403 upgrade_required`. Northflank is
-   drain-only for pre-cutover rows.
+   run on `fly_paid`; free accounts run browser Web labs on the personal `fly`
+   pool over public HTTPS and get `403 upgrade_required` for Network labs.
+   Northflank is drain-only for pre-cutover rows.
 
 The GitHub Actions workflow (`.github/workflows/deploy-labs.yml`) only builds
 and publishes the GHCR lab images; it does not create Fly apps or Machines.
 Remaining deployment work is listed in [`DEPLOYMENT.md`](../DEPLOYMENT.md):
 configure `FLY_PAID_API_TOKEN`, `FLY_PAID_LAB_IMAGE`, `FLY_PAID_LAB_SLOTS` and
-the shared VPN hub, and create the paid slot apps with
+the shared VPN hub, configure the personal free pool (`FLY_API_TOKEN`,
+`FLY_LAB_IMAGE`, `FLY_LAB_SLOTS`, `FLY_LAB_TTL_SECONDS=1800`,
+`FLY_LAB_MONTHLY_POOL_HOURS=1600`), and create the slot apps with
 `scripts/create-paid-slots.sh`.

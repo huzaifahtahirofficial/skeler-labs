@@ -91,6 +91,20 @@ func (a *API) paidPoolBudget(ctx context.Context) (used, limit int, reached bool
 	return used, limit, used >= limit, nil
 }
 
+// freePoolBudget reports aggregate personal-org machine usage against the
+// monthly guard that keeps free Web labs inside Fly's included usage.
+func (a *API) freePoolBudget(ctx context.Context) (used, limit int, reached bool, err error) {
+	limit = a.cfg.FreePoolMonthlyPoolSeconds()
+	if a.store == nil {
+		return 0, limit, false, nil
+	}
+	used, err = a.store.FreePoolMonthSeconds(ctx)
+	if err != nil {
+		return 0, limit, false, err
+	}
+	return used, limit, used >= limit, nil
+}
+
 // maxLaunchClaimAge is the widest claim age across providers, used when
 // sweeping claims without knowing which provider owns each row.
 func (a *API) maxLaunchClaimAge() time.Duration {
@@ -109,10 +123,10 @@ type labSessionPayload struct {
 
 // handleCreateLabSession leases a slot (or queues the request), generates a
 // fresh proof, creates one container, waits for it to start, and returns the
-// session target. Every hosted machine runs on the SkelerSecurity paid Fly pool
-// for paying accounts; free accounts get an upgrade prompt unless an
-// admin-enabled event override is active. The raw flag is never returned to the
-// client or stored in Postgres.
+// session target. Paying accounts and event overrides run on the SkelerSecurity
+// paid Fly pool with a VPN. Free accounts play browser Web labs on the personal
+// free Fly pool over a public HTTPS link and get an upgrade prompt for other
+// labs. The raw flag is never returned to the client or stored in Postgres.
 func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	if user == nil {
@@ -138,12 +152,20 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if ok, retry := a.limiter.allow("lab-session:"+user.ID, 6, 10*time.Minute); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, "rate_limited",
+			"You are starting labs too quickly. Wait a moment and try again.")
+		return
+	}
+
 	now := time.Now().UTC()
 	premium := user.Tier(now) != "free"
 	admin := user.Role == "admin"
 	// Paying accounts run on the SkelerSecurity paid Fly pool. Free accounts get
-	// no hosted machine unless an admin-enabled event override is active and
-	// unexpired; a failed override read fails closed.
+	// the personal free pool for browser Web labs, or the paid pool while an
+	// admin-enabled event override is active and unexpired; a failed override
+	// read fails closed.
 	eventOverride := false
 	if !premium && !admin && a.store != nil {
 		until, err := a.store.EventPaidOverrideUntil(r.Context())
@@ -153,9 +175,34 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 			eventOverride = true
 		}
 	}
-	provider := a.cfg.LabProviderForEvent(premium, admin, eventOverride)
+
+	lab, err := a.store.GetLab(r.Context(), slug, user.ClientID, admin)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	plan := planFor(user, now)
+	lab.ApplyAccess(now, plan, admin)
+	if lab.Access == nil || lab.Access.State != "open" {
+		writeError(w, http.StatusForbidden, "lab_locked",
+			"This lab is not available on your current plan. Upgrade to continue.")
+		return
+	}
+	if !lab.SupportsSessions() {
+		writeError(w, http.StatusBadRequest, "lab_not_runnable",
+			"This lab is not a disposable hosted environment.")
+		return
+	}
+
+	freeWeb := lab.FreeWebPlayable()
+	provider := a.cfg.LabProviderForLab(premium, admin, eventOverride, freeWeb)
 	if provider == "" {
 		if !premium && !admin && !eventOverride {
+			if freeWeb {
+				writeError(w, http.StatusServiceUnavailable, "free_lab_hosting_unavailable",
+					"Free web lab hosting is not configured on this deployment yet.")
+				return
+			}
 			writeError(w, http.StatusForbidden, "upgrade_required",
 				"Dedicated lab containers are part of the paid plan. Upgrade to start this lab.")
 			return
@@ -171,19 +218,12 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 			"Lab hosting is not configured on this deployment yet.")
 		return
 	}
-	// Every lab session is a client of the shared hub in the SkelerSecurity org.
-	// Without the hub it has no tunnel, so fail closed instead of launching an
-	// unreachable machine.
-	if a.vpnHub == nil || !a.vpnHub.Enabled() || !a.cfg.VPNHubEnabled() {
+	// VPN labs are clients of the shared hub in the SkelerSecurity org. Free Web
+	// labs are plain HTTPS and never join the tunnel, so they need no hub.
+	if provider == config.ProviderFlyPaid &&
+		(a.vpnHub == nil || !a.vpnHub.Enabled() || !a.cfg.VPNHubEnabled()) {
 		writeError(w, http.StatusServiceUnavailable, "vpn_hub_unavailable",
 			"VPN lab hosting is not configured on this deployment yet.")
-		return
-	}
-
-	if ok, retry := a.limiter.allow("lab-session:"+user.ID, 6, 10*time.Minute); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeError(w, http.StatusTooManyRequests, "rate_limited",
-			"You are starting labs too quickly. Wait a moment and try again.")
 		return
 	}
 
@@ -208,24 +248,20 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 				"Paid lab capacity has reached its monthly safety budget. Try again next month or contact the operator.")
 			return
 		}
-	}
-
-	lab, err := a.store.GetLab(ctx, slug, user.ClientID, admin)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	plan := planFor(user, now)
-	lab.ApplyAccess(now, plan, admin)
-	if lab.Access == nil || lab.Access.State != "open" {
-		writeError(w, http.StatusForbidden, "lab_locked",
-			"This lab is not available on your current plan. Upgrade to continue.")
-		return
-	}
-	if !lab.SupportsSessions() {
-		writeError(w, http.StatusBadRequest, "lab_not_runnable",
-			"This lab is not a disposable hosted environment.")
-		return
+	} else {
+		usedPool, limitPool, reached, err := a.freePoolBudget(ctx)
+		if err != nil {
+			slog.Error("read free pool monthly usage", "err", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "Could not check free lab capacity.")
+			return
+		}
+		if reached {
+			slog.Warn("free pool monthly budget reached",
+				"used_seconds", usedPool, "limit_seconds", limitPool)
+			writeError(w, http.StatusServiceUnavailable, "free_pool_budget_reached",
+				"Free web lab capacity has reached its monthly limit. Try again next month or upgrade for dedicated labs.")
+			return
+		}
 	}
 
 	ttl := pool.TTL
@@ -248,6 +284,10 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	maxConcurrent := 0
+	if provider == config.ProviderFlyPaid {
+		maxConcurrent = a.cfg.PaidConcurrencyCap()
+	}
 	session, err := a.store.LeaseLabSession(ctx, store.LabSessionInput{
 		UserID:   user.ID,
 		LabID:    lab.ID,
@@ -255,7 +295,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		Provider: provider,
 		Region:   region,
 		TTL:      ttl,
-	}, slots, a.cfg.PaidConcurrencyCap())
+	}, slots, maxConcurrent)
 	if errors.Is(err, store.ErrSessionAlreadyActive) {
 		message := "You already have a live lab session. Stop that session before starting another lab."
 		if session.Slug != "" {
@@ -344,7 +384,7 @@ func (a *API) handleGetLabSession(w http.ResponseWriter, r *http.Request) {
 		}
 		cleanupCancel()
 	}
-	if session.Status == "running" && session.Provider != config.ProviderNorthflank && session.VPNConf != "" {
+	if session.Status == "running" && session.Provider == config.ProviderFlyPaid && session.VPNConf != "" {
 		a.attachVPNHealth(ctx, &session)
 	}
 	a.writeLabSession(w, session)
@@ -413,24 +453,46 @@ func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
 	// slot next, so never hand it back once the session is over. The pretty
 	// hostname is derived from the session id, so it stays stable while live.
 	if session.Live() {
-		session.InternalIP = sessionInternalIP(session.ID)
-		if session.Provider != config.ProviderNorthflank {
-			// Every Fly lab is reached through the hub at the lab's slot
-			// address, never through the slot app's public HTTPS URL.
-			session.PublicURL = ""
-			if ip, _, ok := openlinevpn.Addresses(a.cfg.AllFlySlots(), session.SlotApp); ok {
-				session.InternalIP = ip
-			}
+		if session.Provider == config.ProviderFly {
+			// Free Web labs play directly over the slot app's public HTTPS link.
+			// They never expose VPN fields or a target IP card; the URL is only
+			// published once the machine is actually running.
 			if session.Status == "running" {
-				a.decorateVPNTransport(&session)
+				if session.PublicURL == "" && session.SlotApp != "" {
+					session.PublicURL = a.slotURL(session.SlotApp)
+				}
 			} else {
-				session.VPNConf = ""
-				session.Transport = ""
-				session.VPNRelay = nil
-				session.VPNHealth = nil
+				session.PublicURL = ""
 			}
+			session.VPNConf = ""
+			session.VPNRelayConf = ""
+			session.VPNRelayEndpoint = ""
+			session.VPNRelayToken = ""
+			session.Transport = ""
+			session.VPNRelay = nil
+			session.VPNHealth = nil
+			session.InternalIP = ""
+			session.PrettyHost = ""
+		} else {
+			session.InternalIP = sessionInternalIP(session.ID)
+			if session.Provider != config.ProviderNorthflank {
+				// Every VPN Fly lab is reached through the hub at the lab's slot
+				// address, never through the slot app's public HTTPS URL.
+				session.PublicURL = ""
+				if ip, _, ok := openlinevpn.Addresses(a.cfg.AllFlySlots(), session.SlotApp); ok {
+					session.InternalIP = ip
+				}
+				if session.Status == "running" {
+					a.decorateVPNTransport(&session)
+				} else {
+					session.VPNConf = ""
+					session.Transport = ""
+					session.VPNRelay = nil
+					session.VPNHealth = nil
+				}
+			}
+			session.PrettyHost = sslipHost(session.InternalIP)
 		}
-		session.PrettyHost = sslipHost(session.InternalIP)
 	} else {
 		session.PublicURL = ""
 		session.VPNConf = ""
@@ -553,9 +615,9 @@ func (a *API) launchSession(ctx context.Context, session store.LabSession, image
 	return a.launchFlyLabSession(ctx, session, image)
 }
 
-// labImage resolves the container image for a provider. A lab-specific
-// runtime image is honoured on the paid Fly pool as-is. Legacy Northflank needs
-// a publicly pullable image, so a Fly-registry override is ignored in favour of
+// labImage resolves the container image for a provider. A lab-specific runtime
+// image is honoured on either Fly pool as-is. Legacy Northflank needs a
+// publicly pullable image, so a Fly-registry override is ignored in favour of
 // NORTHFLANK_LAB_IMAGE.
 func (a *API) labImage(provider string, lab store.Lab) string {
 	image := lab.RuntimeImage()
@@ -574,13 +636,17 @@ func (a *API) labImage(provider string, lab store.Lab) string {
 	return ""
 }
 
-// flyClient returns the SkelerSecurity paid Machines API client. The personal
-// free pool has been removed, so no other provider has a client.
+// flyClient returns the Machines API client for a Fly pool: the personal org
+// for free Web labs and the SkelerSecurity org for VPN labs.
 func (a *API) flyClient(provider string) *fly.Client {
-	if provider == config.ProviderFlyPaid {
+	switch provider {
+	case config.ProviderFly:
+		return a.fly
+	case config.ProviderFlyPaid:
 		return a.flyPaid
+	default:
+		return nil
 	}
-	return nil
 }
 
 // launchFlyLabSession is the only place a Fly machine is created. The launch
@@ -588,7 +654,7 @@ func (a *API) flyClient(provider string) *fly.Client {
 // API instance cannot all launch the same session.
 func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession, image string) (store.LabSession, error) {
 	provider := session.Provider
-	if provider != config.ProviderFlyPaid {
+	if provider != config.ProviderFly && provider != config.ProviderFlyPaid {
 		return session, fmt.Errorf("fly launcher received provider %q", provider)
 	}
 	pool, ok := a.cfg.FlyPool(provider)
@@ -645,6 +711,42 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		InternalPort: 8080,
 		TTL:          pool.TTL,
 		Env:          env,
+	}
+	if provider == config.ProviderFly {
+		// Free Web machines use the image's own entrypoint on 0.0.0.0:8080 and
+		// are reached through the slot app's public HTTPS link. They never join
+		// the VPN hub, so there is no init override, tunnel wait or hub cleanup.
+		machine, err := client.CreateMachine(ctx, spec)
+		if err != nil {
+			a.failLaunch(ctx, claimed, "machine create failed")
+			return claimed, fmt.Errorf("create machine: %w", err)
+		}
+		if machine.ID == "" {
+			a.failLaunch(ctx, claimed, "machine create returned no id")
+			return claimed, errors.New("fly returned an empty machine id")
+		}
+		machine, err = client.WaitForState(ctx, claimed.SlotApp, machine.ID, "started", a.cfg.FlyStartTimeout)
+		if err != nil {
+			a.destroyFlyMachine(context.WithoutCancel(ctx), provider, claimed.SlotApp, machine.ID)
+			a.failLaunch(ctx, claimed, "machine did not reach started")
+			return claimed, fmt.Errorf("wait for machine: %w", err)
+		}
+		publicURL := a.slotURL(claimed.SlotApp)
+		running, err := a.launchStore().MarkLabSessionRunning(ctx, claimed.ID, store.RunningLabSession{
+			Provider:  provider,
+			MachineID: machine.ID,
+			PublicURL: publicURL,
+		}, pool.TTL)
+		if err != nil {
+			a.destroyFlyMachine(context.WithoutCancel(ctx), provider, claimed.SlotApp, machine.ID)
+			a.failLaunch(ctx, claimed, "could not record the running machine")
+			return claimed, err
+		}
+		slog.Info("free web lab session started",
+			"session", running.ID, "user", running.UserID, "slug", running.Slug,
+			"provider", running.Provider, "slot", running.SlotApp, "machine", running.MachineID,
+			"url", publicURL)
+		return running, nil
 	}
 	var vpnConf string
 	launched := false
@@ -964,11 +1066,15 @@ func (a *API) runLabWorkers(ctx context.Context) {
 	}
 }
 
-// promoteQueuedLabs fills free slots in the SkelerSecurity Fly pool from its
-// own queue. It runs in every API instance; the advisory lock in the store
-// makes the operation single-writer.
+// promoteQueuedLabs fills free slots in both Fly pools from their own queues.
+// It runs in every API instance; the advisory lock in the store makes the
+// operation single-writer.
 func (a *API) promoteQueuedLabs(ctx context.Context) bool {
-	return a.promoteFlyPool(ctx, config.ProviderFlyPaid)
+	promoted := a.promoteFlyPool(ctx, config.ProviderFly)
+	if a.promoteFlyPool(ctx, config.ProviderFlyPaid) {
+		promoted = true
+	}
+	return promoted
 }
 
 func (a *API) promoteFlyPool(ctx context.Context, provider string) bool {
@@ -980,19 +1086,30 @@ func (a *API) promoteFlyPool(ctx context.Context, provider string) bool {
 	if client == nil || !client.Enabled() {
 		return false
 	}
-	used, limit, reached, err := a.paidPoolBudget(ctx)
+	var used, limit int
+	var reached bool
+	var err error
+	if provider == config.ProviderFly {
+		used, limit, reached, err = a.freePoolBudget(ctx)
+	} else {
+		used, limit, reached, err = a.paidPoolBudget(ctx)
+	}
 	if err != nil {
-		slog.Error("promote paid pool budget check", "err", err)
+		slog.Error("promote pool budget check", "provider", provider, "err", err)
 		return false
 	}
 	if reached {
-		slog.Warn("paid pool monthly budget reached; promotion paused",
-			"used_seconds", used, "limit_seconds", limit)
+		slog.Warn("pool monthly budget reached; promotion paused",
+			"provider", provider, "used_seconds", used, "limit_seconds", limit)
 		return false
+	}
+	maxConcurrent := 0
+	if provider == config.ProviderFlyPaid {
+		maxConcurrent = a.cfg.PaidConcurrencyCap()
 	}
 	promoted := false
 	for i := 0; i < len(pool.Slots); i++ {
-		session, ok, err := a.store.ClaimNextQueuedLabSession(ctx, provider, pool.Slots, pool.TTL, a.cfg.PaidConcurrencyCap())
+		session, ok, err := a.store.ClaimNextQueuedLabSession(ctx, provider, pool.Slots, pool.TTL, maxConcurrent)
 		if err != nil {
 			slog.Error("promote queued lab", "provider", provider, "err", err)
 			return promoted
@@ -1044,9 +1161,10 @@ func (a *API) reapLabs(ctx context.Context) bool {
 		slog.Info("reset monthly lab usage", "accounts", reset)
 	}
 
+	flyOn := a.fly != nil && a.fly.Enabled()
 	flyPaidOn := a.flyPaid != nil && a.flyPaid.Enabled()
 	northflankOn := a.northflank != nil && a.northflank.Enabled()
-	if !flyPaidOn && !northflankOn {
+	if !flyOn && !flyPaidOn && !northflankOn {
 		return false
 	}
 
@@ -1072,7 +1190,7 @@ func (a *API) reapLabs(ctx context.Context) bool {
 		if session.Status == "starting" && !session.Launched() &&
 			session.LaunchClaimedAt != nil &&
 			now.Sub(*session.LaunchClaimedAt) > a.launchClaimAge(session.Provider) {
-			if session.Provider != config.ProviderNorthflank {
+			if session.Provider == config.ProviderFlyPaid {
 				if err := a.revokeVPNHub(ctx, session.ID); err != nil {
 					slog.Error("reaper revoke stalled vpn launch", "session", session.ID, "err", err)
 					continue
@@ -1099,6 +1217,9 @@ func (a *API) reapLabs(ctx context.Context) bool {
 		return true
 	}
 
+	if flyOn {
+		a.reapFlyMachines(ctx, sessions, now, config.ProviderFly)
+	}
 	if flyPaidOn {
 		a.reapFlyMachines(ctx, sessions, now, config.ProviderFlyPaid)
 	}
@@ -1171,9 +1292,11 @@ func (a *API) reapFlyMachines(ctx context.Context, sessions []store.LabSession, 
 			continue
 		}
 		if listed[session.SlotApp] && !seen[session.MachineID] {
-			if err := a.revokeVPNHub(ctx, session.ID); err != nil {
-				slog.Error("reaper revoke missing machine vpn", "session", session.ID, "err", err)
-				continue
+			if provider == config.ProviderFlyPaid {
+				if err := a.revokeVPNHub(ctx, session.ID); err != nil {
+					slog.Error("reaper revoke missing machine vpn", "session", session.ID, "err", err)
+					continue
+				}
 			}
 			if err := a.store.CloseLabSession(ctx, session.ID, "expired"); err != nil {
 				slog.Error("reaper close missing machine", "session", session.ID, "err", err)
@@ -1302,7 +1425,7 @@ func (a *API) reapNorthflankServices(ctx context.Context, sessions []store.LabSe
 // destroySession tears down the provider resource for one session. It is
 // idempotent: an already-gone container is success.
 func (a *API) destroySession(ctx context.Context, session store.LabSession) error {
-	if session.Provider != config.ProviderNorthflank {
+	if session.Provider == config.ProviderFlyPaid {
 		// Revoke first: if the hub call fails the session stays live and the
 		// caller retries, rather than orphaning a hub peer that would collide
 		// with the slot's next session.
@@ -1327,9 +1450,9 @@ func (a *API) destroySession(ctx context.Context, session store.LabSession) erro
 	if session.MachineID == "" {
 		return nil
 	}
-	// Historical rows from the retired personal Fly org have no remaining
-	// credentials and are already torn down; only the paid org can destroy.
-	if session.Provider != config.ProviderFlyPaid {
+	// Historical rows from providers that are no longer configured have no
+	// remaining credentials and are already torn down.
+	if session.Provider != config.ProviderFly && session.Provider != config.ProviderFlyPaid {
 		return nil
 	}
 	client := a.flyClient(session.Provider)
@@ -1448,6 +1571,17 @@ var flySlotHosts = map[string]string{
 	"skeler-lab-slot-1": "66-241-124-48.2a09-8280-1--238-aae6-0.sslip.io",
 	"skeler-lab-slot-2": "66-241-124-219.2a09-8280-1--238-aae7-0.sslip.io",
 	"skeler-lab-slot-3": "66-241-124-81.2a09-8280-1--238-aaf0-0.sslip.io",
+}
+
+// slotURL maps a free slot app to its public HTTPS URL. A custom hostname from
+// FLY_LAB_SLOT_HOSTS wins over the built-in sslip.io map, and an unmapped app
+// falls back to its Fly default hostname.
+func (a *API) slotURL(app string) string {
+	app = strings.TrimSpace(app)
+	if host := a.cfg.FlyLabSlotHosts[app]; host != "" {
+		return "https://" + host
+	}
+	return slotURL(app)
 }
 
 func slotURL(app string) string {

@@ -253,6 +253,15 @@ func (l *Lab) SupportsSessions() bool {
 	return l.runtimeImage != "" || l.hostedProvider == "fly" || l.hostedProvider == "northflank"
 }
 
+// FreeWebPlayable reports whether a free account can play this lab in the
+// browser without a VPN. Only browser Web labs qualify; their images serve the
+// HTTP app directly and do not need the shared WireGuard hub.
+func (l *Lab) FreeWebPlayable() bool {
+	return l.SupportsSessions() &&
+		strings.EqualFold(strings.TrimSpace(l.Category), "Web") &&
+		strings.EqualFold(strings.TrimSpace(l.OS), "web")
+}
+
 func (l *Lab) derive() {
 	utc := l.ReleaseAt.UTC()
 	l.Month = utc.Format("2006-01")

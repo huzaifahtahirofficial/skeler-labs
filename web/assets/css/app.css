@@ -7940,6 +7940,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .runtime-target-timer .is-expired { color: var(--red-bright); }
 .runtime-target-body { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .runtime-target-ip { min-width: 0; color: var(--white); font-family: var(--font-mono); font-size: clamp(21px, 5.5vw, 24px); font-weight: 500; letter-spacing: 0.01em; line-height: 1.15; overflow-wrap: anywhere; }
+.runtime-target-ip.is-url { font-size: 13.5px; line-height: 1.45; }
 .runtime-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto; min-height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: var(--muted); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; transition: border-color 140ms var(--ease), color 140ms var(--ease), background 140ms var(--ease); }
 .runtime-copy svg { width: 13px; height: 13px; }
 .runtime-copy:hover { border-color: var(--red-line); color: var(--white); }

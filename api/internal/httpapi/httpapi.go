@@ -36,8 +36,11 @@ type API struct {
 	// storage is nil when the R2 credentials are absent. Downloads then fall
 	// back to download_url entries only.
 	storage *storage.R2
-	// flyPaid is the Machines API client for the SkelerSecurity org. Every
-	// hosted lab runs here; FlyPaidLabsEnabled is the gate.
+	// fly is the Machines API client for the personal org that hosts free
+	// browser Web labs. FlyLabsEnabled is the gate.
+	fly *fly.Client
+	// flyPaid is the Machines API client for the SkelerSecurity org. VPN labs
+	// run here; FlyPaidLabsEnabled is the gate.
 	flyPaid *fly.Client
 	// northflank is the legacy paid deployment-service client. New sessions
 	// never route here; it stays so pre-cutover sessions can be torn down.
@@ -88,6 +91,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 		ticketKey: newTicketKey(),
 		storage:   payloads,
 		labWake:   make(chan struct{}, 1),
+		fly:       fly.New(fly.Options{Token: cfg.FlyAPIToken, BaseURL: cfg.FlyAPIBaseURL}),
 		flyPaid:   fly.New(fly.Options{Token: cfg.FlyPaidAPIToken, BaseURL: cfg.FlyPaidAPIBaseURL}),
 		northflank: northflank.New(northflank.Options{
 			APIKey:    cfg.NorthflankAPIKey,
@@ -263,10 +267,14 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	// arrive; the worker is a no-op when the outbox is empty.
 	go a.drainMailQueue(context.Background())
 
+	flyLabs := cfg.FlyLabsEnabled() && a.fly.Enabled()
 	flyPaidLabs := cfg.FlyPaidLabsEnabled() && a.flyPaid.Enabled()
 	northflankLabs := cfg.NorthflankLabsEnabled() && a.northflank.Enabled()
-	if flyPaidLabs || northflankLabs {
+	if flyLabs || flyPaidLabs || northflankLabs {
 		slog.Info("lab hosting enabled",
+			"fly_slots", cfg.FlyLabSlots, "fly_region", cfg.FlyLabRegion,
+			"fly_ttl", cfg.FlyLabTTL.String(), "fly_image", cfg.FlyLabImage,
+			"fly_memory_mb", cfg.FlyLabMemoryMB,
 			"fly_paid_slots", cfg.FlyPaidLabSlots, "fly_paid_region", cfg.FlyPaidLabRegion,
 			"fly_paid_ttl", cfg.FlyPaidLabTTL.String(), "fly_paid_image", cfg.FlyPaidImage(),
 			"fly_paid_memory_mb", cfg.FlyPaidLabMemoryMB,
@@ -274,9 +282,10 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 			"vpn_hub", cfg.VPNHubEnabled() && a.vpnHub.Enabled(),
 			"monthly_lab_quota", time.Duration(cfg.MonthlyLabQuotaSeconds)*time.Second)
 		go a.runLabWorkers(context.Background())
-	} else if cfg.FlyPaidAPIToken != "" || cfg.FlyPaidLabImage != "" || len(cfg.FlyPaidLabSlots) > 0 ||
+	} else if cfg.FlyAPIToken != "" || cfg.FlyLabImage != "" || len(cfg.FlyLabSlots) > 0 ||
+		cfg.FlyPaidAPIToken != "" || cfg.FlyPaidLabImage != "" || len(cfg.FlyPaidLabSlots) > 0 ||
 		cfg.NorthflankAPIKey != "" || cfg.NorthflankProjectID != "" {
-		slog.Warn("lab hosting disabled: configure the paid Fly pool (FLY_PAID_API_TOKEN, FLY_PAID_LAB_IMAGE, FLY_PAID_LAB_SLOTS)")
+		slog.Warn("lab hosting disabled: configure the free Fly pool (FLY_API_TOKEN, FLY_LAB_IMAGE, FLY_LAB_SLOTS) and/or the paid Fly pool (FLY_PAID_API_TOKEN, FLY_PAID_LAB_IMAGE, FLY_PAID_LAB_SLOTS)")
 	}
 
 	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, a.withAuth(mux))))

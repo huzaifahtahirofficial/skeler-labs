@@ -536,16 +536,43 @@
       S.icon("terminal") + "Start lab</button>";
   }
 
-  function runtimePanel() {
+  const RUNTIME_INTRO_VPN =
+    "One isolated target per operator on the 10.20.0.0/16 lab network, played through your own Skeler VPN profile. " +
+    "Download and import a profile into OpenVPN Connect once, keep the tunnel connected, then start any lab and attack its target IP. " +
+    "The machine shuts down automatically when the timer ends.";
+  const RUNTIME_INTRO_WEB =
+    "One isolated lab instance per operator, exposed on a public HTTPS link — no VPN or install needed. " +
+    "Open it in your browser, work through the lab, and submit the flag. The instance shuts down automatically after 30 minutes.";
+
+  function runtimeWebPlayable(lab) {
+    return Boolean(lab && lab.runnable &&
+      String(lab.category || "").toLowerCase() === "web" &&
+      String(lab.os || "").toLowerCase() === "web");
+  }
+
+  function runtimePaidTier() {
+    const user = S.currentUser ? S.currentUser() : null;
+    return Boolean(user) && S.currentTier(user) !== "free";
+  }
+
+  // Free accounts play Web labs directly over HTTPS on the personal Fly pool.
+  // Paid tiers keep the VPN lab network, so the initial copy depends on both.
+  function runtimePublicWebLab(lab) {
+    return runtimeWebPlayable(lab) && !runtimePaidTier();
+  }
+
+  function runtimePanel(lab) {
+    const publicWeb = runtimePublicWebLab(lab);
     return (
       '<div class="gate-panel" data-runtime-panel>' +
         '<div class="gate-head">' +
           '<span class="gate-icon">' + S.icon("terminal") + "</span>" +
-          "<div><strong>Disposable environment</strong><span data-runtime-state>Not started</span></div>" +
+          "<div><strong>" + (publicWeb ? "Disposable web lab" : "Disposable environment") +
+            "</strong><span data-runtime-state>Not started</span></div>" +
         "</div>" +
-        "<p>One isolated target per operator on the 10.20.0.0/16 lab network, played through your own Skeler VPN profile. Download and import a profile into OpenVPN Connect once, keep the tunnel connected, then start any lab and attack its target IP. The machine shuts down automatically when the timer ends.</p>" +
+        '<p data-runtime-intro>' + (publicWeb ? RUNTIME_INTRO_WEB : RUNTIME_INTRO_VPN) + "</p>" +
         '<div data-runtime-target hidden></div>' +
-        '<div class="runtime-vpn">' +
+        '<div class="runtime-vpn"' + (publicWeb ? " hidden" : "") + ">" +
           '<span class="runtime-vpn-label">Skeler VPN profile — import once into OpenVPN Connect. Use TCP if your network blocks UDP.</span>' +
           '<button class="btn btn-ghost btn-block" type="button" data-download-vpn-profile="udp">' +
             S.icon("download") + "UDP profile · port 1194</button>" +
@@ -590,13 +617,19 @@
     provisionTimer = window.setInterval(tick, 1000);
   }
 
-  // Every Fly lab is reachable only over the WireGuard tunnel; its public
+  // Paid Fly labs are reachable only over the WireGuard tunnel; their public
   // sslip.io edge drops non-wg0 input, so the UI must never offer it as a
-  // target or an "Open" link. Older Northflank sessions keep their HTTPS URL.
+  // target or an "Open" link. Free Web labs on the personal Fly pool are the
+  // opposite: they play directly over the public HTTPS slot URL.
   function runtimeIsWireGuard(session) {
     const provider = String((session && session.provider) || "");
-    if (provider === "fly_paid" || provider === "fly") return true;
+    if (provider === "fly_paid") return true;
+    if (provider === "fly") return false;
     return Boolean(session && session.vpnConf);
+  }
+
+  function runtimeIsPublicWeb(session) {
+    return String((session && session.provider) || "") === "fly" && !runtimeIsWireGuard(session);
   }
 
   function runtimeTarget(session, wireGuard) {
@@ -613,7 +646,8 @@
     return hours > 0 ? hours + ":" + pad(minutes) + ":" + pad(secs) : pad(minutes) + ":" + pad(secs);
   }
 
-  function runtimeTargetCard(targetIp, expiresAt) {
+  function runtimeTargetCard(targetIp, expiresAt, label, iconName, isURL) {
+    const caption = label || "Target IP";
     const timer = expiresAt
       ? '<span class="runtime-target-timer">' + S.icon("clock") +
           '<span data-runtime-countdown>--:--</span></span>'
@@ -621,13 +655,14 @@
     return (
       '<div class="runtime-target">' +
         '<div class="runtime-target-head">' +
-          '<span class="runtime-target-label">' + S.icon("target") + "Target IP</span>" +
+          '<span class="runtime-target-label">' + S.icon(iconName || "target") + S.escape(caption) + "</span>" +
           timer +
         "</div>" +
         '<div class="runtime-target-body">' +
-          '<span class="runtime-target-ip">' + S.escape(targetIp) + "</span>" +
+          '<span class="runtime-target-ip' + (isURL ? " is-url" : "") + '">' + S.escape(targetIp) + "</span>" +
           '<button class="runtime-copy" type="button" data-copy-target="' + S.escape(targetIp) +
-            '" aria-label="Copy target IP ' + S.escape(targetIp) + '">' +
+            '" data-copy-kind="' + S.escape(caption) +
+            '" aria-label="Copy ' + S.escape(caption.toLowerCase()) + " " + S.escape(targetIp) + '">' +
             S.icon("copy") + "<span>Copy</span></button>" +
         "</div>" +
       "</div>"
@@ -669,6 +704,14 @@
 
     const status = String(session.status || "");
     const wireGuard = runtimeIsWireGuard(session);
+    const publicWeb = runtimeIsPublicWeb(session);
+    const vpnBlock = panel.querySelector(".runtime-vpn");
+    const introEl = panel.querySelector("[data-runtime-intro]");
+    if (wireGuard || publicWeb) {
+      if (vpnBlock) vpnBlock.hidden = !wireGuard;
+      if (introEl) introEl.textContent = wireGuard ? RUNTIME_INTRO_VPN : RUNTIME_INTRO_WEB;
+    }
+    const instanceLabel = publicWeb ? "web lab" : "target machine";
     const cancel = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Cancel</button>';
     let targetHtml = "";
     let countdownEnd = "";
@@ -697,15 +740,35 @@
       rows = row("State", "Provisioning");
       rows +=
         '<div class="runtime-provision">' +
-          '<span class="runtime-provision-label">Provisioning your target machine…</span>' +
+          '<span class="runtime-provision-label">Provisioning your ' + instanceLabel + "…</span>" +
           '<span class="runtime-provision-clock" data-provision-clock>(0s)</span>' +
           '<span class="runtime-provision-bar" aria-hidden="true"><span></span></span>' +
         "</div>";
       actions =
         '<button class="btn btn-primary btn-block" type="button" disabled>' +
           '<span class="btn-spinner" aria-hidden="true"></span>Provisioning…</button>' + cancel;
-      message = "Provisioning your target machine…";
+      message = "Provisioning your " + instanceLabel + "…";
       provisionStart = (session.createdAt && Date.parse(session.createdAt)) || Date.now();
+    } else if (status === "running" && publicWeb) {
+      const labURL = session.url || "";
+      if (labURL) {
+        targetHtml = runtimeTargetCard(labURL, session.expiresAt || "", "Lab URL", "globe", true);
+        if (session.expiresAt) countdownEnd = session.expiresAt;
+      }
+      rows = row("State", "Running");
+      if (session.expiresAt) rows += row("Expires", S.escape(runtimeClock(session.expiresAt)));
+      if (labURL) {
+        actions =
+          '<a class="btn btn-primary btn-block" href="' + S.escape(labURL) + '" target="_blank" rel="noopener noreferrer">' +
+            S.icon("external") + "Open Lab</a>" +
+          '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
+        message = "Your lab is live at " + labURL + ". Open it in your browser, then submit the flag below.";
+        kind = "ok";
+      } else {
+        actions = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
+        message = "The lab is running, but its public link is still resolving. This page checks again shortly.";
+        kind = "warn";
+      }
     } else if (status === "running") {
       const targetIp = runtimeTarget(session, wireGuard);
       if (targetIp) {
@@ -821,8 +884,9 @@
     renderRuntime(panel, view, payload);
     if (view.status === "queued" || view.status === "starting") {
       scheduleRuntimeRefresh(lab, panel, session.id, 3000);
-    } else if (view.status === "running" && runtimeIsWireGuard(session)) {
-      // Poll slow enough to be free, fast enough to notice the VPN client connecting.
+    } else if (view.status === "running" && (runtimeIsWireGuard(session) || runtimeIsPublicWeb(session))) {
+      // Poll slow enough to be free, fast enough to notice the VPN client connecting
+      // or a free Web session reaching its 30-minute cutoff.
       scheduleRuntimeRefresh(lab, panel, session.id, 15000);
     }
   }
@@ -851,14 +915,17 @@
         }
         return;
       }
-      if (err && err.code === "upgrade_required") {
+      if (err && (err.code === "upgrade_required" || err.code === "free_pool_budget_reached")) {
         if (actionsEl) {
           actionsEl.innerHTML =
             '<a class="btn btn-primary btn-block" href="/upgrade">' +
-              S.icon("key") + "Upgrade to start this lab</a>";
+              S.icon("key") +
+              (err.code === "free_pool_budget_reached" ? "Upgrade for dedicated labs" : "Upgrade to start this lab") +
+              "</a>";
         }
-        runtimeMessage(panel, "bad", err.message || "Dedicated lab containers are part of the paid plan.");
-        S.toast(err.message || "Dedicated lab containers are part of the paid plan.", "warn");
+        const text = err.message || "Dedicated lab containers are part of the paid plan.";
+        runtimeMessage(panel, "bad", text);
+        S.toast(text, "warn");
         S.icons(panel);
         return;
       }
@@ -965,8 +1032,9 @@
       if (copy) {
         event.preventDefault();
         const value = copy.getAttribute("data-copy-target") || "";
+        const copyKind = copy.getAttribute("data-copy-kind") || "Target IP";
         S.copyText(value).then(function () {
-          S.toast("Target IP copied.", "ok");
+          S.toast(copyKind + " copied.", "ok");
           const label = copy.querySelector("span");
           copy.classList.add("is-copied");
           if (label) label.textContent = "Copied";
@@ -976,7 +1044,7 @@
             if (label) label.textContent = "Copy";
           }, 1600);
         }).catch(function () {
-          S.toast("Could not copy the target IP.", "warn");
+          S.toast("Could not copy the " + copyKind.toLowerCase() + ".", "warn");
         });
         return;
       }
@@ -1048,7 +1116,7 @@
 
       if (open) {
         if (runnable) {
-          action = (lab.solved ? solvedPanel(lab) : "") + runtimePanel() + sessionFlagForm();
+          action = (lab.solved ? solvedPanel(lab) : "") + runtimePanel(lab) + sessionFlagForm();
         } else {
           action =
             (lab.solved ? solvedPanel(lab) : "") +
@@ -1073,10 +1141,10 @@
       if (open) {
         action = lab.solved ? solvedPanel(lab) : "";
         if (!lab.flagsReady) {
-          action += (lab.runnable ? runtimePanel() : "") +
+          action += (lab.runnable ? runtimePanel(lab) : "") +
             accessNote("alert", "<strong>Flag pending.</strong> An administrator has not configured this challenge yet.");
         } else {
-          action += (lab.runnable ? runtimePanel() : "") + sessionFlagForm();
+          action += (lab.runnable ? runtimePanel(lab) : "") + sessionFlagForm();
         }
       }
     }

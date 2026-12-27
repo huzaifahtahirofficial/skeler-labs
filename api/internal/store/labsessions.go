@@ -145,11 +145,10 @@ func scanLabSession(row scanner) (LabSession, error) {
 // LeaseLabSession reserves a free slot or queues the request. The advisory lock
 // serialises allocation across every API instance, so two requests cannot both
 // believe slot 1 is free. An account that already has a live session gets that
-// session back instead of a second machine. New sessions only lease the
-// SkelerSecurity paid pool (or legacy Northflank); the personal Fly pool is
-// retired and its provider value is read-only for historical rows. maxConcurrent
-// caps live starting/running paid sessions below the slot count so launches
-// queue before the hosting org machine limit is reached.
+// session back instead of a second machine. New sessions lease the paid
+// SkelerSecurity pool, the personal free Web pool, or legacy Northflank.
+// maxConcurrent caps live starting/running sessions below the slot count so
+// launches queue before the hosting org machine limit is reached.
 func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots []string, maxConcurrent int) (LabSession, error) {
 	if in.UserID == "" || in.LabID == "" || in.Slug == "" {
 		return LabSession{}, errors.New("lease lab session: missing identity")
@@ -157,13 +156,13 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	if in.Provider == "" {
 		in.Provider = "fly_paid"
 	}
-	if in.Provider != "fly_paid" && in.Provider != "northflank" {
+	if in.Provider != "fly" && in.Provider != "fly_paid" && in.Provider != "northflank" {
 		return LabSession{}, errors.New("lease lab session: unknown provider")
 	}
 	if in.TTL <= 0 {
 		in.TTL = 35 * time.Minute
 	}
-	if in.Provider == "fly_paid" {
+	if in.Provider == "fly" || in.Provider == "fly_paid" {
 		slots = cleanSlots(slots)
 		if len(slots) == 0 {
 			return LabSession{}, errors.New("lease lab session: no slots configured")
@@ -245,7 +244,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	slot := ""
 	status := "starting"
 	position := 0
-	if in.Provider == "fly_paid" {
+	if in.Provider == "fly" || in.Provider == "fly_paid" {
 		used, err := usedSlots(ctx, tx, in.Provider)
 		if err != nil {
 			return LabSession{}, err
@@ -286,12 +285,12 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	return session, nil
 }
 
-// ClaimNextQueuedLabSession promotes the oldest queued session for the paid
-// pool when one of its slots has freed up and the concurrency cap allows
-// another launch. It returns (zero, nil) when the queue is empty or capacity is
-// still full.
+// ClaimNextQueuedLabSession promotes the oldest queued session for a Fly pool
+// when one of its slots has freed up and the concurrency cap allows another
+// launch. It returns (zero, nil) when the queue is empty or capacity is still
+// full.
 func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, provider string, slots []string, ttl time.Duration, maxConcurrent int) (LabSession, bool, error) {
-	if provider != "fly_paid" {
+	if provider != "fly" && provider != "fly_paid" {
 		return LabSession{}, false, errors.New("promote lab session: unknown provider")
 	}
 	slots = cleanSlots(slots)
@@ -522,6 +521,17 @@ func (s *Store) MonthlyLabSeconds(ctx context.Context, userID string) (int, erro
 // running. It powers the aggregate budget guard that caps SkelerSecurity spend
 // even if a reaper or queue stalls.
 func (s *Store) PaidPoolMonthSeconds(ctx context.Context) (int, error) {
+	return s.poolMonthSeconds(ctx, "fly_paid")
+}
+
+// FreePoolMonthSeconds returns the machine-seconds used by the personal free
+// Web pool in the current calendar month, including running sessions. It backs
+// the monthly guard that keeps the personal org inside Fly's included usage.
+func (s *Store) FreePoolMonthSeconds(ctx context.Context) (int, error) {
+	return s.poolMonthSeconds(ctx, "fly")
+}
+
+func (s *Store) poolMonthSeconds(ctx context.Context, provider string) (int, error) {
 	var seconds int64
 	err := s.pool.QueryRow(ctx, `
 		select coalesce(sum(greatest(0, extract(epoch from (
@@ -529,12 +539,12 @@ func (s *Store) PaidPoolMonthSeconds(ctx context.Context) (int, error) {
 		           - greatest(s.started_at, date_trunc('month', now()))
 		       )))::bigint), 0)::bigint
 		  from lab_sessions s
-		 where s.provider = 'fly_paid'
+		 where s.provider = $1
 		   and s.started_at is not null
 		   and s.started_at <= now()
-		   and coalesce(s.ended_at, now()) >= date_trunc('month', now())`).Scan(&seconds)
+		   and coalesce(s.ended_at, now()) >= date_trunc('month', now())`, provider).Scan(&seconds)
 	if err != nil {
-		return 0, fmt.Errorf("paid pool month seconds: %w", err)
+		return 0, fmt.Errorf("%s pool month seconds: %w", provider, err)
 	}
 	if seconds < 0 {
 		seconds = 0

@@ -69,12 +69,11 @@ type Config struct {
 	FlyStartTimeout  time.Duration
 	FlyQueueEstimate time.Duration
 
-	// FlyPaid hosts every lab Machine in the SkelerSecurity organisation. Only
-	// paying accounts (premium or admin) are routed here, plus free accounts
-	// during an admin-enabled event override, so usage cost is billed to that org
-	// only. It has its own token, slot apps and TTL, and is disabled unless the
-	// token, an image and at least one slot app are configured. Free accounts do
-	// not get hosted machines at all.
+	// FlyPaid hosts every VPN lab Machine in the SkelerSecurity organisation.
+	// Paying accounts (premium or admin) are routed here, plus free accounts
+	// during an admin-enabled event override, so VPN usage cost is billed to
+	// that org only. It has its own token, slot apps and TTL, and is disabled
+	// unless the token, an image and at least one slot app are configured.
 	FlyPaidAPIToken    string
 	FlyPaidAPIBaseURL  string
 	FlyPaidLabImage    string
@@ -83,6 +82,21 @@ type Config struct {
 	FlyPaidLabMemoryMB int
 	FlyPaidLabCPUs     int
 	FlyPaidLabTTL      time.Duration
+
+	// Fly is the personal-org pool that hosts free Web labs. Those labs run
+	// entirely in the browser over a public HTTPS sslip.io link and never join
+	// the WireGuard hub, so their cost is capped separately by
+	// FLY_LAB_MONTHLY_POOL_HOURS to stay inside Fly's included usage.
+	FlyAPIToken            string
+	FlyAPIBaseURL          string
+	FlyLabImage            string
+	FlyLabSlots            []string
+	FlyLabSlotHosts        map[string]string
+	FlyLabRegion           string
+	FlyLabMemoryMB         int
+	FlyLabCPUs             int
+	FlyLabTTL              time.Duration
+	FlyLabMonthlyPoolHours int
 
 	// EventOverrideMaxMinutes caps a temporary event window that routes free
 	// accounts to the paid Fly pool for a demo or workshop. The override is
@@ -148,8 +162,8 @@ type Config struct {
 const NorthflankLabTTL = 35 * time.Minute
 
 // Hosting providers used by lab_sessions.provider and the routing helpers.
-// ProviderFly is retired: it only names historical rows from the personal org
-// and is never selected for a new launch.
+// ProviderFly is the personal-org pool for free browser Web labs; ProviderFlyPaid
+// is the SkelerSecurity org pool used for VPN labs.
 const (
 	ProviderFly        = "fly"
 	ProviderFlyPaid    = "fly_paid"
@@ -209,6 +223,17 @@ func Load() Config {
 		FlyStartTimeout:  time.Duration(envInt("FLY_LAB_START_TIMEOUT_SECONDS", 90)) * time.Second,
 		FlyQueueEstimate: time.Duration(envInt("FLY_LAB_QUEUE_ESTIMATE_SECONDS", 300)) * time.Second,
 
+		FlyAPIToken:            strings.TrimSpace(os.Getenv("FLY_API_TOKEN")),
+		FlyAPIBaseURL:          env("FLY_API_BASE_URL", "https://api.machines.dev/v1"),
+		FlyLabImage:            strings.TrimSpace(os.Getenv("FLY_LAB_IMAGE")),
+		FlyLabSlots:            flyLabSlots(os.Getenv("FLY_LAB_SLOTS")),
+		FlyLabSlotHosts:        parseLabSlotHosts(os.Getenv("FLY_LAB_SLOT_HOSTS")),
+		FlyLabRegion:           env("FLY_LAB_REGION", defaultFlyLabRegion),
+		FlyLabMemoryMB:         envInt("FLY_LAB_MEMORY_MB", defaultFlyLabMemoryMB),
+		FlyLabCPUs:             envInt("FLY_LAB_CPUS", defaultFlyLabCPUs),
+		FlyLabTTL:              time.Duration(envInt("FLY_LAB_TTL_SECONDS", int(defaultFlyLabTTL/time.Second))) * time.Second,
+		FlyLabMonthlyPoolHours: envInt("FLY_LAB_MONTHLY_POOL_HOURS", defaultFlyLabMonthlyPoolHours),
+
 		FlyPaidAPIToken:    strings.TrimSpace(os.Getenv("FLY_PAID_API_TOKEN")),
 		FlyPaidAPIBaseURL:  env("FLY_PAID_API_BASE_URL", "https://api.machines.dev/v1"),
 		FlyPaidLabImage:    strings.TrimSpace(os.Getenv("FLY_PAID_LAB_IMAGE")),
@@ -252,6 +277,17 @@ func (c Config) FlyPaidImage() string {
 	return c.FlyPaidLabImage
 }
 
+// FlyLabsEnabled reports whether the personal free Web pool can create
+// machines.
+func (c Config) FlyLabsEnabled() bool {
+	return c.FlyAPIToken != "" && c.FlyLabImage != "" && len(c.FlyLabSlots) > 0
+}
+
+// IsFlyProvider reports whether provider is one of the two Fly pools.
+func IsFlyProvider(provider string) bool {
+	return provider == ProviderFly || provider == ProviderFlyPaid
+}
+
 // FlyPaidLabsEnabled reports whether the SkelerSecurity Fly pool can create
 // machines.
 func (c Config) FlyPaidLabsEnabled() bool {
@@ -266,15 +302,14 @@ func (c Config) VPNHubEnabled() bool {
 }
 
 // AllFlySlots returns the paid pool slots. VPN addressing indexes this list, so
-// every lab address comes from the SkelerSecurity org's slots and the free
-// personal pool no longer consumes addresses.
+// every lab address comes from the SkelerSecurity org's slots. Free Web slots
+// stay out of it because those labs never join the WireGuard network.
 func (c Config) AllFlySlots() []string {
 	return c.FlyPaidLabSlots
 }
 
 // FlyPool is the per-organisation Fly configuration used by launch, queue
-// promotion, the reaper and teardown. Only the SkelerSecurity pool is live;
-// the personal free pool has been removed.
+// promotion, the reaper and teardown.
 type FlyPool struct {
 	Provider string
 	Slots    []string
@@ -287,18 +322,36 @@ type FlyPool struct {
 
 // FlyPool returns the pool for provider and whether it is fully configured.
 func (c Config) FlyPool(provider string) (FlyPool, bool) {
-	if provider != ProviderFlyPaid || !c.FlyPaidLabsEnabled() {
+	switch provider {
+	case ProviderFly:
+		if !c.FlyLabsEnabled() {
+			return FlyPool{}, false
+		}
+		return FlyPool{
+			Provider: ProviderFly,
+			Slots:    c.FlyLabSlots,
+			Region:   c.FlyLabRegion,
+			Image:    c.FlyLabImage,
+			MemoryMB: c.FlyLabMemoryMB,
+			CPUs:     c.FlyLabCPUs,
+			TTL:      c.FlyLabTTL,
+		}, true
+	case ProviderFlyPaid:
+		if !c.FlyPaidLabsEnabled() {
+			return FlyPool{}, false
+		}
+		return FlyPool{
+			Provider: ProviderFlyPaid,
+			Slots:    c.FlyPaidLabSlots,
+			Region:   c.FlyPaidLabRegion,
+			Image:    c.FlyPaidImage(),
+			MemoryMB: c.FlyPaidLabMemoryMB,
+			CPUs:     c.FlyPaidLabCPUs,
+			TTL:      c.FlyPaidLabTTL,
+		}, true
+	default:
 		return FlyPool{}, false
 	}
-	return FlyPool{
-		Provider: ProviderFlyPaid,
-		Slots:    c.FlyPaidLabSlots,
-		Region:   c.FlyPaidLabRegion,
-		Image:    c.FlyPaidImage(),
-		MemoryMB: c.FlyPaidLabMemoryMB,
-		CPUs:     c.FlyPaidLabCPUs,
-		TTL:      c.FlyPaidLabTTL,
-	}, true
 }
 
 // NorthflankLabsEnabled reports whether legacy Northflank services can be
@@ -328,6 +381,37 @@ func (c Config) LabProviderForEvent(premium, admin, eventOverride bool) string {
 		return ProviderFlyPaid
 	}
 	return ""
+}
+
+// LabProviderForLab routes a launch to a pool. Paying accounts and event
+// overrides use the paid VPN pool. Otherwise a free account gets the personal
+// free pool only for browser Web labs that play without a VPN; network labs
+// stay paid. Both pools fail closed when not configured.
+func (c Config) LabProviderForLab(premium, admin, eventOverride, freeWeb bool) string {
+	if premium || admin {
+		if c.FlyPaidLabsEnabled() {
+			return ProviderFlyPaid
+		}
+		return ""
+	}
+	if eventOverride && c.FlyPaidLabsEnabled() {
+		return ProviderFlyPaid
+	}
+	if freeWeb && c.FlyLabsEnabled() {
+		return ProviderFly
+	}
+	return ""
+}
+
+// FreePoolMonthlyPoolSeconds is the personal-org safety ceiling in seconds for
+// free Web machines. A zero/negative value falls back to the default, sized to
+// keep usage inside Fly's $5 monthly included credit.
+func (c Config) FreePoolMonthlyPoolSeconds() int {
+	hours := c.FlyLabMonthlyPoolHours
+	if hours <= 0 {
+		hours = defaultFlyLabMonthlyPoolHours
+	}
+	return hours * 3600
 }
 
 // PaidPoolMonthlyPoolSeconds is the aggregate paid-pool safety ceiling in
@@ -415,9 +499,23 @@ func firstEnv(keys ...string) string {
 	return ""
 }
 
+// maxFlyLabSlots bounds the personal free Web pool. The old free org had three
+// slot apps; a typo must not turn it into an unbounded paid-org spend.
+const maxFlyLabSlots = 3
+
 // maxFlyPaidLabSlots bounds the paid pool. Paid slot apps are pre-created in
 // the SkelerSecurity org, so the ceiling is only a typo guard.
 const maxFlyPaidLabSlots = 200
+
+const (
+	defaultFlyLabRegion     = "sin"
+	defaultFlyLabMemoryMB   = 256
+	defaultFlyLabCPUs       = 1
+	defaultFlyLabTTL        = 30 * time.Minute
+	// 1600h of a 256MB shared-cpu-1x machine is about $4.85 at Fly's $2.19/mo
+	// rate, keeping the personal org inside its $5 monthly included credit.
+	defaultFlyLabMonthlyPoolHours = 1600
+)
 
 // Safety defaults used when the corresponding environment variables are unset
 // or invalid.
@@ -430,8 +528,36 @@ const (
 	defaultPaidMaxConcurrentSessions = 23
 )
 
+func flyLabSlots(raw string) []string {
+	return parseLabSlots(raw, maxFlyLabSlots)
+}
+
 func flyPaidLabSlots(raw string) []string {
 	return parseLabSlots(raw, maxFlyPaidLabSlots)
+}
+
+// parseLabSlotHosts reads FLY_LAB_SLOT_HOSTS as comma-separated app=host
+// pairs so a rebuilt free slot app can point at its current sslip.io or
+// custom hostname without a code change. An app without an entry falls back
+// to its default host map or <app>.fly.dev.
+func parseLabSlotHosts(raw string) map[string]string {
+	hosts := map[string]string{}
+	for _, part := range splitList(raw) {
+		app, host, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		app = strings.TrimSpace(app)
+		host = strings.TrimSpace(host)
+		host = strings.TrimPrefix(host, "https://")
+		host = strings.TrimPrefix(host, "http://")
+		host = strings.TrimSuffix(strings.TrimSpace(host), "/")
+		if app == "" || host == "" || strings.ContainsAny(host, "/ \t") {
+			continue
+		}
+		hosts[app] = host
+	}
+	return hosts
 }
 
 func parseLabSlots(raw string, limit int) []string {

@@ -8,6 +8,33 @@ import (
 // 2024-01-01 is a Monday, which makes the weekly drop arithmetic readable.
 var monday2024 = time.Date(2024, time.January, 1, 10, 0, 0, 0, time.UTC)
 
+func TestFreeWebPlayableOnlyQualifiesBrowserWebLabs(t *testing.T) {
+	web := Lab{LabType: "hosted", Category: "Web", OS: "web", runtimeImage: "ghcr.io/skeler/web:latest"}
+	if !web.FreeWebPlayable() {
+		t.Fatal("runnable Web lab on web OS should be free-web playable")
+	}
+
+	notRunnable := Lab{LabType: "download", Category: "Web", OS: "web"}
+	if notRunnable.FreeWebPlayable() {
+		t.Fatal("catalogue-only lab must not be free-web playable")
+	}
+
+	network := Lab{LabType: "hosted", Category: "Network", OS: "web", runtimeImage: "ghcr.io/skeler/net:latest"}
+	if network.FreeWebPlayable() {
+		t.Fatal("network lab must not be free-web playable")
+	}
+
+	linux := Lab{LabType: "hosted", Category: "Web", OS: "linux", runtimeImage: "ghcr.io/skeler/web:latest"}
+	if linux.FreeWebPlayable() {
+		t.Fatal("non-web OS lab must not be free-web playable")
+	}
+
+	spaced := Lab{LabType: "challenge", Category: " web ", OS: "WEB", hostedProvider: "fly"}
+	if !spaced.FreeWebPlayable() {
+		t.Fatal("category and OS matching should ignore case and surrounding spaces")
+	}
+}
+
 func TestFreeOpensAtKeepsMondayRelease(t *testing.T) {
 	lab := Lab{ReleaseAt: monday2024}
 	if got := lab.FreeOpensAt(); !got.Equal(monday2024.AddDate(0, 0, 7)) {

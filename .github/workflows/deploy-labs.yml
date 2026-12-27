@@ -1,8 +1,10 @@
 name: Deploy Labs
 
 # Builds one image per lab under labs/ that contains a Dockerfile and publishes
-# each to GHCR. Every hosted lab runs on the SkelerSecurity Fly pool and pulls
-# its per-lab GHCR image through runtime_image. No personal Fly org is involved.
+# each to GHCR. Every hosted lab pulls its per-lab GHCR image through
+# runtime_image. Paid VPN labs run on the SkelerSecurity Fly pool (`fly_paid`);
+# free browser Web labs run on the personal Fly pool (`fly`) over public HTTPS
+# sslip.io links, capped by $5/month of machine time.
 #
 # The lab list is discovered from the tree, so adding a lab directory is enough
 # to get it built. To add a lab: create labs/<slug>/ with a Dockerfile, then
@@ -10,7 +12,8 @@ name: Deploy Labs
 # ghcr.io/<owner>/<repo>/<slug>:<slug>.
 #
 # This workflow deliberately does NOT create any Machines. The API creates one
-# short-lived Machine per paid session on the SkelerSecurity pool.
+# short-lived Machine per session: matched to the session's pool (`fly_paid` or
+# `fly`), with one live session per account.
 #
 # `master` is the current default branch; `main` is included so the workflow
 # keeps working if the repository is renamed to the conventional default.

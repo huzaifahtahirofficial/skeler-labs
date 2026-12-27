@@ -12,6 +12,12 @@ import (
 )
 
 type adminSettingsPayload struct {
+	FlyConfigured             bool   `json:"flyConfigured"`
+	FreePoolSlots             int    `json:"freePoolSlots"`
+	FreeLiveSessions          int    `json:"freeLiveSessions"`
+	FreePoolUsedSeconds       int    `json:"freePoolUsedSeconds"`
+	FreePoolMonthlySeconds    int    `json:"freePoolMonthlySeconds"`
+	FreePoolBudgetReached     bool   `json:"freePoolBudgetReached"`
 	FlyPaidConfigured         bool   `json:"flyPaidConfigured"`
 	PaidPoolSlots             int    `json:"paidPoolSlots"`
 	PaidMaxConcurrentSessions int    `json:"paidMaxConcurrentSessions"`
@@ -29,11 +35,15 @@ type eventOverrideRequest struct {
 	Minutes int `json:"minutes"`
 }
 
-// settingsPayload reports whether the SkelerSecurity Fly pool is live and the
-// configured guards. Routing itself is premium-gated; the only exception is the
-// auto-expiring event override stored in Postgres and set from the admin portal.
+// settingsPayload reports whether each Fly pool is live and the configured
+// guards. Free accounts route to the personal free pool only for browser Web
+// labs; VPN labs stay on the SkelerSecurity paid pool, with an auto-expiring
+// event override that can temporarily route free accounts there.
 func (a *API) settingsPayload() adminSettingsPayload {
 	return adminSettingsPayload{
+		FlyConfigured:             a.cfg.FlyLabsEnabled(),
+		FreePoolSlots:             len(a.cfg.FlyLabSlots),
+		FreePoolMonthlySeconds:    a.cfg.FreePoolMonthlyPoolSeconds(),
 		FlyPaidConfigured:         a.cfg.FlyPaidLabsEnabled(),
 		PaidPoolSlots:             len(a.cfg.FlyPaidLabSlots),
 		PaidMaxConcurrentSessions: a.cfg.PaidConcurrencyCap(),
@@ -48,6 +58,17 @@ func (a *API) adminSettings(ctx context.Context) adminSettingsPayload {
 	payload.ServerTime = now.Format(time.RFC3339)
 	if a.store == nil {
 		return payload
+	}
+	if used, err := a.store.FreePoolMonthSeconds(ctx); err != nil {
+		slog.Error("read free pool monthly usage", "err", err)
+	} else {
+		payload.FreePoolUsedSeconds = used
+		payload.FreePoolBudgetReached = used >= payload.FreePoolMonthlySeconds
+	}
+	if live, err := a.store.LiveLabSessionCount(ctx, config.ProviderFly); err != nil {
+		slog.Error("read free pool live sessions", "err", err)
+	} else {
+		payload.FreeLiveSessions = live
 	}
 	used, err := a.store.PaidPoolMonthSeconds(ctx)
 	if err != nil {

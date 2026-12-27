@@ -106,6 +106,8 @@
   const systemNoteEl = document.querySelector("[data-system-note]");
   const poolPaidStateEl = document.querySelector("[data-pool-paid-state]");
   const poolPaidDetailEl = document.querySelector("[data-pool-paid-detail]");
+  const poolFreeStateEl = document.querySelector("[data-pool-free-state]");
+  const poolFreeDetailEl = document.querySelector("[data-pool-free-detail]");
   const overrideStateEl = document.querySelector("[data-override-state]");
   const overrideDetailEl = document.querySelector("[data-override-detail]");
   const overrideFormEl = document.querySelector("[data-override-form]");
@@ -115,6 +117,8 @@
   const overrideMsgEl = document.querySelector("[data-override-msg]");
   const budgetStateEl = document.querySelector("[data-budget-state]");
   const budgetDetailEl = document.querySelector("[data-budget-detail]");
+  const freeBudgetStateEl = document.querySelector("[data-free-budget-state]");
+  const freeBudgetDetailEl = document.querySelector("[data-free-budget-detail]");
   const concurrencyStateEl = document.querySelector("[data-concurrency-state]");
   const concurrencyDetailEl = document.querySelector("[data-concurrency-detail]");
 
@@ -4461,7 +4465,7 @@
         ? "Loading…"
         : !hosting
           ? "Unavailable"
-          : hosting.flyPaidConfigured
+          : hosting.flyPaidConfigured || hosting.flyConfigured
             ? "Hosting live"
             : "Hosting disabled";
     }
@@ -4478,6 +4482,19 @@
         detailEl.textContent = configured ? onlineCopy(slots) : offlineCopy;
       }
     };
+    const freeOn = !!(hosting && hosting.flyConfigured);
+    const freeLive = hosting ? Number(hosting.freeLiveSessions) || 0 : 0;
+    renderPool(
+      poolFreeStateEl,
+      poolFreeDetailEl,
+      freeOn,
+      hosting ? hosting.freePoolSlots : 0,
+      "Not configured. Set FLY_API_TOKEN, FLY_LAB_IMAGE and FLY_LAB_SLOTS to host free Web labs on the personal Fly org.",
+      function (n) {
+        return "Serving free accounts' Web labs over public HTTPS on " + n + " pre-created " + plural(n) +
+          " in the personal Fly org; " + freeLive + " live now. No VPN required.";
+      }
+    );
     const paidOn = !!(hosting && hosting.flyPaidConfigured);
     const concurrencyCap = hosting ? Number(hosting.paidMaxConcurrentSessions) || 0 : 0;
     const liveSessions = hosting ? Number(hosting.paidLiveSessions) || 0 : 0;
@@ -4527,6 +4544,27 @@
       }
     }
 
+    if (freeBudgetStateEl) {
+      if (!loaded) {
+        freeBudgetStateEl.textContent = "Loading…";
+        freeBudgetStateEl.classList.remove("live");
+      } else if (!hosting || !freeOn) {
+        freeBudgetStateEl.textContent = "Offline";
+        freeBudgetStateEl.classList.remove("live");
+      } else {
+        freeBudgetStateEl.textContent = hosting.freePoolBudgetReached ? "Reached" : "Within cap";
+        freeBudgetStateEl.classList.toggle("live", !!hosting.freePoolBudgetReached);
+      }
+    }
+    if (freeBudgetDetailEl && loaded && hosting) {
+      freeBudgetDetailEl.textContent = freeOn
+        ? "Used " + hoursText(hosting.freePoolUsedSeconds) + " of " +
+          hoursText(hosting.freePoolMonthlySeconds) +
+          " machine time this month across " + hosting.freePoolSlots + " free " +
+          plural(hosting.freePoolSlots) + " on the personal Fly org. New free Web launches pause at the cap."
+        : "Not billing yet. Set the free Fly pool environment variables to enable the monthly machine-hour guard.";
+    }
+
     if (budgetStateEl) {
       if (!loaded) {
         budgetStateEl.textContent = "Loading…";
@@ -4570,10 +4608,22 @@
     if (systemNoteEl) {
       if (!loaded) {
         systemNoteEl.textContent = "";
-      } else if (hosting && hosting.flyPaidConfigured) {
-        systemNoteEl.textContent = overrideActive
-          ? "Event override is active: free accounts are using the SkelerSecurity org until it expires. Default routing keeps hosted machines on the paid org and gives free accounts an upgrade prompt."
-          : "Every hosted machine runs in the SkelerSecurity org for paying accounts and admins. Free accounts get an upgrade prompt; the only exception is the expiring event override above.";
+      } else if (hosting && (hosting.flyPaidConfigured || hosting.flyConfigured)) {
+        const parts = [];
+        if (hosting.flyConfigured) {
+          parts.push("Free accounts play browser Web labs on the personal Fly org over public HTTPS links (30-minute window, monthly machine-hour guard).");
+        } else {
+          parts.push("The free Web lab pool is not configured, so free accounts only reach Web labs during the event override.");
+        }
+        if (hosting.flyPaidConfigured) {
+          parts.push("Paying accounts, admins and overridden events run on the SkelerSecurity org over the WireGuard VPN.");
+        }
+        if (overrideActive) {
+          parts.push("Event override is active: free accounts are routed to the SkelerSecurity paid pool until it expires.");
+        } else if (hosting.flyPaidConfigured) {
+          parts.push("Network and non-Web labs stay locked for free accounts outside the override.");
+        }
+        systemNoteEl.textContent = parts.join(" ");
       } else if (hosting) {
         systemNoteEl.textContent = "Hosted lab machines are not configured on this API. Lab sessions are disabled.";
       }
@@ -4635,7 +4685,7 @@
       if (overrideBusy) return;
       const ok = await confirmDialog({
         title: "Clear the event override?",
-        body: "Free accounts lose hosted-lab access immediately and return to the upgrade prompt. Sessions already running on the paid pool keep their normal TTL.",
+        body: "Free accounts leave the paid pool immediately and return to the free Web lab pool; Network labs return to the upgrade prompt. Sessions already running on the paid pool keep their normal TTL.",
         confirm: "Clear override",
       });
       if (!ok) return;

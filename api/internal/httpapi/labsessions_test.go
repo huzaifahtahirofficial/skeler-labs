@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -165,6 +166,13 @@ func TestMachineNameAndURL(t *testing.T) {
 	}
 	if got := slotURL("custom-slot"); got != "https://custom-slot.fly.dev" {
 		t.Fatalf("fallback slotURL = %q", got)
+	}
+	api := &API{cfg: config.Config{FlyLabSlotHosts: map[string]string{"skeler-lab-slot-1": "override.example.com"}}}
+	if got := api.slotURL("skeler-lab-slot-1"); got != "https://override.example.com" {
+		t.Fatalf("configured slotURL = %q", got)
+	}
+	if got := api.slotURL("skeler-lab-slot-2"); got != slotURL("skeler-lab-slot-2") {
+		t.Fatalf("unmapped slotURL = %q", got)
 	}
 }
 
@@ -329,20 +337,93 @@ func TestVPNLabSessionsReturnSlotLabIPForEveryVPNLab(t *testing.T) {
 	}
 }
 
-func TestFlyClientOnlyServesPaidPool(t *testing.T) {
+func TestFlyClientsAreScopedPerPool(t *testing.T) {
+	free := fly.New(fly.Options{Token: "free-token"})
 	paid := fly.New(fly.Options{Token: "paid-token"})
-	api := &API{flyPaid: paid}
+	api := &API{fly: free, flyPaid: paid}
 	if got := api.flyClient(config.ProviderFlyPaid); got != paid {
 		t.Fatal("paid provider did not use the paid client")
 	}
-	if got := api.flyClient(config.ProviderFly); got != nil {
-		t.Fatal("the retired personal free provider must not resolve a client")
+	if got := api.flyClient(config.ProviderFly); got != free {
+		t.Fatal("free provider did not use the personal client")
 	}
 	if got := api.flyClient(""); got != nil {
 		t.Fatal("empty provider must not resolve a client")
 	}
 	if got := api.flyClient(config.ProviderNorthflank); got != nil {
-		t.Fatal("non-fly provider must never use the paid client")
+		t.Fatal("non-fly provider must never resolve a Fly client")
+	}
+
+	// A deployment without a personal Fly token still resolves no free client.
+	paidOnly := &API{flyPaid: paid}
+	if got := paidOnly.flyClient(config.ProviderFly); got != nil {
+		t.Fatal("unconfigured free provider must not resolve a client")
+	}
+}
+
+func TestWriteLabSessionFreeWebReturnsSlotURL(t *testing.T) {
+	api := &API{cfg: config.Config{FlyLabSlots: []string{"skeler-lab-slot-1"}}}
+	id := "11111111-2222-3333-4444-555555555555"
+	wantURL := slotURL("skeler-lab-slot-1")
+
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:        id,
+		Slug:      "authbypass",
+		Provider:  config.ProviderFly,
+		Status:    "running",
+		SlotApp:   "skeler-lab-slot-1",
+		PublicURL: wantURL,
+		// Stale VPN fields on a free row must never leak to the browser.
+		VPNConf:   "[Interface]\nPrivateKey = stale\n",
+		Transport: "udp",
+	})
+	var live labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&live); err != nil {
+		t.Fatalf("decode running payload: %v", err)
+	}
+	if live.Session.PublicURL != wantURL {
+		t.Fatalf("url = %q, want %q", live.Session.PublicURL, wantURL)
+	}
+	if live.Session.InternalIP != "" || live.Session.PrettyHost != "" || live.Session.VPNConf != "" || live.Session.Transport != "" {
+		t.Fatalf("free web session leaked VPN fields: %+v", live.Session)
+	}
+
+	// A running free row whose URL was not stored yet still resolves via slotURL.
+	rec = httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:        id,
+		Slug:      "authbypass",
+		Provider:  config.ProviderFly,
+		Status:    "running",
+		SlotApp:   "skeler-lab-slot-1",
+	})
+	var resolved labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&resolved); err != nil {
+		t.Fatalf("decode resolved payload: %v", err)
+	}
+	if resolved.Session.PublicURL != wantURL {
+		t.Fatalf("resolved url = %q, want %q", resolved.Session.PublicURL, wantURL)
+	}
+
+	// While starting or after stopping, no slot URL is published.
+	for _, status := range []string{"starting", "stopped", "expired"} {
+		rec = httptest.NewRecorder()
+		api.writeLabSession(rec, store.LabSession{
+			ID:        id,
+			Slug:      "authbypass",
+			Provider:  config.ProviderFly,
+			Status:    status,
+			SlotApp:   "skeler-lab-slot-1",
+			PublicURL: wantURL,
+		})
+		var payload labSessionPayload
+		if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode %s payload: %v", status, err)
+		}
+		if payload.Session.PublicURL != "" || payload.Session.InternalIP != "" || payload.Session.PrettyHost != "" {
+			t.Fatalf("%s session leaked endpoints: %+v", status, payload.Session)
+		}
 	}
 }
 
@@ -549,11 +630,19 @@ func (f *fakeVPNServer) revokedIDs() []string {
 	return append([]string(nil), f.revoked...)
 }
 
+func (f *fakeVPNServer) registerCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.register
+}
+
 type fakeFlyServer struct {
-	server    *httptest.Server
-	mu        sync.Mutex
-	created   int
-	destroyed []string
+	server     *httptest.Server
+	mu         sync.Mutex
+	created    int
+	destroyed  []string
+	createPath string
+	createBody []byte
 }
 
 func newFakeFlyServer(t *testing.T) *fakeFlyServer {
@@ -565,8 +654,11 @@ func newFakeFlyServer(t *testing.T) *fakeFlyServer {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/machines"):
 			_, _ = w.Write([]byte(`[]`))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/machines"):
+			body, _ := io.ReadAll(r.Body)
 			f.mu.Lock()
 			f.created++
+			f.createPath = r.URL.Path
+			f.createBody = append([]byte(nil), body...)
 			f.mu.Unlock()
 			_, _ = w.Write([]byte(`{"id":"m-ready","state":"started"}`))
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/machines/"):
@@ -595,6 +687,12 @@ func (f *fakeFlyServer) createCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.created
+}
+
+func (f *fakeFlyServer) lastCreate() (string, []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.createPath, append([]byte(nil), f.createBody...)
 }
 
 func readinessTestAPI(t *testing.T, hub *fakeVPNServer, flySrv *fakeFlyServer, st *fakeLaunchStore) *API {
@@ -762,6 +860,144 @@ func TestLaunchFailsCleanlyWhenLabNeverBecomesReady(t *testing.T) {
 	}
 	if got := hub.pollCount(); got < 2 {
 		t.Fatalf("readiness polled %d times, want repeated polling before timeout", got)
+	}
+}
+
+func TestLaunchFreeWebLabSkipsVPNAndUsesPersonalPool(t *testing.T) {
+	hub := newFakeVPNServer(t, func(int) vpnhub.Status {
+		return vpnhub.Status{}
+	})
+	flySrv := newFakeFlyServer(t)
+	session := store.LabSession{
+		ID:       "11111111-2222-3333-4444-555555555555",
+		UserID:   "user-1",
+		LabID:    "lab-1",
+		Slug:     "authbypass",
+		Provider: config.ProviderFly,
+		SlotApp:  "skeler-lab-slot-1",
+		Status:   "starting",
+		Region:   "sin",
+	}
+	st := &fakeLaunchStore{session: session}
+	api := &API{
+		cfg: config.Config{
+			FlyAPIToken:     "free-token",
+			FlyLabImage:     "ghcr.io/skeler-labs/web:test",
+			FlyLabSlots:     []string{"skeler-lab-slot-1"},
+			FlyLabRegion:    "sin",
+			FlyLabMemoryMB:  256,
+			FlyLabCPUs:      1,
+			FlyLabTTL:       30 * time.Minute,
+			FlyStartTimeout: 5 * time.Second,
+			// A configured hub must stay untouched by a free Web launch.
+			VPNHubURL:          hub.server.URL,
+			VPNHubControlToken: "0123456789abcdef0123456789abcdef",
+		},
+		fly:      fly.New(fly.Options{Token: "free-token", BaseURL: flySrv.server.URL}),
+		flyPaid:  fly.New(fly.Options{Token: "paid-token", BaseURL: flySrv.server.URL}),
+		vpnHub:   vpnhub.New(vpnhub.Options{BaseURL: hub.server.URL, Token: "0123456789abcdef0123456789abcdef"}),
+		labStore: st,
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	running, err := api.launchFlyLabSession(ctx, session, "")
+	if err != nil {
+		t.Fatalf("launch free web lab: %v", err)
+	}
+	if !st.running || running.Status != "running" {
+		t.Fatalf("session was not marked running: %+v", st)
+	}
+	if st.flagHash == "" {
+		t.Fatal("flag hash was not stored before launch")
+	}
+	wantURL := slotURL("skeler-lab-slot-1")
+	if st.runningRun.PublicURL != wantURL || running.PublicURL != wantURL {
+		t.Fatalf("running url = %q / %q, want %q", st.runningRun.PublicURL, running.PublicURL, wantURL)
+	}
+	if st.runningRun.VPNConf != "" {
+		t.Fatalf("free web session stored a VPN config: %q", st.runningRun.VPNConf)
+	}
+	if st.runningTTL != 30*time.Minute {
+		t.Fatalf("free web ttl = %s, want 30m", st.runningTTL)
+	}
+	if flySrv.createCount() != 1 {
+		t.Fatalf("machines created = %d, want 1", flySrv.createCount())
+	}
+	if got := hub.registerCount(); got != 0 {
+		t.Fatalf("free web launch registered %d hub sessions, want 0", got)
+	}
+	if len(hub.revokedIDs()) != 0 {
+		t.Fatalf("free web launch touched hub revocation: %v", hub.revokedIDs())
+	}
+
+	path, body := flySrv.lastCreate()
+	if path != "/apps/skeler-lab-slot-1/machines" {
+		t.Fatalf("create path = %q, want slot-1 machines", path)
+	}
+	var req struct {
+		Name   string `json:"name"`
+		Region string `json:"region"`
+		Config struct {
+			Image string `json:"image"`
+			Guest struct {
+				CPUKind  string `json:"cpu_kind"`
+				CPUs     int    `json:"cpus"`
+				MemoryMB int    `json:"memory_mb"`
+			} `json:"guest"`
+			Env  map[string]string `json:"env"`
+			Init json.RawMessage   `json:"init"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("decode machine create body: %v", err)
+	}
+	if req.Name != machineName(session.ID) {
+		t.Fatalf("machine name = %q, want %q", req.Name, machineName(session.ID))
+	}
+	if req.Region != "sin" {
+		t.Fatalf("machine region = %q, want sin", req.Region)
+	}
+	if req.Config.Image != "ghcr.io/skeler-labs/web:test" {
+		t.Fatalf("machine image = %q, want free pool image", req.Config.Image)
+	}
+	if req.Config.Guest.CPUKind != "shared" || req.Config.Guest.CPUs != 1 || req.Config.Guest.MemoryMB != 256 {
+		t.Fatalf("machine guest = %+v, want shared 1cpu/256MB", req.Config.Guest)
+	}
+	if len(req.Config.Init) != 0 && string(req.Config.Init) != "null" {
+		t.Fatalf("free web machine must not override init: %s", req.Config.Init)
+	}
+	if req.Config.Env["LAB_FLAG"] == "" {
+		t.Fatal("machine env is missing LAB_FLAG")
+	}
+	if req.Config.Env["LAB_TTL_SECONDS"] != "1800" {
+		t.Fatalf("LAB_TTL_SECONDS = %q, want 1800", req.Config.Env["LAB_TTL_SECONDS"])
+	}
+	for _, key := range []string{"LAB_WG_PRIVATE_KEY", "LAB_WG_IP", "LAB_WG_PEER", "VPN_HUB_PUBLIC_KEY", "VPN_HUB_ENDPOINT"} {
+		if _, ok := req.Config.Env[key]; ok {
+			t.Fatalf("free web machine env leaked VPN key %s", key)
+		}
+	}
+}
+
+func TestPoolBudgetsFallBackToConfigLimits(t *testing.T) {
+	api := &API{cfg: config.Config{
+		FlyLabMonthlyPoolHours:    12,
+		FlyPaidMonthlyPoolHours:   7,
+		FlyLabImage:               "ghcr.io/skeler/web:latest",
+		FlyLabSlots:               []string{"skeler-lab-slot-1"},
+		FlyAPIToken:               "free-token",
+		FlyPaidAPIToken:           "paid-token",
+		FlyPaidLabImage:           "registry.fly.io/paid:latest",
+		FlyPaidLabSlots:           []string{"paid-1"},
+	}}
+	used, limit, reached, err := api.freePoolBudget(t.Context())
+	if err != nil || reached || used != 0 || limit != 12*3600 {
+		t.Fatalf("free budget = used %d limit %d reached %v err %v", used, limit, reached, err)
+	}
+	used, limit, reached, err = api.paidPoolBudget(t.Context())
+	if err != nil || reached || used != 0 || limit != 7*3600 {
+		t.Fatalf("paid budget = used %d limit %d reached %v err %v", used, limit, reached, err)
 	}
 }
 

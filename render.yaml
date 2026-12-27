@@ -73,15 +73,46 @@ services:
       # Optional: eu or fedramp for buckets in those jurisdictions.
       - key: R2_JURISDICTION
         sync: false
-      # Lab hosting: every hosted lab Machine runs in the SkelerSecurity org
-      # (the paid pool below). Paying accounts, admins and admin-overridden
-      # event windows route here; free accounts get an upgrade prompt. Leave
-      # the token, image, or slots empty to keep hosted lab sessions disabled
-      # (launches then fail closed). Slots are pre-created Fly apps in
-      # SkelerSecurity with shared IPv4 + IPv6; each slot app runs one session.
-      # Keep about 50 apps for the demo layout, but advertised concurrency is
-      # capped by PAID_MAX_CONCURRENT_SESSIONS (default 23) until Fly raises
-      # the org machine limit; run larger events in waves.
+      # Lab hosting, pool 1 — personal Fly org free Web pool. Free accounts run
+      # browser Web labs (category Web, OS web) here over a public HTTPS
+      # sslip.io link with no VPN, 30-minute TTL and a monthly guard sized to
+      # stay inside Fly's $5 included credit. Leave token, image or slots empty
+      # to keep the free pool disabled (free Web launches return 503
+      # free_lab_hosting_unavailable). Slots are the pre-created personal apps
+      # skeler-lab-slot-1..3 with shared IPv4 + IPv6.
+      - key: FLY_API_TOKEN
+        sync: false
+      - key: FLY_LAB_IMAGE
+        sync: false
+      - key: FLY_LAB_SLOTS
+        sync: false
+      # Optional app=host pairs for the free slots' public HTTPS links, comma
+      # separated. Unmapped slots use the built-in sslip.io hosts or
+      # <app>.fly.dev when rebuilt with new IPs.
+      - key: FLY_LAB_SLOT_HOSTS
+        sync: false
+      - key: FLY_LAB_REGION
+        value: sin
+      - key: FLY_LAB_MEMORY_MB
+        value: "256"
+      - key: FLY_LAB_CPUS
+        value: "1"
+      - key: FLY_LAB_TTL_SECONDS
+        value: "1800"
+      # Aggregate safety ceiling for the personal org in machine-hours/month
+      # (default 1600h ≈ $4.85 at 256 MB shared-cpu-1x rates).
+      - key: FLY_LAB_MONTHLY_POOL_HOURS
+        value: "1600"
+      # Lab hosting, pool 2 — SkelerSecurity paid pool. Every VPN/Network lab
+      # Machine runs in the SkelerSecurity org; paying accounts, admins and
+      # admin-overridden event windows route here, and free accounts starting a
+      # Network lab get an upgrade prompt. Leave token, image or slots empty to
+      # keep paid lab sessions disabled (launches then fail closed). Slots are
+      # pre-created Fly apps in SkelerSecurity with shared IPv4 + IPv6; each
+      # slot app runs one session. Keep about 50 apps for the demo layout, but
+      # advertised concurrency is capped by PAID_MAX_CONCURRENT_SESSIONS
+      # (default 23) until Fly raises the org machine limit; run larger events
+      # in waves.
       - key: FLY_PAID_API_TOKEN
         sync: false
       - key: FLY_PAID_LAB_IMAGE
@@ -134,12 +165,14 @@ services:
         value: "23"
       # Maximum admin-enabled event window that routes free accounts to the
       # paid org for a demo; the override is stored in Postgres and expires.
-      # Free accounts otherwise get 403 upgrade_required on hosted labs.
+      # Free accounts otherwise use the personal free Web pool, or get 403
+      # upgrade_required on Network labs.
       - key: EVENT_PAID_OVERRIDE_MAX_MINUTES
         value: "480"
       # Shared WireGuard VPN hub in the SkelerSecurity org (plan v7). Required
-      # for every hosted lab; set both to enable them. Paste the same control
-      # token in the hub's Fly secrets and this Render service.
+      # for paid VPN lab launches; free Web labs never join the hub. Set both
+      # to enable paid VPN labs. Paste the same control token in the hub's Fly
+      # secrets and this Render service.
       - key: VPN_HUB_URL
         sync: false
       - key: VPN_HUB_CONTROL_TOKEN

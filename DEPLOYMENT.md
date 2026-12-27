@@ -1,23 +1,28 @@
 # Deploying the labs (SkelerSecurity Fly pool)
 
-The lab runtime runs disposable Fly.io Machines in the SkelerSecurity
-organisation only. There is no free Fly pool any more:
+The lab runtime runs disposable Fly.io Machines on two Fly pools, routed by
+account plan and lab type:
 
-- **Paying accounts (premium, admin, Advance Labs)** use the SkelerSecurity org:
-  pre-created slot apps, 512 MB Machines, Frankfurt, 90-minute TTL.
-- **Free accounts** never run a hosted machine. Starting a hosted lab returns
-  `403 upgrade_required` and the UI shows an upgrade prompt. The only exception
-  is an admin-enabled, auto-expiring event override (section 2), which routes
-  free accounts to the paid pool for a demo.
+- **Paying accounts (premium, admin, Advance Labs)** use the SkelerSecurity org
+  (`fly_paid`): pre-created paid slot apps, 512 MB Machines, Frankfurt,
+  90-minute TTL, WireGuard/OpenVPN hub.
+- **Free accounts** use a personal Fly org (`fly`) only for browser Web labs
+  (category `Web`, OS `web`) that play entirely over a public HTTPS `sslip.io`
+  link with no VPN. Those Machines use the three personal slot apps
+  `skeler-lab-slot-1..3`, 256 MB shared CPU, Singapore, a 30-minute TTL, and a
+  separate monthly budget guard (`FLY_LAB_MONTHLY_POOL_HOURS`, default 1600h ≈
+  $4.85) to stay inside Fly's $5 monthly included credit. Free accounts starting
+  a Network lab still get `403 upgrade_required` and the UI shows an upgrade
+  prompt.
+- **Event override (section 2)** routes free accounts to the paid pool for a
+  demo, even for Web labs, until the stored expiry passes.
 
-Routing fails closed: nothing falls back to a personal Fly org or to Northflank.
-Legacy Northflank credentials are still read only so sessions created before the
-Fly-paid cutover can be reaped and destroyed. The SkelerSecurity org also hosts
-the shared WireGuard VPN hub (`skeler-vpn-hub`) used by every hosted lab; see
-section 3.
-
-The old personal-org apps (`skeler-lab-slot-1..3`) are retired and dormant. Do
-not configure them on Render or connect that org to anything.
+Routing fails closed: when a pool is unconfigured nobody gets a machine from it,
+and nothing falls back to Northflank. Legacy Northflank credentials are still
+read only so sessions created before the Fly-paid cutover can be reaped and
+destroyed. The SkelerSecurity org also hosts the shared WireGuard VPN hub
+(`skeler-vpn-hub`) used by every hosted VPN lab; see section 3. Free Web labs
+never join the hub.
 
 The workflow is `.github/workflows/deploy-labs.yml`. It is the only thing you
 need to run for a normal lab image deploy. The repository is public, so the
@@ -92,15 +97,41 @@ Lab runtime images are per-lab GHCR packages, so the SkelerSecurity org can
 pull them directly. `FLY_PAID_LAB_IMAGE` is the pool default used only for a lab
 without its own `runtime_image`. The pool requires all three of
 `FLY_PAID_API_TOKEN`, `FLY_PAID_LAB_IMAGE` and `FLY_PAID_LAB_SLOTS`; leaving any
-one unset keeps hosted lab sessions disabled. Paid/admin launches then return
+one unset keeps paid VPN lab sessions disabled. Paid/admin launches then return
 `503 lab_hosting_unavailable`, and free accounts still get
-`403 upgrade_required`.
+`403 upgrade_required` for Network labs.
 
-Remove the retired personal-org variables from Render if present:
-`FLY_API_TOKEN`, `FLY_LAB_IMAGE`, `FLY_LAB_SLOTS`, `FLY_LAB_REGION`,
-`FLY_LAB_MEMORY_MB`, `FLY_LAB_CPUS`, `FLY_LAB_TTL_SECONDS`, `APP_TIER`. The two
-shared knobs `FLY_LAB_START_TIMEOUT_SECONDS` and
-`FLY_LAB_QUEUE_ESTIMATE_SECONDS` remain in use for the paid pool.
+### Personal free Web pool
+
+Free accounts play browser Web labs on the personal Fly org over public HTTPS
+`sslip.io` links. Create three slot apps in that org with shared IPv4 + IPv6 (the
+existing `skeler-lab-slot-1..3` apps are mapped to their dual-stack sslip hosts
+in `flySlotHosts`; if you rebuild a slot with new IPs, set `FLY_LAB_SLOT_HOSTS`
+to its new hostname, or omit it to use `<app>.fly.dev`) and set on Render:
+
+```sh
+FLY_API_TOKEN=<personal Fly org or Machines token>
+FLY_LAB_IMAGE=ghcr.io/huzaifahtahirofficial/skeler-labs/web-exposed-backup:web-exposed-backup
+FLY_LAB_SLOTS=skeler-lab-slot-1,skeler-lab-slot-2,skeler-lab-slot-3
+# Optional: skeler-lab-slot-1=<host>,skeler-lab-slot-2=<host>,...
+FLY_LAB_SLOT_HOSTS=
+FLY_LAB_REGION=sin
+FLY_LAB_MEMORY_MB=256
+FLY_LAB_CPUS=1
+FLY_LAB_TTL_SECONDS=1800
+FLY_LAB_MONTHLY_POOL_HOURS=1600
+```
+
+`FLY_LAB_*` also requires all three of token, image and slots; leaving any one
+unset keeps the free pool disabled, and free Web launches return
+`503 free_lab_hosting_unavailable`. Free Web machines never register with the VPN
+hub, never receive a WireGuard/OpenVPN config, and are not metered against
+`MONTHLY_LAB_QUOTA_SECONDS`. Their usage counts toward
+`FLY_LAB_MONTHLY_POOL_HOURS` (default 1600h, about $4.85/month at Fly's
+$2.19/month 256 MB rate); reaching the cap refuses new free launches with
+`503 free_pool_budget_reached` and pauses free queue promotion. `APP_TIER` is no
+longer read. Keep `FLY_LAB_START_TIMEOUT_SECONDS` and
+`FLY_LAB_QUEUE_ESTIMATE_SECONDS` as shared knobs for both pools.
 
 Lab sessions default to 90 minutes (`FLY_PAID_LAB_TTL_SECONDS=5400`).
 `MONTHLY_LAB_QUOTA_SECONDS` is the fair-use ceiling per account per calendar
@@ -146,7 +177,8 @@ while pre-cutover sessions may still need teardown; see
 
 ### 2. Event override and bulk promotion for demos
 
-Free accounts get an upgrade prompt by default, so a university demo runs on the
+Free accounts start browser Web labs on the personal pool by default (no VPN),
+and get an upgrade prompt for Network labs, so a university demo runs on the
 paid pool through one of two supported paths. Both still keep about 50 paid slot
 apps listed in `FLY_PAID_LAB_SLOTS` (`scripts/create-paid-slots.sh --org <slug>
 --count 50`), but concurrency is bounded by `PAID_MAX_CONCURRENT_SESSIONS`
@@ -190,8 +222,8 @@ slot app per session does not scale to 200 paying users.
 
 Verify the override before the event: start one as a free account and confirm
 the session row has `provider = 'fly_paid'` and the machine appears in a paid
-slot app. Then clear the override and confirm a new free launch returns
-`403 upgrade_required`.
+slot app. Then clear the override and confirm a new free Web launch returns to
+`provider = 'fly'` (or gets `403 upgrade_required` for a Network lab).
 
 ### 3. Every lab over WireGuard (shared hub) and IPv4
 
@@ -397,6 +429,13 @@ for n in 1 2 3; do
   fly ips list -a "skeler-paid-slot-$n"
   fly machines list -a "skeler-paid-slot-$n"
 done
+
+# Free Web slot apps in the personal org: shared_v4 and v6, zero idle Machines.
+for n in 1 2 3; do
+  echo "free slot $n"
+  fly ips list -a "skeler-lab-slot-$n"
+  fly machines list -a "skeler-lab-slot-$n"
+done
 ```
 
 A normal result is `shared_v4` + `v6` on each slot app and zero Machines when
@@ -404,8 +443,13 @@ no one is using a lab.
 
 Then test one free account:
 
-1. Sign in as a free (non-premium, non-admin) account and start any hosted lab.
-2. Confirm the API returns `403 upgrade_required` and the UI shows the upgrade
+1. Sign in as a free (non-premium, non-admin) account and start a browser Web
+   lab (for example `authbypass`). The response should be `running` on
+   `provider = 'fly'` with a public `https://…sslip.io` URL and no VPN config;
+   confirm the Machine appears in the personal org's `skeler-lab-slot-N` app and
+   stops after the 30-minute TTL or **Stop lab**.
+2. Start a Network lab (for example `openline`) as the same free account.
+   Confirm the API returns `403 upgrade_required` and the UI shows the upgrade
    prompt without creating a session row.
 
 Then test one paid session:
@@ -470,23 +514,27 @@ for draining old sessions.
 
 These are deliberate and should not be "simplified":
 
-- **SkelerSecurity org only.** No personal Fly org, no free pool, no Northflank
-  for new sessions. Every hosted machine bills the org; free accounts get an
-  upgrade prompt unless an admin event override is active.
+- **Scoped Fly orgs.** Every VPN/paid Machine runs in the SkelerSecurity org
+  (`fly_paid`). The personal Fly org (`fly`) runs only free browser Web labs over
+  public HTTPS, capped by `FLY_LAB_MONTHLY_POOL_HOURS` and a 30-minute TTL. No
+  Northflank for new sessions, and no VPN lab ever runs on the personal org.
 - **No dedicated IPv4 on slot apps.** Dedicated IPv4 is paid. Slots get
   `shared_v4` and `v6` only. The single exception is the shared VPN hub
   (`skeler-vpn-hub`), which needs one dedicated IPv4 for inbound WireGuard UDP,
   OpenVPN UDP 1194 and OpenVPN TCP 443.
 - **No always-on deploy Machines.** The workflow only builds and pushes images;
   it never runs `fly deploy`. The API creates one short-lived Machine per
-  session, and the paid pool uses 512 MB machines.
-- **One live session per account.** The API enforces this across the paid pool,
-  and accounts queue on the paid slots when they are full.
+  session, and the paid pool uses 512 MB machines while the free pool uses
+  256 MB machines.
+- **One live session per account.** The API enforces this across both Fly pools,
+  and accounts queue on their pool's slots when they are full.
 - **TTL + `auto_destroy` + reaper.** Fly Machines (and legacy Northflank
   services) are temporary; CI and docs must never create permanent ones.
 - **Usage is metered and capped.** `MONTHLY_LAB_QUOTA_SECONDS` (default 40h) is
-  enforced per account, and `FLY_PAID_MONTHLY_POOL_HOURS` caps total org machine
-  hours per calendar month. Set a Fly spend alert on the org as a backstop.
+  enforced per account on paid sessions, `FLY_PAID_MONTHLY_POOL_HOURS` caps total
+  SkelerSecurity org machine hours per calendar month, and
+  `FLY_LAB_MONTHLY_POOL_HOURS` caps personal-org free Web hours inside the $5
+  included credit. Set a Fly spend alert on both orgs as a backstop.
 
 ## Before-event runbook
 
@@ -531,25 +579,36 @@ GitHub package settings and verify `docker pull` works without logging in. Also
 confirm `FLY_PAID_LAB_SLOTS` belong to the SkelerSecurity org that owns
 `FLY_PAID_API_TOKEN`.
 
-**Free account sees the upgrade prompt on a hosted lab**
-That is expected: free accounts start no hosted machines. Use the admin event
-override or a short Pro grant for a demo (section 2).
+**Free account sees the upgrade prompt on a Network lab**
+That is expected: free accounts get the personal Fly pool only for browser Web
+labs (category `Web`, OS `web`) that play over a public HTTPS link. Network labs
+need the paid pool and VPN; use the admin event override or a short Pro grant
+for a demo (section 2). A free Web lab returns `503
+free_lab_hosting_unavailable` when the personal pool is not configured.
 
 **A paid/admin session returns `503 lab_hosting_unavailable`**
 The API startup log lists `fly_paid_slots`, `fly_paid_region`, `fly_paid_ttl`
 and `fly_paid_image`. Confirm `FLY_PAID_API_TOKEN`, `FLY_PAID_LAB_IMAGE` and
 `FLY_PAID_LAB_SLOTS` are all set, that the token can manage the paid slot apps
 in the SkelerSecurity org, and that the slot apps exist with shared IPv4 + IPv6.
-Leave the retired `FLY_API_TOKEN`/`FLY_LAB_*` personal-org variables unset.
+
+**A free Web launch returns `503 free_lab_hosting_unavailable` or `free_pool_budget_reached`**
+Confirm the personal pool is configured with `FLY_API_TOKEN`, `FLY_LAB_IMAGE`,
+`FLY_LAB_SLOTS` (the `skeler-lab-slot-1..3` apps in the personal org, shared IPv4
++ IPv6) and that the startup log shows the free pool enabled. If it reports
+`free_pool_budget_reached`, the personal org has used its
+`FLY_LAB_MONTHLY_POOL_HOURS` (default 1600h/month) for this calendar month; the
+guard resets on the 1st.
 
 **The API says lab hosting is disabled**
-All three paid-pool variables must be non-empty. Removing the personal-org
-variables alone does not disable the paid pool.
+Each pool requires its own token, image and slots. Removing one pool's variables
+does not disable the other pool.
 
-**Free-plan usage is rising with no sessions**
-The retired personal org should have no Machines at all. Check that org's apps
-with `fly machines list` and destroy any leftover smoke-test Machine; the API
-no longer creates any there.
+**Personal-org usage is rising**
+Free Web sessions are expected on the personal org; the admin Hosting panel
+shows free live sessions and the monthly guard. Any Machine found in that org
+that is not from an active free Web session should be destroyed with
+`fly machines list -a skeler-lab-slot-N` / `fly machine destroy`.
 
 **A paid session comes back `queued` (HTTP 202) instead of `starting`**
 The pool is at `PAID_MAX_CONCURRENT_SESSIONS` or all slots are busy. That is the

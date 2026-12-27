@@ -9,6 +9,10 @@ import (
 
 func TestSettingsPayloadReportsPaidPool(t *testing.T) {
 	api := &API{cfg: config.Config{
+		FlyAPIToken:               "free-token",
+		FlyLabImage:               "ghcr.io/example/web:latest",
+		FlyLabSlots:               []string{"skeler-lab-slot-1", "skeler-lab-slot-2", "skeler-lab-slot-3"},
+		FlyLabMonthlyPoolHours:    100,
 		FlyPaidAPIToken:           "paid-token",
 		FlyPaidLabImage:           "registry.fly.io/paid:latest",
 		FlyPaidLabSlots:           []string{"paid-1", "paid-2"},
@@ -20,6 +24,15 @@ func TestSettingsPayloadReportsPaidPool(t *testing.T) {
 		NorthflankLabImage:        "ghcr.io/example/lab:latest",
 	}}
 	payload := api.settingsPayload()
+	if !payload.FlyConfigured {
+		t.Fatal("free web pool should be reported configured")
+	}
+	if payload.FreePoolSlots != 3 {
+		t.Fatalf("free pool slots = %d, want 3", payload.FreePoolSlots)
+	}
+	if payload.FreePoolMonthlySeconds != 100*3600 {
+		t.Fatalf("free pool monthly seconds = %d, want %d", payload.FreePoolMonthlySeconds, 100*3600)
+	}
 	if !payload.FlyPaidConfigured {
 		t.Fatal("paid pool should be reported configured")
 	}
@@ -37,6 +50,16 @@ func TestSettingsPayloadReportsPaidPool(t *testing.T) {
 	}
 
 	empty := (&API{}).settingsPayload()
+	if empty.FlyConfigured {
+		t.Fatalf("empty config reported the free pool live: %+v", empty)
+	}
+	if empty.FreePoolSlots != 0 {
+		t.Fatalf("empty free pool slots = %+v", empty)
+	}
+	if empty.FreePoolMonthlySeconds != (config.Config{}).FreePoolMonthlyPoolSeconds() {
+		t.Fatalf("empty free pool budget = %d, want default %d",
+			empty.FreePoolMonthlySeconds, (config.Config{}).FreePoolMonthlyPoolSeconds())
+	}
 	if empty.FlyPaidConfigured {
 		t.Fatalf("empty config reported the paid pool live: %+v", empty)
 	}
@@ -57,12 +80,31 @@ func TestSettingsPayloadReportsPaidPool(t *testing.T) {
 
 func TestAdminSettingsWithNilStoreReportsConfigGuard(t *testing.T) {
 	api := &API{cfg: config.Config{
+		FlyAPIToken:             "free-token",
+		FlyLabImage:             "ghcr.io/example/web:latest",
+		FlyLabSlots:             []string{"skeler-lab-slot-1", "skeler-lab-slot-2"},
+		FlyLabMonthlyPoolHours:  50,
 		FlyPaidAPIToken:         "paid-token",
 		FlyPaidLabImage:         "registry.fly.io/paid:latest",
 		FlyPaidLabSlots:         []string{"paid-1"},
 		FlyPaidMonthlyPoolHours: 10,
 	}}
 	payload := api.adminSettings(t.Context())
+	if !payload.FlyConfigured {
+		t.Fatal("free web pool should be reported configured")
+	}
+	if payload.FreePoolSlots != 2 {
+		t.Fatalf("free pool slots = %d, want 2", payload.FreePoolSlots)
+	}
+	if payload.FreePoolMonthlySeconds != 50*3600 {
+		t.Fatalf("free pool monthly seconds = %d, want %d", payload.FreePoolMonthlySeconds, 50*3600)
+	}
+	if payload.FreeLiveSessions != 0 {
+		t.Fatalf("nil-store free live sessions = %d, want 0", payload.FreeLiveSessions)
+	}
+	if payload.FreePoolBudgetReached {
+		t.Fatal("free pool budget must not be reached without usage")
+	}
 	if !payload.FlyPaidConfigured {
 		t.Fatal("paid pool should be reported configured")
 	}
