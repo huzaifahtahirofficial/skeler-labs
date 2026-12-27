@@ -87,8 +87,7 @@ services:
       - key: FLY_LAB_SLOTS
         sync: false
       # Optional app=host pairs for the free slots' public HTTPS links, comma
-      # separated. Unmapped slots use the built-in sslip.io hosts or
-      # <app>.fly.dev when rebuilt with new IPs.
+      # separated. Unmapped slots use <app>.fly.dev.
       - key: FLY_LAB_SLOT_HOSTS
         sync: false
       - key: FLY_LAB_REGION

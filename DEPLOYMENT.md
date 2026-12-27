@@ -104,10 +104,10 @@ one unset keeps paid VPN lab sessions disabled. Paid/admin launches then return
 ### Personal free Web pool
 
 Free accounts play browser Web labs on the personal Fly org over public HTTPS
-`sslip.io` links. Create three slot apps in that org with shared IPv4 + IPv6 (the
-existing `skeler-lab-slot-1..3` apps are mapped to their dual-stack sslip hosts
-in `flySlotHosts`; if you rebuild a slot with new IPs, set `FLY_LAB_SLOT_HOSTS`
-to its new hostname, or omit it to use `<app>.fly.dev`) and set on Render:
+`sslip.io` links. Create three slot apps in that org with shared IPv4 + IPv6
+(each slot defaults to its `<app>.fly.dev` HTTPS link; set `FLY_LAB_SLOT_HOSTS`
+to point a slot at a dual-stack sslip.io hostname or custom domain whose
+certificate is configured) and set on Render:
 
 ```sh
 FLY_API_TOKEN=<personal Fly org or Machines token>

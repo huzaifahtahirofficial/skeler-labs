@@ -539,7 +539,7 @@ func flyPaidLabSlots(raw string) []string {
 // parseLabSlotHosts reads FLY_LAB_SLOT_HOSTS as comma-separated app=host
 // pairs so a rebuilt free slot app can point at its current sslip.io or
 // custom hostname without a code change. An app without an entry falls back
-// to its default host map or <app>.fly.dev.
+// to <app>.fly.dev.
 func parseLabSlotHosts(raw string) map[string]string {
 	hosts := map[string]string{}
 	for _, part := range splitList(raw) {

@@ -1564,18 +1564,9 @@ func northflankServiceName(sessionID string) string {
 	return machineName(sessionID)
 }
 
-// flySlotHosts maps each slot app to its dual-stack sslip.io hostname. Fly's
-// custom-domain validation requires both A and AAAA records, so the hostname
-// encodes the slot's IPv4 address and IPv6 address.
-var flySlotHosts = map[string]string{
-	"skeler-lab-slot-1": "66-241-124-48.2a09-8280-1--238-aae6-0.sslip.io",
-	"skeler-lab-slot-2": "66-241-124-219.2a09-8280-1--238-aae7-0.sslip.io",
-	"skeler-lab-slot-3": "66-241-124-81.2a09-8280-1--238-aaf0-0.sslip.io",
-}
-
 // slotURL maps a free slot app to its public HTTPS URL. A custom hostname from
-// FLY_LAB_SLOT_HOSTS wins over the built-in sslip.io map, and an unmapped app
-// falls back to its Fly default hostname.
+// FLY_LAB_SLOT_HOSTS (such as an sslip.io host with a configured certificate)
+// wins; otherwise the app's default Fly hostname is used.
 func (a *API) slotURL(app string) string {
 	app = strings.TrimSpace(app)
 	if host := a.cfg.FlyLabSlotHosts[app]; host != "" {
@@ -1584,11 +1575,11 @@ func (a *API) slotURL(app string) string {
 	return slotURL(app)
 }
 
+// slotURL builds the default public HTTPS link for a free slot app. It uses
+// Fly's built-in per-app hostname so a newly created slot works without a
+// custom certificate.
 func slotURL(app string) string {
 	app = strings.TrimSpace(app)
-	if host, ok := flySlotHosts[app]; ok {
-		return "https://" + host
-	}
 	return "https://" + app + ".fly.dev"
 }
 
