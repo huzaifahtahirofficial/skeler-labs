@@ -2,10 +2,12 @@
 # Generated for session __SESSION_ID__: this file carries a per-session relay
 # token, so do not share it.
 #
-# Run it before importing the relay WireGuard config:
+# The lab page wraps this script in a double-click skeler-<lab>-relay-windows.cmd
+# launcher because downloaded .ps1 files are blocked by the default execution
+# policy. To run it directly instead:
 #   powershell -ExecutionPolicy Bypass -File .\skeler-relay-windows.ps1
-# The helper listens on UDP 127.0.0.1:__LOCAL_PORT__ and tunnels those
-# datagrams over TCP to the hub.
+# Keep the window open; it listens on UDP 127.0.0.1:__LOCAL_PORT__ and tunnels
+# those datagrams over TCP to the hub.
 param(
     [string]$BindAddress = "127.0.0.1",
     [int]$LocalPort = __LOCAL_PORT__,
@@ -41,6 +43,7 @@ public static class SkelerWgRelay
         }
         _udp = new UdpClient(new IPEndPoint(bindIp, localPort));
         Console.WriteLine("[skeler-relay] listening on udp " + bindIp + ":" + localPort + " -> tcp " + relayEndpoint);
+        Console.WriteLine("[skeler-relay] keep this window open, then import and connect the TCP relay WireGuard config");
 
         Thread pump = new Thread(PumpUdp);
         pump.IsBackground = true;
@@ -59,6 +62,7 @@ public static class SkelerWgRelay
         {
             TcpClient tcp = null;
             NetworkStream stream = null;
+            DateTime openedAt = DateTime.UtcNow;
             try
             {
                 tcp = new TcpClient();
@@ -74,12 +78,13 @@ public static class SkelerWgRelay
                 byte[] auth = Encoding.UTF8.GetBytes(sessionId + " " + token + "\n");
                 stream.Write(auth, 0, auth.Length);
                 stream.Flush();
+                openedAt = DateTime.UtcNow;
                 lock (_streamLock)
                 {
                     _stream = stream;
                     _tcp = tcp;
                 }
-                Console.WriteLine("[skeler-relay] connected to " + relayEndpoint);
+                Console.WriteLine("[skeler-relay] relay link open to " + relayEndpoint);
 
                 byte[] header = new byte[2];
                 while (true)
@@ -114,7 +119,14 @@ public static class SkelerWgRelay
                         }
                     }
                 }
-                Console.WriteLine("[skeler-relay] relay closed; reconnecting");
+                if ((DateTime.UtcNow - openedAt).TotalMilliseconds < 1500)
+                {
+                    Console.WriteLine("[skeler-relay] relay rejected or closed immediately - the session may have expired; download a fresh helper from the lab page");
+                }
+                else
+                {
+                    Console.WriteLine("[skeler-relay] relay closed; reconnecting");
+                }
             }
             catch (Exception ex)
             {

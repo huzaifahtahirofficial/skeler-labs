@@ -682,12 +682,15 @@
           nextStep = "run redis-cli -h " + target + " -p 6379 or open http://" + target + ":8080";
         }
         const isWindows = /Windows/i.test(navigator.userAgent || "");
-        const relayExt = isWindows ? ".ps1" : ".py";
+        const relayExt = isWindows ? ".cmd" : ".py";
+        const helperHow = isWindows
+          ? "double-click the relay helper (.cmd) and keep its window open"
+          : "run the relay helper and keep its window open";
         const relayButtons = relay
           ? '<div class="runtime-relay">' +
               '<span class="runtime-relay-label">' +
                 (degraded
-                  ? "TCP relay fallback: run the helper, then import the relay config."
+                  ? "TCP relay fallback: " + helperHow + ", then import the relay config."
                   : "UDP not flowing on your network? Switch to the TCP relay:") +
               "</span>" +
               '<button class="btn ' + (degraded ? "btn-primary" : "btn-ghost") + ' btn-block" type="button" data-download-relay-helper>' +
@@ -703,7 +706,8 @@
             relayButtons +
             '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
           message = relay
-            ? "Your WireGuard handshake reached the hub but lab traffic stopped — UDP looks blocked on this network. Switch to the TCP relay: run the helper, then import the TCP relay config."
+            ? "Your WireGuard handshake reached the hub but lab traffic stopped — UDP looks blocked on this network. Switch to the TCP relay: " +
+              helperHow + ", then import the TCP relay config."
             : "Your WireGuard handshake reached the hub but lab traffic stopped — UDP looks blocked on this network. The TCP relay is not available for this session; stop it and start a fresh one.";
           kind = "warn";
         } else {
@@ -912,6 +916,22 @@
     S.toast("WireGuard config downloaded.", "ok");
   }
 
+  function windowsRelayLauncher(psText) {
+    // Downloaded .ps1 files carry Mark-of-the-Web and are blocked by the
+    // default RemoteSigned policy. A .cmd wrapper runs the same PowerShell
+    // payload through ScriptBlock.Create, which is not policy-gated, and keeps
+    // the window open on errors.
+    const header = [
+      "@echo off",
+      "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$t=[IO.File]::ReadAllText('%~f0'); $i=$t.LastIndexOf('#__SKELER_PS__'); if($i -lt 0){exit 1}; & ([ScriptBlock]::Create($t.Substring($i+14)))\"",
+      "echo.",
+      "pause",
+      "exit /b",
+      "#__SKELER_PS__",
+    ].join("\r\n");
+    return header + "\r\n" + psText;
+  }
+
   async function downloadRelayHelper(labSlug) {
     if (!runtimeVPNRelay) {
       S.toast("The TCP relay is not available for this session.", "warn");
@@ -933,8 +953,13 @@
       Object.keys(replacements).forEach(function (token) {
         text = text.split(token).join(replacements[token]);
       });
-      saveTextFile("skeler-" + labSlug + "-relay-" + (isWindows ? "windows.ps1" : "unix.py"), text);
-      S.toast("Relay helper downloaded. Run it, then import the TCP relay config.", "ok");
+      if (isWindows) {
+        saveTextFile("skeler-" + labSlug + "-relay-windows.cmd", windowsRelayLauncher(text));
+        S.toast("Relay helper downloaded. Double-click the .cmd and keep its window open, then import the TCP relay config.", "ok");
+      } else {
+        saveTextFile("skeler-" + labSlug + "-relay-unix.py", text);
+        S.toast("Relay helper downloaded. Run it with python3 and keep it open, then import the TCP relay config.", "ok");
+      }
     } catch (err) {
       S.toast("Could not download the relay helper. Try again.", "warn");
     }

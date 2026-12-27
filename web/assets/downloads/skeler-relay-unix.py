@@ -40,6 +40,7 @@ def main():
     udp.bind((args.bind, args.port))
     udp.settimeout(1.0)
     print("[skeler-relay] listening on udp %s:%d -> tcp %s" % (args.bind, args.port, RELAY_ENDPOINT), flush=True)
+    print("[skeler-relay] keep this window open, then import and connect the TCP relay WireGuard config", flush=True)
 
     state = {"tcp": None, "client": None}
     lock = threading.Lock()
@@ -78,9 +79,10 @@ def main():
                 conn = socket.create_connection((relay_host, relay_port), timeout=10)
                 conn.settimeout(None)
                 conn.sendall((SESSION_ID + " " + RELAY_TOKEN + "\n").encode("ascii"))
+                opened_at = time.monotonic()
                 with lock:
                     state["tcp"] = conn
-                print("[skeler-relay] connected to %s" % RELAY_ENDPOINT, flush=True)
+                print("[skeler-relay] relay link open to %s" % RELAY_ENDPOINT, flush=True)
                 buf = b""
                 while True:
                     chunk = conn.recv(65535)
@@ -103,7 +105,10 @@ def main():
                                 udp.sendto(payload, client)
                             except OSError:
                                 pass
-                print("[skeler-relay] relay closed; reconnecting", flush=True)
+                if time.monotonic() - opened_at < 1.5:
+                    print("[skeler-relay] relay rejected or closed immediately - the session may have expired; download a fresh helper from the lab page", flush=True)
+                else:
+                    print("[skeler-relay] relay closed; reconnecting", flush=True)
             except OSError as exc:
                 print("[skeler-relay] relay error: %s; reconnecting" % exc, flush=True)
             finally:

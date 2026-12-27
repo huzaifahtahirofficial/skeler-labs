@@ -919,10 +919,14 @@ The session payload carries `transport` (`udp` by default, `tcp_relay` once the 
 degraded and relay details exist) and `vpnRelay` (`sessionId`, `endpoint`, `token`, `localPort`
 51920 and the relay `config`, whose `Endpoint` is `127.0.0.1:51920`). The lab page always offers the
 plain `skeler-<slug>.conf` and, next to it, **1. Relay helper** (a generated
-`skeler-relay-windows.ps1` with embedded C# or `skeler-relay-unix.py`; templates live in
-`web/assets/downloads/`) plus **2. TCP relay config** (`skeler-<slug>-relay.conf`). Running the
-helper binds UDP `127.0.0.1:51920`, tunnels datagrams over TCP to the hub, and the relay config
-imports unchanged into WireGuard.
+`skeler-relay-windows.cmd` launcher with embedded PowerShell/C# or `skeler-relay-unix.py`;
+templates live in `web/assets/downloads/`) plus **2. TCP relay config**
+(`skeler-<slug>-relay.conf`). The Windows launcher wraps the `.ps1` template because a
+downloaded `.ps1` carries Mark-of-the-Web and is blocked by the default `RemoteSigned`
+execution policy; the `.cmd` runs it through `ScriptBlock.Create` with `-ExecutionPolicy
+Bypass` and pauses on errors. Running the helper (keep its window open) binds UDP
+`127.0.0.1:51920`, tunnels datagrams over TCP to the hub, and the relay config imports
+unchanged into WireGuard.
 
 Both the hub and the API sample peer liveness (`wg show wg0 transfer`) to catch a client whose
 handshake succeeded but whose data-plane stalled. The API exposes `vpnHealth.state`:
