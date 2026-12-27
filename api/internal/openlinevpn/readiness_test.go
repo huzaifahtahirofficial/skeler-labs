@@ -37,3 +37,27 @@ func TestBootstrapsAddHubPeerAfterServiceAndFirewall(t *testing.T) {
 		})
 	}
 }
+
+// Labs must stay sealed off from the internet: the output chain defaults to
+// drop and ends with an explicit reject so player apt/pip/git attempts fail
+// immediately instead of hanging or spending Fly egress.
+func TestBootstrapsRejectInternetEgress(t *testing.T) {
+	cases := []struct {
+		name   string
+		script string
+	}{
+		{name: "openline", script: InitScript},
+		{name: "specialized", script: LabInitScript},
+		{name: "web", script: WebInitScript},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(tc.script, "type filter hook output priority filter; policy drop;") {
+				t.Fatal("output chain must default to drop")
+			}
+			if strings.Count(tc.script, "reject with icmpx type admin-prohibited") != 1 {
+				t.Fatal("output chain must reject non-lab egress exactly once")
+			}
+		})
+	}
+}

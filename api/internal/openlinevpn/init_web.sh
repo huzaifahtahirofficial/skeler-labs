@@ -99,7 +99,11 @@ NEED_NODE=""
 if [ "$RELAY_MODE" -eq 1 ] && ! command -v node >/dev/null 2>&1; then
   NEED_NODE="nodejs"
 fi
-if command -v apk >/dev/null 2>&1; then
+if command -v wg >/dev/null 2>&1 && command -v nft >/dev/null 2>&1 && \
+   command -v ip >/dev/null 2>&1 && command -v socat >/dev/null 2>&1 && \
+   command -v ping >/dev/null 2>&1 && [ -z "$NEED_NODE" ]; then
+  echo "packages already present"
+elif command -v apk >/dev/null 2>&1; then
   apk add --no-cache wireguard-tools nftables iproute2 iputils socat $NEED_NODE >/dev/null
 elif command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
@@ -327,6 +331,7 @@ table inet labvpn {
     udp dport ${HUB_PORT} accept
 ${RELAY_RULE}
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
+    reject with icmpx type admin-prohibited
   }
   chain forward {
     type filter hook forward priority filter; policy drop;

@@ -59,11 +59,17 @@ fi
 HUB_PORT="${VPN_HUB_ENDPOINT##*:}"
 
 echo "step apt"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends \
-  wireguard-tools nftables iproute2 iputils-ping xinetd inetutils-telnetd login passwd \
-  netcat-openbsd procps >/dev/null
+if command -v wg >/dev/null 2>&1 && command -v nft >/dev/null 2>&1 && \
+   command -v ip >/dev/null 2>&1 && command -v ping >/dev/null 2>&1 && \
+   command -v xinetd >/dev/null 2>&1 && [ -x /usr/sbin/telnetd ]; then
+  echo "packages already present"
+else
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends \
+    wireguard-tools nftables iproute2 iputils-ping xinetd inetutils-telnetd login passwd \
+    netcat-openbsd procps >/dev/null
+fi
 
 echo "step operator account"
 if ! getent group operator >/dev/null 2>&1; then
@@ -190,6 +196,7 @@ table inet openline {
     ip daddr 10.22.0.0/16 accept
     udp dport ${HUB_PORT} accept
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
+    reject with icmpx type admin-prohibited
   }
   chain forward {
     type filter hook forward priority filter; policy drop;

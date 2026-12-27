@@ -79,10 +79,17 @@ if ! printf '%s' "$LAB_FLAG" | grep -Eq '^SKLER\{[A-Za-z0-9_-]+\}$'; then
 fi
 
 echo "step apt"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends \
-  wireguard-tools nftables socat iproute2 iputils-ping procps >/dev/null
+if command -v wg >/dev/null 2>&1 && command -v nft >/dev/null 2>&1 && \
+   command -v socat >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && \
+   command -v ping >/dev/null 2>&1 && command -v ps >/dev/null 2>&1 && \
+   command -v node >/dev/null 2>&1; then
+  echo "packages already present"
+else
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends \
+    wireguard-tools nftables socat iproute2 iputils-ping procps >/dev/null
+fi
 
 echo "step wireguard interface"
 install -d -m 700 /etc/wireguard
@@ -269,6 +276,7 @@ table inet labvpn {
     ip daddr 10.22.0.0/16 accept
     udp dport ${HUB_PORT} accept
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
+    reject with icmpx type admin-prohibited
   }
   chain forward {
     type filter hook forward priority filter; policy drop;
