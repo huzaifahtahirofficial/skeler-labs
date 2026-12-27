@@ -367,11 +367,11 @@
             '<span class="gate-icon">' + S.icon("clock") + "</span>" +
             "<div><strong>Early access</strong><span>Free drop " + S.escape(drop) + "</span></div>" +
           "</div>" +
-          "<p>Subscribers are inside this lab now. Free accounts receive new machines on the weekly " +
-            "Monday drop — this one unlocks " + S.escape(drop) + " at no cost.</p>" +
+          "<p>Subscribers are inside this lab now. Free accounts can open it on the weekly " +
+            "Monday drop — starting the hosted machine needs a paid plan.</p>" +
           priceLine +
           '<ul class="gate-list">' +
-            "<li>" + S.icon("clock") + "New machines drop every Monday for free accounts</li>" +
+            "<li>" + S.icon("clock") + "New labs join the free catalog every Monday</li>" +
             "<li>" + S.icon("layers") + "Every old premium lab, permanently unlocked</li>" +
             "<li>" + S.icon("key") + "Hints and artifacts included with the lab</li>" +
           "</ul>" +
@@ -747,6 +747,17 @@
         } else {
           runtimeMessage(panel, "bad", "Confirm your phone number to start a machine.");
         }
+        return;
+      }
+      if (err && err.code === "upgrade_required") {
+        if (actionsEl) {
+          actionsEl.innerHTML =
+            '<a class="btn btn-primary btn-block" href="/upgrade">' +
+              S.icon("key") + "Upgrade to start this lab</a>";
+        }
+        runtimeMessage(panel, "bad", err.message || "Dedicated lab containers are part of the paid plan.");
+        S.toast(err.message || "Dedicated lab containers are part of the paid plan.", "warn");
+        S.icons(panel);
         return;
       }
       if (actionsEl) actionsEl.innerHTML = runtimeStartButton();

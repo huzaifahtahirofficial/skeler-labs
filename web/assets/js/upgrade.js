@@ -123,9 +123,9 @@
 
   const FREE_FEATURES = [
     "Every lab after its public window",
-    "Hosted machines on the free pool",
+    "Next-Monday unlocks for new drops",
     "Hints and artifacts included",
-    "35-minute free hosted slots, queued when busy",
+    "Dedicated lab machines on paid plans",
   ];
 
   function featureList(features) {

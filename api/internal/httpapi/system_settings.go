@@ -10,9 +10,7 @@ import (
 )
 
 type adminSettingsPayload struct {
-	FlyConfigured           bool   `json:"flyConfigured"`
 	FlyPaidConfigured       bool   `json:"flyPaidConfigured"`
-	FreePoolSlots           int    `json:"freePoolSlots"`
 	PaidPoolSlots           int    `json:"paidPoolSlots"`
 	PaidPoolUsedSeconds     int    `json:"paidPoolUsedSeconds"`
 	PaidPoolMonthlySeconds  int    `json:"paidPoolMonthlySeconds"`
@@ -27,14 +25,12 @@ type eventOverrideRequest struct {
 	Minutes int `json:"minutes"`
 }
 
-// settingsPayload reports which Fly pools are live and the configured guards.
-// Routing itself is premium-gated; the only exception is the auto-expiring
-// event override stored in Postgres and set from the admin portal.
+// settingsPayload reports whether the SkelerSecurity Fly pool is live and the
+// configured guards. Routing itself is premium-gated; the only exception is the
+// auto-expiring event override stored in Postgres and set from the admin portal.
 func (a *API) settingsPayload() adminSettingsPayload {
 	return adminSettingsPayload{
-		FlyConfigured:           a.cfg.FlyLabsEnabled(),
 		FlyPaidConfigured:       a.cfg.FlyPaidLabsEnabled(),
-		FreePoolSlots:           len(a.cfg.FlyLabSlots),
 		PaidPoolSlots:           len(a.cfg.FlyPaidLabSlots),
 		PaidPoolMonthlySeconds:  a.cfg.PaidPoolMonthlyPoolSeconds(),
 		EventOverrideMaxMinutes: int(a.cfg.EventOverrideMaxDuration() / time.Minute),

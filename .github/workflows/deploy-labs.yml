@@ -1,18 +1,16 @@
 name: Deploy Labs
 
-# Builds one image per lab under labs/ that contains a Dockerfile, on Fly's
-# remote builder, and publishes each to the Fly registry and GHCR. Fly serves
-# the free queue; Northflank pulls the same GHCR image for paid, dedicated
-# sessions.
+# Builds one image per lab under labs/ that contains a Dockerfile and publishes
+# each to GHCR. Every hosted lab runs on the SkelerSecurity Fly pool and pulls
+# its per-lab GHCR image through runtime_image. No personal Fly org is involved.
 #
 # The lab list is discovered from the tree, so adding a lab directory is enough
 # to get it built. To add a lab: create labs/<slug>/ with a Dockerfile, then
 # insert the catalog row whose runtime_image points at
 # ghcr.io/<owner>/<repo>/<slug>:<slug>.
 #
-# This workflow deliberately does NOT leave any Machines running. The API
-# creates one short-lived Machine per session in a slot app, and the Free plan
-# only allows three Machines in total.
+# This workflow deliberately does NOT create any Machines. The API creates one
+# short-lived Machine per paid session on the SkelerSecurity pool.
 #
 # `master` is the current default branch; `main` is included so the workflow
 # keeps working if the repository is renamed to the conventional default.
@@ -26,23 +24,12 @@ on:
 
 permissions:
   contents: read
-  # Push each lab image to GHCR for Northflank's public pull.
+  # Push each lab image to GHCR for the SkelerSecurity org to pull.
   packages: write
 
 concurrency:
   group: deploy-labs
   cancel-in-progress: false
-
-env:
-  # Registry app shared by every lab image. The API names the image explicitly
-  # when it creates a session Machine, so this app never needs a release.
-  BUILD_APP: skeler-lab-slot-1
-  SLOT_APP_1: skeler-lab-slot-1
-  SLOT_APP_2: skeler-lab-slot-2
-  SLOT_APP_3: skeler-lab-slot-3
-  # Optional repository variable. Set it when the token can see more than one
-  # organization; otherwise flyctl uses the token's default organization.
-  FLY_ORG: ${{ vars.FLY_ORG }}
 
 jobs:
   discover:
@@ -75,69 +62,8 @@ jobs:
           echo "labs=$json" >> "$GITHUB_OUTPUT"
           echo "Lab images: $json"
 
-  prepare:
-    needs: discover
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Install flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
-
-      - name: Ensure slot apps and shared IPs exist
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "${FLY_API_TOKEN:-}" ]; then
-            echo "::error::FLY_API_TOKEN repository secret is missing. See DEPLOYMENT.md."
-            exit 1
-          fi
-
-          apps=("$SLOT_APP_1" "$SLOT_APP_2" "$SLOT_APP_3")
-          org_args=()
-          if [ -n "${FLY_ORG:-}" ]; then
-            org_args=(-o "$FLY_ORG")
-          fi
-
-          existing_json="$(flyctl apps list --json "${org_args[@]+"${org_args[@]}"}")"
-          for app in "${apps[@]}"; do
-            if jq -e --arg app "$app" 'any(.[]; .Name == $app)' \
-                >/dev/null <<<"$existing_json"; then
-              echo "$app already exists"
-            else
-              echo "Creating $app"
-              flyctl apps create "$app" "${org_args[@]+"${org_args[@]}"}" --yes
-            fi
-          done
-
-          for app in "${apps[@]}"; do
-            ips_json="$(flyctl ips list -a "$app" --json)"
-            if [ -z "$ips_json" ]; then
-              ips_json='[]'
-            fi
-
-            if jq -e 'any(.[]; .Type == "shared_v4")' >/dev/null <<<"$ips_json"; then
-              echo "$app: shared IPv4 present"
-            else
-              echo "$app: allocating shared IPv4"
-              flyctl ips allocate-v4 --shared -a "$app" --yes
-            fi
-
-            if jq -e 'any(.[]; .Type == "v6")' >/dev/null <<<"$ips_json"; then
-              echo "$app: IPv6 present"
-            else
-              echo "$app: allocating IPv6"
-              flyctl ips allocate-v6 -a "$app"
-            fi
-          done
-
   build:
-    needs: [discover, prepare]
+    needs: discover
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -150,29 +76,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
-
-      # Build on Fly's remote builder and push to the Fly registry. The image
-      # label is the lab slug, so the API can reference
-      # registry.fly.io/skeler-lab-slot-1:<slug>.
-      - name: Build and push to the Fly registry
-        working-directory: labs/${{ matrix.lab }}
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          IMAGE_LABEL: ${{ matrix.lab }}
-        run: |
-          set -euo pipefail
-          flyctl deploy . \
-            --app "$BUILD_APP" \
-            --remote-only \
-            --build-only \
-            --push \
-            --image-label "$IMAGE_LABEL" \
-            --yes
-
-      # Publish the same Dockerfile to GHCR for Northflank's public pull. Each
-      # lab gets its own package path; :latest only ever points at this lab.
+      # Publish each Dockerfile to GHCR. Each lab gets its own package path;
+      # :latest only ever points at this lab.
       - name: Publish the lab image to GHCR
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -188,24 +93,13 @@ jobs:
           docker push "${image}:${{ matrix.lab }}"
           docker push "${image}:latest"
 
-      # Do not run `flyctl deploy` against the slots. `--update-only` only stops
-      # new process groups, so it still created one Machine per slot and filled
-      # the Free plan's three-Machine allowance with smoke-test containers the
-      # session flow has to sweep. The API names the pushed image explicitly
-      # when it creates a session Machine, so the slots need no release.
-
   summary:
     needs: [discover, build]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Install flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
-
       - name: Write summary
-        if: always()
         env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           LABS: ${{ needs.discover.outputs.labs }}
         run: |
           set -euo pipefail
@@ -213,35 +107,15 @@ jobs:
           {
             echo "### Skeler Labs images"
             echo
-            echo "| Lab | Fly image | Northflank image |"
-            echo "| --- | --- | --- |"
+            echo "| Lab | GHCR image |"
+            echo "| --- | --- |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           while IFS= read -r lab; do
             [ -n "$lab" ] || continue
-            echo "| \`$lab\` | \`registry.fly.io/${BUILD_APP}:$lab\` | \`ghcr.io/${{ github.repository }}/$lab:$lab\` |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| \`$lab\` | \`ghcr.io/${{ github.repository }}/$lab:$lab\` |" >> "$GITHUB_STEP_SUMMARY"
           done < <(jq -r '.[]' <<<"${LABS:-[]}")
-
-          {
-            echo
-            echo "| Slot | Machines | Shared IPv4 | IPv6 |"
-            echo "| --- | ---: | --- | --- |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          for app in "$SLOT_APP_1" "$SLOT_APP_2" "$SLOT_APP_3"; do
-            machines="$(flyctl machines list -a "$app" --json 2>/dev/null | jq 'length' || echo '?')"
-            ips="$(flyctl ips list -a "$app" --json 2>/dev/null || echo '[]')"
-            v4="missing"
-            v6="missing"
-            if jq -e 'any(.[]; .Type == "shared_v4")' >/dev/null 2>&1 <<<"$ips"; then
-              v4="yes"
-            fi
-            if jq -e 'any(.[]; .Type == "v6")' >/dev/null 2>&1 <<<"$ips"; then
-              v6="yes"
-            fi
-            echo "| \`$app\` | $machines | $v4 | $v6 |" >> "$GITHUB_STEP_SUMMARY"
-          done
 
           echo >> "$GITHUB_STEP_SUMMARY"
           echo 'Set each lab `runtime_image` to `ghcr.io/${{ github.repository }}/<lab>:<lab>`.' >> "$GITHUB_STEP_SUMMARY"
-          echo 'If a GHCR package is new, set its visibility to public so Northflank can pull it.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'If a GHCR package is new, set its visibility to public so the SkelerSecurity org can pull it.' >> "$GITHUB_STEP_SUMMARY"

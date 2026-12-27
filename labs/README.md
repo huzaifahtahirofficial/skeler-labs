@@ -1,4 +1,4 @@
-# Skeler Labs - lab images (Fly.io free queue + Northflank paid containers)
+# Skeler Labs - lab images (SkelerSecurity Fly paid pool)
 
 This directory holds the disposable lab images. Each lab is a self-contained
 directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
@@ -14,34 +14,31 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `memoryleak` | ttyd + redis-server | unauthenticated Redis, root attack shell |
 | `lightsaber` | ttyd + PJL printer + gRPC feed engine + Solr mock | PJL job crypto, gRPC SSRF/gopher to Solr Velocity RCE, nested container escape |
 
-Free sessions run the HTTP labs in Fly slot apps, and paid sessions run on the
-SkelerSecurity paid Fly pool (legacy Northflank is drain-only). Every hosted lab
-now plays HackTheBox-style over the shared WireGuard hub, including the web labs;
-see [Universal WireGuard play](#universal-wireguard-play) and
+All hosted sessions run on the SkelerSecurity paid Fly pool for paying accounts,
+admins and admin-overridden event windows; free accounts get an upgrade prompt
+(legacy Northflank is drain-only). Every hosted lab now plays HackTheBox-style
+over the shared WireGuard hub, including the web labs; see
+[Universal WireGuard play](#universal-wireguard-play) and
 [Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak-lightsaber).
 
 ## Why a web lab first, not SSH
 
-The $0 architecture in the original blueprint has three hard blockers for a
-raw SSH/Telnet/FTP lab:
+The original $0 architecture had hard blockers for a raw SSH/Telnet/FTP lab:
 
 1. **Raw TCP needs a dedicated IPv4.** Fly's shared IPv4 only routes HTTP on
    ports 80/443 (or TLS with SNI on another port). A raw `ssh host -p 30022`
-   connection needs a dedicated IPv4, which is **$2/month and not available on
-   the Free plan**.
+   connection needs a dedicated IPv4, which costs $2/month per app.
 2. **`ports[].port: 10000` is not random.** The port is part of the app's
    shared public endpoint; every machine in the same app on port 10000 is
    load-balanced behind that one port. It does not give each user their own
    port.
-3. **The Free plan allows 3 Machines.** It can serve hundreds of users
-   *sequentially* through a queue, but not hundreds *concurrently*.
+3. **The Free plan allows only 3 Machines** and no longer hosts any lab. Every
+   hosted lab runs on the SkelerSecurity paid pool.
 
-A web lab uses the free shared IPv4, free `*.fly.dev` TLS, and the Fly HTTP
-proxy. No port allocator, no dedicated IP, no collision. It also has no shell
-or RCE, so it cannot be used as a pivot.
-
-SSH/Telnet/FTP labs can come later, on Pay As You Go, or behind a single TCP
-gateway, or as a browser terminal over HTTPS. They are not a $0-first lab.
+Hosted labs now solve raw TCP with the shared WireGuard hub: only the hub needs
+a dedicated IPv4 for UDP 51820, and players reach each lab at its private
+`10.20.<slot>.10` address over the tunnel. Slot apps keep free shared IPv4 +
+IPv6.
 
 ## What is in this image
 
@@ -156,9 +153,10 @@ Runtime behaviour:
 - Each session is a dedicated container from the provider plus the shell
   namespace; there is no shared slot or cross-user network path.
 
-All four are `access_tier = 'premium'` on purpose: a shell in a free Fly slot
-could be used as a pivot or spam source from the shared free-tier IPs. Do not
-move them to the free queue without egress controls.
+All four are `access_tier = 'premium'` on purpose: hosted shells only run for
+paying accounts and admins on the SkelerSecurity pool, behind per-session flags
+and hub-enforced isolation. Do not expose them to free accounts without keeping
+the same egress and isolation controls.
 
 ### Universal WireGuard play
 
@@ -242,100 +240,78 @@ the API sets this per Machine).
 ## Build and push the image
 
 Production image builds run in GitHub Actions. See
-[`DEPLOYMENT.md`](../DEPLOYMENT.md),
-[`NORTHFLANK_DEPLOYMENT.md`](../NORTHFLANK_DEPLOYMENT.md), and
-`.github/workflows/deploy-labs.yml`. The workflow discovers every
-`labs/<slug>/Dockerfile`, creates the slot apps and their shared IPs once, then
-builds each lab on Fly's remote builder (matrix job) and pushes
-`registry.fly.io/skeler-lab-slot-1:<slug>` plus the matching GHCR package
-`ghcr.io/huzaifahtahirofficial/skeler-labs/<slug>:<slug>`, without leaving a
-Machine running. Every GHCR package must be public so Northflank can pull it
-for paid sessions.
+[`DEPLOYMENT.md`](../DEPLOYMENT.md) and `.github/workflows/deploy-labs.yml`.
+The workflow discovers every `labs/<slug>/Dockerfile`, builds each lab, and
+pushes the GHCR package
+`ghcr.io/huzaifahtahirofficial/skeler-labs/<slug>:<slug>` plus `:latest`. It
+needs no Fly token and leaves no Machine running. Every GHCR package must be
+public so the SkelerSecurity org can pull it for paid sessions.
 
 A lab's catalog row points `runtime_image` at its GHCR tag, for example
 `ghcr.io/huzaifahtahirofficial/skeler-labs/authbypass:authbypass`.
 
-The manual commands below are only a fallback/smoke-test path. You do not need
-local Docker either way; Fly can build remotely and push to its registry:
+The manual commands below are only a local fallback. You do not need local
+Docker either way:
 
 ```sh
 cd labs/web-exposed-backup
-fly auth login
-fly apps create skeler-lab-exposed-backup
-fly ips allocate-v4 --shared -a skeler-lab-exposed-backup
-fly ips allocate-v6 -a skeler-lab-exposed-backup
-
-# Build in Fly's builder and push to registry.fly.io (no deploy yet).
-# Copy the image reference printed by the builder and use it as FLY_LAB_IMAGE.
-fly deploy --build-only --push -a skeler-lab-exposed-backup
-
-# Optional smoke test: one machine, then the URL https://skeler-lab-exposed-backup.fly.dev
-fly deploy --ha=false -a skeler-lab-exposed-backup
-fly machines list -a skeler-lab-exposed-backup
-# Destroy the smoke-test machine afterwards. The Free plan counts it against
-# the same 3-Machine limit as the production slots.
-fly machines destroy <machine-id> -a skeler-lab-exposed-backup --force
+GITHUB_TOKEN=<your ghcr token>
+image="ghcr.io/huzaifahtahirofficial/skeler-labs/web-exposed-backup"
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u <your-username> --password-stdin
+docker build -t "${image}:web-exposed-backup" -t "${image}:latest" .
+docker push "${image}:web-exposed-backup"
+docker push "${image}:latest"
 ```
 
-To push with local Docker instead:
+## Production orchestration: paid slot apps
+
+Do not create one app per session and do not connect the personal Fly org.
+
+Pre-create paid slot apps in the **SkelerSecurity org**, one per concurrent
+session, and list them in `FLY_PAID_LAB_SLOTS`:
 
 ```sh
-fly auth docker
-docker build -t registry.fly.io/skeler-lab-exposed-backup:latest .
-docker push registry.fly.io/skeler-lab-exposed-backup:latest
+scripts/create-paid-slots.sh --org <SkelerSecurity org slug> --count 50
 ```
 
-## Production orchestration: slot apps
+The script creates the apps and allocates a shared IPv4 and IPv6 to each. A
+50-user demo needs about 50 slot apps; after the demo, refactor to one paid app
+running many Machines.
 
-Do not create one app per session and do not put every user in one app.
-
-Pre-create **3 apps** (the Free plan's machine limit), one per slot:
-
-```
-skeler-lab-slot-1
-skeler-lab-slot-2
-skeler-lab-slot-3
-```
-
-Allocate a shared IPv4 and IPv6 to each **once**:
-
-```sh
-for n in 1 2 3; do
-  fly ips allocate-v4 --shared -a "skeler-lab-slot-$n"
-  fly ips allocate-v6 -a "skeler-lab-slot-$n"
-done
-```
-
-Each active user gets one machine in a free slot, and the public URL is:
-
-```
-https://skeler-lab-slot-1.fly.dev
-```
-
-The slot lease is tracked in Postgres (`lab_sessions.slot_app`,
-`machine_id`, `id`, `expires_at`). When the machine exits and `auto_destroy`
-deletes it, the reaper closes the row and the slot is free again. No
-app/DNS/certificate churn per session.
+Each active session gets one Machine in a `skeler-paid-slot-N` app in the
+SkelerSecurity org. The slot lease is tracked in Postgres
+(`lab_sessions.slot_app`, `machine_id`, `id`, `expires_at`). When the machine
+exits and `auto_destroy` deletes it, the reaper closes the row and the slot is
+free again. No app/DNS/certificate churn per session. Players reach the lab
+over the shared WireGuard hub at `10.20.<slot>.10`.
 
 ## Correct Machine create payload
 
-This replaces the blueprint's `port: 10000` payload:
+This replaces the blueprint's `port: 10000` payload. Every session Machine joins
+the shared WireGuard hub and is reached only over the tunnel at `10.20.<slot>.10`:
 
 ```json
 {
   "name": "lab-<12 hex chars of session_id>",
-  "region": "sin",
+  "region": "fra",
   "config": {
-    "image": "registry.fly.io/skeler-lab-slot-1:web-exposed-backup",
-    "guest": { "cpu_kind": "shared", "cpus": 1, "memory_mb": 256 },
+    "image": "ghcr.io/huzaifahtahirofficial/skeler-labs/web-exposed-backup:web-exposed-backup",
+    "guest": { "cpu_kind": "shared", "cpus": 1, "memory_mb": 512 },
     "auto_destroy": true,
     "restart": { "policy": "no" },
     "env": {
       "LAB_FLAG": "SKLER{webexposedba_<per-session-random>}",
-      "LAB_TTL_SECONDS": "2100",
+      "LAB_TTL_SECONDS": "5400",
       "LAB_SESSION": "<session_id>",
       "LAB_USER": "<user_uuid>",
-      "LAB_SLUG": "web-exposed-backup"
+      "LAB_SLUG": "web-exposed-backup",
+      "LAB_WG_IP": "10.20.<slot>.10",
+      "LAB_WG_PEER": "10.20.0.<slot+1>",
+      "LAB_WG_PRIVATE_KEY": "<per-session key>",
+      "VPN_HUB_PUBLIC_KEY": "<hub public key>",
+      "VPN_HUB_ENDPOINT": "<hub private 6PN endpoint>",
+      "LAB_INTERNAL_IP": "10.20.<slot>.10",
+      "LAB_PRETTY_HOST": "10-20-<slot>-10.sslip.io"
     },
     "services": [
       {
@@ -353,54 +329,36 @@ This replaces the blueprint's `port: 10000` payload:
 }
 ```
 
-Then poll `GET /v1/apps/skeler-lab-slot-1/machines/<id>` until `state` is
-`started` (the Go client does this every two seconds with a 90-second ceiling).
-Return `https://skeler-lab-slot-1.fly.dev` to the frontend. Do **not** return
-`private_ip`; that is the 6PN address and is not reachable from the user's
-machine. The user connects through the app's shared IP / hostname. The API also
-derives `internalIp` (`10.20.x.y`) and `prettyHost` (`<dashed>.sslip.io`) from
-the session id and returns them alongside the URL for the target display and
-`LAB_INTERNAL_IP` / `LAB_PRETTY_HOST` injection; they are not stored in
-Postgres.
+Then poll `GET /v1/apps/skeler-paid-slot-N/machines/<id>` until `state` is
+`started` (the Go client does this every two seconds with a 90-second ceiling),
+wait for the hub to report the lab WireGuard handshake, and return the session
+with `internalIp` (`10.20.<slot>.10`) and `vpnConf`. Do **not** return
+`private_ip` as a player target; that is the 6PN address. The hub itself is the
+only app with a dedicated IPv4, and players connect to it over UDP 51820.
 
 The env-based flag injection keeps the image clean. `config.files` with a
 base64 `raw_value` is an alternative, but it duplicates the whole dump per
 session and makes it easier to accidentally log the proof. Environment values
 are only visible inside the Machine.
 
-For a paid 512 MB / 3-hour lab, use the same payload with:
+## Paid-pool guardrails (important)
 
-```json
-"guest": { "cpu_kind": "shared", "cpus": 1, "memory_mb": 512 },
-"env": { "LAB_TTL_SECONDS": "10800", ... }
-```
+The SkelerSecurity org is Pay As You Go and bills every Machine hour. Add all
+of these:
 
-## Free-plan guardrails (important)
-
-The $5 is a monthly **allowance**, not a hard cap. If usage crosses $5, Fly
-moves the organization to Pay As You Go and bills the whole month at standard
-rates from the first cent. There is no "stop at $5" switch.
-
-Add all of these:
-
-1. **Hard concurrency guard.** Max 3 active labs on Free. Queue or reject
-   beyond that. `user.ActiveLabs < 1` only limits one user; you also need a
-   global count.
-2. **Hard monthly minute budget.** Roughly 1,200 machine-hours is about
-   $4.30-4.60 at 256 MB in `sin`. Stop creating labs at the cap and show
-   "capacity full - upgrade".
-3. **Reaper every 10 minutes.** List machines in each slot app; delete any
-   machine older than `TTL + 300s` with `DELETE ...?force=true`. `created_at`
-   is the reliable clock, not `updated_at`.
-4. **Spend alert** in the Fly dashboard at $3 and $4.50.
-5. **Per-session flags.** Generate the flag server-side, inject it, store the
+1. **One live session per account, slot queue for concurrency.** Each
+   `skeler-paid-slot-N` app runs one Machine; extra paid sessions queue.
+2. **Per-account monthly quota.** `MONTHLY_LAB_QUOTA_SECONDS` (default 40h) is
+   enforced from actual paid machine uptime; at the cap the API returns
+   `403 quota_exceeded` until the calendar month resets.
+3. **Org monthly budget guard.** `FLY_PAID_MONTHLY_POOL_HOURS` (default 200h)
+   pauses new launches and queue promotion with `503 paid_pool_budget_reached`.
+4. **Reaper every 5 minutes.** List machines in each slot app; delete any
+   machine older than its TTL and revoke stale hub sessions.
+5. **Spend alert** in the Fly dashboard on the SkelerSecurity org as a
+   notification-only backstop.
+6. **Per-session flags.** Generate the flag server-side, inject it, store the
    hash, and verify on submit.
-
-Cost sanity check for `sin` (256 MB shared): about **$2.60-2.80/month** of
-continuous runtime, so about **$0.0036/hour**. A 30-minute free lab is about
-**$0.0018**. Fifty 30-minute sessions are about **$0.09**, not $0.05, but the
-same order of magnitude. The 3-machine cap, not the $5, is the real Free-plan
-limit.
 
 ## Use the existing email verification, not phone OTP
 
@@ -415,39 +373,36 @@ later only if a paid tier needs it.
 The static web lab is safe by construction: no shell, no upload, no RCE, no
 outbound requests. Do not relax that for SSH/Telnet/FTP or RCE labs without:
 
-- blocking outbound traffic and the 6PN private network inside the machine;
+- blocking outbound traffic and the 6PN private network inside the machine
+  (the hub bootstrap already allows only the paired player peer and hub UDP);
 - blocking SMTP ports so the lab cannot send spam;
 - running the vulnerable service as an unprivileged user where possible;
 - per-session credentials, no shared persistent volumes;
 - `auto_destroy`, `restart: "no"`, a TTL, and the reaper;
-- a separate Fly organization if possible, because abuse from the lab IPs can
-  get the whole account banned.
+- keeping hosted labs paid-only on the SkelerSecurity org so abuse cannot touch
+  a personal Fly account.
 
 ## Orchestration status
 
 The API now implements:
 
 1. verified-email gate and a per-account rate limit;
-2. atomic slot leasing and a Postgres-backed queue (`lab_sessions`), capped at
-   three slots and one live session per account;
+2. atomic slot leasing and a Postgres-backed queue (`lab_sessions`) on the
+   SkelerSecurity paid pool, with one live session per account;
 3. a fresh flag per session, with only the SHA-256 stored;
-4. stale-machine cleanup before launch, Machine create, poll to `started`, and
-   URL return;
-5. a 15-second queue promoter and a 10-minute reaper;
+4. stale-machine cleanup before launch, Machine create, poll to `started`,
+   WireGuard hub registration and session return;
+5. a 15-second queue promoter and a 5-minute reaper;
 6. `GET`/`DELETE /api/lab-sessions/{id}` for polling and early teardown;
 7. session-flag verification in `POST /api/labs/{slug}/submit`;
 8. start, queue, cancel, and open controls on the lab page (`web/assets/js/lab.js`);
-9. tier routing: free accounts stay on the Fly queue, while paying accounts and
-   admins get a dedicated Northflank deployment when it is configured.
+9. provider routing: paying accounts, admins and admin-overridden event windows
+   run on `fly_paid`; free accounts get `403 upgrade_required`. Northflank is
+   drain-only for pre-cutover rows.
 
-The GitHub Actions workflow (`.github/workflows/deploy-labs.yml`) now handles
-the first infrastructure step: it creates the three slot apps, allocates a
-shared IPv4 and IPv6 on each, and publishes the image without leaving a Machine
-running. Remaining deployment work:
-
-1. set `FLY_API_TOKEN`, `FLY_LAB_IMAGE`, and `FLY_LAB_SLOTS` on Render, then run
-   the workflow from the Actions tab;
-2. set `NORTHFLANK_API_KEY`, `NORTHFLANK_PROJECT_ID`, and
-   `NORTHFLANK_LAB_IMAGE` to enable paid sessions, following
-   [`NORTHFLANK_DEPLOYMENT.md`](../NORTHFLANK_DEPLOYMENT.md);
-3. add a monthly machine-hour budget guard before opening registration widely.
+The GitHub Actions workflow (`.github/workflows/deploy-labs.yml`) only builds
+and publishes the GHCR lab images; it does not create Fly apps or Machines.
+Remaining deployment work is listed in [`DEPLOYMENT.md`](../DEPLOYMENT.md):
+configure `FLY_PAID_API_TOKEN`, `FLY_PAID_LAB_IMAGE`, `FLY_PAID_LAB_SLOTS` and
+the shared VPN hub, and create the paid slot apps with
+`scripts/create-paid-slots.sh`.

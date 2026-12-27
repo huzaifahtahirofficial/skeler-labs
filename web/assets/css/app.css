@@ -7909,7 +7909,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 }
 
 /* Admin lab hosting pools (System Controls) */
-.system-pools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 10px; }
+.system-pools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 4px 0 10px; }
 .system-pool { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .system-pool-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .system-pool-head strong { color: var(--white); font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }

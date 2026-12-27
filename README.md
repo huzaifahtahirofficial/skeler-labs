@@ -208,8 +208,9 @@ SHA-256 hash of the token in `sessions`, with a 30-day expiry.
   an administrator approves a receipt; Squad approval also mints two one-time friend codes that each
   grant 30 days of Pro. A verified US/Canada number adds a free 7-day Pro grant without a receipt.
   Paid lab time is metered per calendar month and capped at 40 hours
-  (`403 quota_exceeded`); paying accounts run on the SkelerSecurity Fly pool while
-  free sessions use the personal Fly pool slot queue. Legacy `plan='premium'` and
+  (`403 quota_exceeded`). Every hosted machine runs in the SkelerSecurity Fly org for paying
+  accounts and admins; free accounts get `403 upgrade_required` on hosted labs (the only exception
+  is an admin-enabled event window). Legacy `plan='premium'` and
   `plan_expires_at` stay in sync for the older voucher flow.
 - **Rate limits:** registration 10 requests / 10 minutes per IP; login 10 / 5 minutes per IP+email.
   OTP sends are capped at 5 per 10 minutes per account (15 per hour per IP) and code checks at 8 per
@@ -838,8 +839,8 @@ are rate limited to 5 per 10 minutes per account and 15 per hour per IP, checks 
 ### 6. Membership tiers and manual upgrades
 
 `/api/plans` drives the public pricing grid: **Free**, **Pro** and **Squad** (Squad is seeded by
-migration `027` at the same PKR 1,500/30 days). Pro and Squad both run labs on the SkelerSecurity
-paid Fly pool; Free uses the personal Fly pool slot queue. Selecting a tier on `upgrade.html` swaps the QR/till block and the amount, and the
+migration `027` at the same PKR 1,500/30 days). Pro, Squad, Advance Labs and admins run hosted labs
+on the SkelerSecurity Fly pool; free accounts get an upgrade prompt instead of a machine. Selecting a tier on `upgrade.html` swaps the QR/till block and the amount, and the
 upload POSTs to `/api/subscription/request-upgrade` with `planTier`, `months`, `method`, `reference`,
 `note` and a `screenshot` file. The server recomputes the price from `plans`, so a client cannot buy a
 cheaper grant, and one pending request per account is enforced by a unique index.
@@ -853,7 +854,8 @@ customer-facing note. Receipt bytes follow the same three-business-day purge as 
 Paid lab time is metered from actual paid machine uptime into `users.monthly_lab_seconds`. At
 144,000 seconds (40 hours) in a calendar month the API answers `403 quota_exceeded` until the first
 of the next month. Admins are exempt. Paid Fly sessions default to a 90-minute TTL
-(`FLY_PAID_LAB_TTL_SECONDS`), and free sessions stay on the 35-minute free-pool TTL.
+`FLY_PAID_LAB_TTL_SECONDS`). Free accounts start no hosted machines, so they consume neither quota
+nor Fly budget; machines launched during an admin event override bill the same org pool.
 
 The SkelerSecurity org bills all `fly_paid` sessions, so the API also enforces a pool-wide monthly
 machine-hour ceiling (`FLY_PAID_MONTHLY_POOL_HOURS`, default 200). Size it to the campaign and change
@@ -879,11 +881,8 @@ dedicated IPv4 for UDP 51820, and is controlled by the API with `VPN_HUB_URL` an
 `VPN_HUB_CONTROL_TOKEN`. Each session Machine joins the hub as a WireGuard client on
 `10.20.<slot>.10`; the API registers the session before launch and revokes it on stop,
 expiry and reaping (the hub TTL is a backstop). Players always dial the hub's public UDP
-endpoint. Lab Machines cannot reach another Fly app's public UDP address, so paid labs
-(`fly_paid`, same Fly org as the hub) dial the hub's private 6PN IPv6 endpoint, while free
-labs (`fly`, a different Fly org) tunnel WireGuard datagrams over the hub's public TCP relay
-(`RELAY_PUBLIC_PORT`, default 8443) with a per-session relay token. Neither path changes the
-player `.conf`.
+endpoint. Lab Machines are in the same Fly org as the hub, so they dial the hub's private 6PN
+IPv6 endpoint directly; the player `.conf` is unchanged.
 
 The hub enforces isolation and quota in nftables, not in the client config: inbound `wg0` is dropped
 before any accept (players and labs cannot reach the hub itself), the forward chain only accepts

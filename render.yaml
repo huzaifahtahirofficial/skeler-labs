@@ -73,35 +73,14 @@ services:
       # Optional: eu or fedramp for buckets in those jurisdictions.
       - key: R2_JURISDICTION
         sync: false
-      # Hosting tier: free keeps free accounts on the free Fly pool and sends
-      # paying accounts to the SkelerSecurity paid pool. Set paid only for a
-      # paid-only host.
-      - key: APP_TIER
-        value: free
-      # Free pool: disposable lab Machines in the personal Fly org. Leave the
-      # token, image, or slots empty to keep free lab hosting disabled. Slots
-      # are pre-created Fly apps with shared IPv4 and IPv6; the Free plan
-      # permits three concurrent Machines, so the cap is enforced in code.
-      - key: FLY_API_TOKEN
-        sync: false
-      - key: FLY_LAB_IMAGE
-        sync: false
-      - key: FLY_LAB_SLOTS
-        value: skeler-lab-slot-1,skeler-lab-slot-2,skeler-lab-slot-3
-      - key: FLY_LAB_REGION
-        value: sin
-      - key: FLY_LAB_TTL_SECONDS
-        value: "2100"
-      - key: FLY_LAB_START_TIMEOUT_SECONDS
-        value: "90"
-      # Paid pool: disposable lab Machines in the SkelerSecurity org. Only
-      # paying accounts (premium or admin) route here, so all paid usage bills
-      # that org and free accounts can never reach it. Leave the token, image,
-      # or slots empty to keep paid lab hosting disabled (paid launches then
-      # fail closed instead of falling back to the free org). Slots are
-      # pre-created Fly apps in SkelerSecurity with shared IPv4 + IPv6; each
-      # slot app runs one session, so list one app per concurrent session
-      # (about 50 apps for a 50-user concurrent demo).
+      # Lab hosting: every hosted lab Machine runs in the SkelerSecurity org
+      # (the paid pool below). Paying accounts, admins and admin-overridden
+      # event windows route here; free accounts get an upgrade prompt. Leave
+      # the token, image, or slots empty to keep hosted lab sessions disabled
+      # (launches then fail closed). Slots are pre-created Fly apps in
+      # SkelerSecurity with shared IPv4 + IPv6; each slot app runs one session,
+      # so list one app per concurrent session (about 50 apps for a 50-user
+      # concurrent demo).
       - key: FLY_PAID_API_TOKEN
         sync: false
       - key: FLY_PAID_LAB_IMAGE
@@ -114,6 +93,10 @@ services:
         value: "5400"
       - key: FLY_PAID_LAB_MEMORY_MB
         value: "512"
+      - key: FLY_LAB_START_TIMEOUT_SECONDS
+        value: "90"
+      - key: FLY_LAB_QUEUE_ESTIMATE_SECONDS
+        value: "300"
       # Legacy Northflank credentials. New sessions never route to Northflank;
       # these stay only so any session created before the Fly-paid cutover can
       # still be reaped and destroyed. Safe to leave unset.
@@ -127,9 +110,9 @@ services:
         value: nf-compute-20
       - key: NORTHFLANK_LAB_INSTANCES
         value: "1"
-      # Fair-use ceiling for paid lab time: 40h per calendar month, metered
-      # from actual paid machine uptime (plan v7). Free sessions are not
-      # metered; they are bounded by the 3-slot queue and 35-minute TTL.
+      # Fair-use ceiling for lab time: 40h per calendar month, metered from
+      # actual machine uptime (plan v7). Applies to paid accounts and admins;
+      # machines launched under an event override bill the same org pool.
       - key: MONTHLY_LAB_QUOTA_SECONDS
         value: "144000"
       # Aggregate safety ceiling on machine time billed to the SkelerSecurity
@@ -142,6 +125,7 @@ services:
         value: "200"
       # Maximum admin-enabled event window that routes free accounts to the
       # paid org for a demo; the override is stored in Postgres and expires.
+      # Free accounts otherwise get 403 upgrade_required on hosted labs.
       - key: EVENT_PAID_OVERRIDE_MAX_MINUTES
         value: "480"
       # Shared WireGuard VPN hub in the SkelerSecurity org (plan v7). Required

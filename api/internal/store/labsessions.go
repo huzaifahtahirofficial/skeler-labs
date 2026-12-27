@@ -101,21 +101,23 @@ func scanLabSession(row scanner) (LabSession, error) {
 // LeaseLabSession reserves a free slot or queues the request. The advisory lock
 // serialises allocation across every API instance, so two requests cannot both
 // believe slot 1 is free. An account that already has a live session gets that
-// session back instead of a second machine.
+// session back instead of a second machine. New sessions only lease the
+// SkelerSecurity paid pool (or legacy Northflank); the personal Fly pool is
+// retired and its provider value is read-only for historical rows.
 func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots []string) (LabSession, error) {
 	if in.UserID == "" || in.LabID == "" || in.Slug == "" {
 		return LabSession{}, errors.New("lease lab session: missing identity")
 	}
 	if in.Provider == "" {
-		in.Provider = "fly"
+		in.Provider = "fly_paid"
 	}
-	if in.Provider != "fly" && in.Provider != "fly_paid" && in.Provider != "northflank" {
+	if in.Provider != "fly_paid" && in.Provider != "northflank" {
 		return LabSession{}, errors.New("lease lab session: unknown provider")
 	}
 	if in.TTL <= 0 {
 		in.TTL = 35 * time.Minute
 	}
-	if in.Provider == "fly" || in.Provider == "fly_paid" {
+	if in.Provider == "fly_paid" {
 		slots = cleanSlots(slots)
 		if len(slots) == 0 {
 			return LabSession{}, errors.New("lease lab session: no slots configured")
@@ -196,16 +198,15 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	slot := ""
 	status := "starting"
 	position := 0
-	if in.Provider == "fly" || in.Provider == "fly_paid" {
+	if in.Provider == "fly_paid" {
 		used, err := usedSlots(ctx, tx, in.Provider)
 		if err != nil {
 			return LabSession{}, err
 		}
 		slot = firstFreeSlot(slots, used)
 		if slot == "" {
-			// Every slot in this pool is busy. The session waits in Postgres
-			// and the promoter launches it when a slot frees up. Queues are
-			// per pool so a paid wait never blocks or is blocked by free users.
+			// Every slot in the paid pool is busy. The session waits in Postgres
+			// and the promoter launches it when a slot frees up.
 			status = "queued"
 			if err := tx.QueryRow(ctx,
 				`select count(*)::int from lab_sessions where status = 'queued' and provider = $1`,
@@ -234,11 +235,11 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	return session, nil
 }
 
-// ClaimNextQueuedLabSession promotes the oldest queued session for one pool
-// when a slot in that pool has freed up. It returns (zero, nil) when the queue
-// is empty or every slot is still occupied.
+// ClaimNextQueuedLabSession promotes the oldest queued session for the paid
+// pool when one of its slots has freed up. It returns (zero, nil) when the
+// queue is empty or every slot is still occupied.
 func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, provider string, slots []string, ttl time.Duration) (LabSession, bool, error) {
-	if provider != "fly" && provider != "fly_paid" {
+	if provider != "fly_paid" {
 		return LabSession{}, false, errors.New("promote lab session: unknown provider")
 	}
 	slots = cleanSlots(slots)
@@ -589,7 +590,7 @@ func (s *Store) ResetStaleLaunchClaims(ctx context.Context, olderThan time.Durat
 }
 
 // RuntimeImageBySlug resolves the per-lab image override for a promoted
-// session. An empty result means the caller should use FLY_LAB_IMAGE.
+// session. An empty result means the caller should use the pool default image.
 func (s *Store) RuntimeImageBySlug(ctx context.Context, slug string) (string, error) {
 	var image string
 	err := s.pool.QueryRow(ctx, `

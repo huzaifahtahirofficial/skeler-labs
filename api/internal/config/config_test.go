@@ -5,19 +5,6 @@ import (
 	"time"
 )
 
-func TestFlyLabSlotsAreDedupedAndCapped(t *testing.T) {
-	got := flyLabSlots("slot-1, slot-1,slot-2, slot-3, slot-4")
-	want := []string{"slot-1", "slot-2", "slot-3"}
-	if len(got) != len(want) {
-		t.Fatalf("slots = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("slots = %v, want %v", got, want)
-		}
-	}
-}
-
 func TestFlyPaidLabSlotsAreDedupedAndCapped(t *testing.T) {
 	raw := ""
 	for i := 0; i < maxFlyPaidLabSlots+10; i++ {
@@ -54,35 +41,6 @@ func itoa(n int) string {
 	return string(buf[i:])
 }
 
-func TestFlyLabsEnabledRequiresAllConfig(t *testing.T) {
-	base := Config{
-		FlyAPIToken: "token",
-		FlyLabImage: "registry.fly.io/lab:latest",
-		FlyLabSlots: []string{"slot-1"},
-	}
-	if !base.FlyLabsEnabled() {
-		t.Fatal("complete config should be enabled")
-	}
-
-	missingToken := base
-	missingToken.FlyAPIToken = ""
-	if missingToken.FlyLabsEnabled() {
-		t.Fatal("missing token should disable lab hosting")
-	}
-
-	missingImage := base
-	missingImage.FlyLabImage = ""
-	if missingImage.FlyLabsEnabled() {
-		t.Fatal("missing image should disable lab hosting")
-	}
-
-	missingSlots := base
-	missingSlots.FlyLabSlots = nil
-	if missingSlots.FlyLabsEnabled() {
-		t.Fatal("missing slots should disable lab hosting")
-	}
-}
-
 func TestFlyPaidLabsEnabledRequiresAllConfig(t *testing.T) {
 	base := Config{
 		FlyPaidAPIToken: "paid-token",
@@ -111,20 +69,8 @@ func TestFlyPaidLabsEnabledRequiresAllConfig(t *testing.T) {
 		t.Fatal("missing slots should disable the paid pool")
 	}
 
-	// The shared lab image is a valid fallback for the paid pool.
-	fallback := Config{
-		FlyLabImage:     "registry.fly.io/lab:latest",
-		FlyPaidAPIToken: "paid-token",
-		FlyPaidLabSlots: []string{"paid-slot-1"},
-	}
-	if !fallback.FlyPaidLabsEnabled() {
-		t.Fatal("shared FlyLabImage should enable the paid pool")
-	}
-	if fallback.FlyPaidImage() != "registry.fly.io/lab:latest" {
-		t.Fatalf("FlyPaidImage fallback = %q", fallback.FlyPaidImage())
-	}
 	if base.FlyPaidImage() != "registry.fly.io/paid-lab:latest" {
-		t.Fatalf("FlyPaidImage override = %q", base.FlyPaidImage())
+		t.Fatalf("FlyPaidImage = %q", base.FlyPaidImage())
 	}
 }
 
@@ -157,29 +103,16 @@ func TestNorthflankLabsEnabledRequiresAllConfig(t *testing.T) {
 	}
 }
 
-func TestLabProviderForRoutesByTier(t *testing.T) {
-	both := Config{
-		AppTier:             "free",
-		FlyAPIToken:         "fly-token",
-		FlyLabImage:         "registry.fly.io/lab:latest",
-		FlyLabSlots:         []string{"slot-1"},
-		FlyPaidAPIToken:     "paid-token",
-		FlyPaidLabSlots:     []string{"paid-slot-1"},
+func TestLabProviderForRoutesOnlyPaidAccountsToPaidPool(t *testing.T) {
+	paid := Config{
+		FlyPaidAPIToken: "paid-token",
+		FlyPaidLabImage: "registry.fly.io/paid-lab:latest",
+		FlyPaidLabSlots: []string{"paid-slot-1"},
+	}
+	legacyNorthflank := Config{
 		NorthflankAPIKey:    "nf-token",
 		NorthflankProjectID: "project-1",
 		NorthflankLabImage:  "ghcr.io/example/lab:latest",
-	}
-	freeOnly := Config{
-		AppTier:     "free",
-		FlyAPIToken: "fly-token",
-		FlyLabImage: "registry.fly.io/lab:latest",
-		FlyLabSlots: []string{"slot-1"},
-	}
-	paidOnly := Config{
-		AppTier:         "free",
-		FlyPaidAPIToken: "paid-token",
-		FlyPaidLabSlots: []string{"paid-slot-1"},
-		FlyLabImage:     "registry.fly.io/lab:latest",
 	}
 
 	tests := []struct {
@@ -189,35 +122,13 @@ func TestLabProviderForRoutesByTier(t *testing.T) {
 		admin   bool
 		want    string
 	}{
-		{name: "free account uses the free pool", cfg: both, want: ProviderFly},
-		{name: "paying account uses the paid org pool", cfg: both, premium: true, want: ProviderFlyPaid},
-		{name: "admin uses the paid org pool", cfg: both, admin: true, want: ProviderFlyPaid},
-		{name: "paid account fails closed without a paid pool", cfg: freeOnly, premium: true, want: ""},
-		{name: "admin fails closed without a paid pool", cfg: freeOnly, admin: true, want: ""},
-		{name: "free account fails closed without a free pool", cfg: paidOnly, want: ""},
-		{name: "paid-only tier rejects free accounts", cfg: paidOnly, want: ""},
-		{
-			name: "paid-only tier routes paying accounts to the paid pool",
-			cfg: Config{
-				AppTier:         "paid",
-				FlyPaidAPIToken: "paid-token",
-				FlyPaidLabSlots: []string{"paid-slot-1"},
-				FlyLabImage:     "registry.fly.io/lab:latest",
-			},
-			premium: true,
-			want:    ProviderFlyPaid,
-		},
-		{
-			name: "legacy Northflank config never receives new sessions",
-			cfg: Config{
-				AppTier:             "free",
-				NorthflankAPIKey:    "nf-token",
-				NorthflankProjectID: "project-1",
-				NorthflankLabImage:  "ghcr.io/example/lab:latest",
-			},
-			premium: true,
-			want:    "",
-		},
+		{name: "free account gets no provider", cfg: paid, want: ""},
+		{name: "paying account uses the paid org pool", cfg: paid, premium: true, want: ProviderFlyPaid},
+		{name: "admin uses the paid org pool", cfg: paid, admin: true, want: ProviderFlyPaid},
+		{name: "paid account fails closed without a paid pool", cfg: Config{}, premium: true, want: ""},
+		{name: "admin fails closed without a paid pool", cfg: Config{}, admin: true, want: ""},
+		{name: "legacy Northflank config never receives new sessions", cfg: legacyNorthflank, premium: true, want: ""},
+		{name: "free account never reaches Northflank", cfg: legacyNorthflank, want: ""},
 	}
 
 	for _, tt := range tests {
@@ -259,63 +170,41 @@ func TestEventOverrideAndPoolBudgetDefaults(t *testing.T) {
 }
 
 func TestLabProviderForEventOverride(t *testing.T) {
-	both := Config{
-		AppTier:             "free",
-		FlyAPIToken:         "fly-token",
-		FlyLabImage:         "registry.fly.io/lab:latest",
-		FlyLabSlots:         []string{"slot-1"},
-		FlyPaidAPIToken:     "paid-token",
-		FlyPaidLabSlots:     []string{"paid-slot-1"},
+	paid := Config{
+		FlyPaidAPIToken: "paid-token",
+		FlyPaidLabImage: "registry.fly.io/paid-lab:latest",
+		FlyPaidLabSlots: []string{"paid-slot-1"},
+	}
+
+	// Without an override a free account gets no hosted machine.
+	if got := paid.LabProviderForEvent(false, false, false); got != "" {
+		t.Fatalf("unforced free provider = %q, want empty", got)
+	}
+	// An active admin event override routes free accounts to the paid pool.
+	if got := paid.LabProviderForEvent(false, false, true); got != ProviderFlyPaid {
+		t.Fatalf("override free provider = %q, want %q", got, ProviderFlyPaid)
+	}
+	// Paying accounts use the paid pool either way.
+	if got := paid.LabProviderForEvent(true, false, true); got != ProviderFlyPaid {
+		t.Fatalf("override paid provider = %q, want %q", got, ProviderFlyPaid)
+	}
+	// Without a configured paid pool the override fails closed.
+	if got := (Config{}).LabProviderForEvent(false, false, true); got != "" {
+		t.Fatalf("override without paid pool = %q, want empty", got)
+	}
+	// The override never routes anyone to legacy Northflank.
+	legacy := Config{
 		NorthflankAPIKey:    "nf-token",
 		NorthflankProjectID: "project-1",
 		NorthflankLabImage:  "ghcr.io/example/lab:latest",
 	}
-
-	// Without an override a free account stays on the personal free org.
-	if got := both.LabProviderForEvent(false, false, false); got != ProviderFly {
-		t.Fatalf("unforced free provider = %q, want %q", got, ProviderFly)
-	}
-	// An active admin event override routes free accounts to the paid pool.
-	if got := both.LabProviderForEvent(false, false, true); got != ProviderFlyPaid {
-		t.Fatalf("override free provider = %q, want %q", got, ProviderFlyPaid)
-	}
-	// Paying accounts use the paid pool either way.
-	if got := both.LabProviderForEvent(true, false, true); got != ProviderFlyPaid {
-		t.Fatalf("override paid provider = %q, want %q", got, ProviderFlyPaid)
-	}
-	// Without a configured paid pool the override falls back to the free pool.
-	freeOnly := Config{
-		AppTier:     "free",
-		FlyAPIToken: "fly-token",
-		FlyLabImage: "registry.fly.io/lab:latest",
-		FlyLabSlots: []string{"slot-1"},
-	}
-	if got := freeOnly.LabProviderForEvent(false, false, true); got != ProviderFly {
-		t.Fatalf("override without paid pool = %q, want %q", got, ProviderFly)
-	}
-	// The override never bypasses the paid-only deployment gate.
-	paidOnly := Config{
-		AppTier:         "paid",
-		FlyAPIToken:     "fly-token",
-		FlyLabImage:     "registry.fly.io/lab:latest",
-		FlyLabSlots:     []string{"slot-1"},
-		FlyPaidAPIToken: "paid-token",
-		FlyPaidLabSlots: []string{"paid-slot-1"},
-	}
-	if got := paidOnly.LabProviderForEvent(false, false, true); got != "" {
-		t.Fatalf("paid-only tier override free provider = %q, want empty", got)
+	if got := legacy.LabProviderForEvent(false, false, true); got != "" {
+		t.Fatalf("override with legacy northflank = %q, want empty", got)
 	}
 }
 
-func TestFlyPoolSeparatesOrganisations(t *testing.T) {
+func TestFlyPoolIsPaidOrgOnly(t *testing.T) {
 	cfg := Config{
-		FlyAPIToken:        "free-token",
-		FlyLabImage:        "registry.fly.io/free:latest",
-		FlyLabSlots:        []string{"free-1", "free-2", "free-3"},
-		FlyLabRegion:       "sin",
-		FlyLabMemoryMB:     256,
-		FlyLabCPUs:         1,
-		FlyLabTTL:          35 * time.Minute,
 		FlyPaidAPIToken:    "paid-token",
 		FlyPaidLabImage:    "registry.fly.io/paid:latest",
 		FlyPaidLabSlots:    []string{"paid-1", "paid-2"},
@@ -325,24 +214,21 @@ func TestFlyPoolSeparatesOrganisations(t *testing.T) {
 		FlyPaidLabTTL:      90 * time.Minute,
 	}
 
-	free, ok := cfg.FlyPool(ProviderFly)
-	if !ok || free.Provider != ProviderFly || len(free.Slots) != 3 || free.Slots[0] != "free-1" ||
-		free.Region != "sin" || free.MemoryMB != 256 || free.TTL != 35*time.Minute ||
-		free.Image != "registry.fly.io/free:latest" {
-		t.Fatalf("free pool = %+v (ok=%v)", free, ok)
-	}
 	paid, ok := cfg.FlyPool(ProviderFlyPaid)
 	if !ok || paid.Provider != ProviderFlyPaid || len(paid.Slots) != 2 || paid.Slots[0] != "paid-1" ||
 		paid.Region != "fra" || paid.MemoryMB != 512 || paid.TTL != 90*time.Minute ||
 		paid.Image != "registry.fly.io/paid:latest" {
 		t.Fatalf("paid pool = %+v (ok=%v)", paid, ok)
 	}
+	if _, ok := cfg.FlyPool(ProviderFly); ok {
+		t.Fatal("the retired personal free pool must not resolve")
+	}
 	if _, ok := cfg.FlyPool(ProviderNorthflank); ok {
 		t.Fatal("northflank must not be a Fly pool")
 	}
 
 	all := cfg.AllFlySlots()
-	want := []string{"free-1", "free-2", "free-3", "paid-1", "paid-2"}
+	want := []string{"paid-1", "paid-2"}
 	if len(all) != len(want) {
 		t.Fatalf("AllFlySlots = %v, want %v", all, want)
 	}
@@ -394,9 +280,6 @@ func TestLabStartTimeoutFollowsProvider(t *testing.T) {
 	cfg := Config{
 		FlyStartTimeout:        90 * time.Second,
 		NorthflankStartTimeout: 120 * time.Second,
-	}
-	if got := cfg.LabStartTimeout(ProviderFly); got != 90*time.Second {
-		t.Fatalf("fly timeout = %s", got)
 	}
 	if got := cfg.LabStartTimeout(ProviderFlyPaid); got != 90*time.Second {
 		t.Fatalf("fly_paid timeout = %s", got)

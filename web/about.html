@@ -338,8 +338,8 @@
           <ul class="plan-list">
             <li><span data-icon="check"></span>Every challenge and free lab</li>
             <li><span data-icon="check"></span>Next-Monday unlocks for new drops</li>
-            <li><span data-icon="check"></span>35-minute shared hosted slots, queued when busy</li>
             <li><span data-icon="check"></span>Rank, streaks and the leaderboard</li>
+            <li><span data-icon="check"></span>Dedicated lab machines on Pro and above</li>
           </ul>
           <a class="plan-link" href="/labs">Browse the catalog<span data-icon="arrowRight"></span></a>
         </article>
@@ -390,21 +390,22 @@
         <div class="limit-copy">
           <h3><span data-icon="server"></span>The queue, in plain terms</h3>
           <div class="limit-rows">
-            <div><span>Free hosted slot</span><strong>35 min &middot; queued when full</strong></div>
+            <div><span>Free account</span><strong>No hosted machine &middot; upgrade prompt</strong></div>
             <div><span>Queue estimate</span><strong>5 min per position, expires after 2 h</strong></div>
-            <div><span>Pro / Squad / Advance machine</span><strong>90 min dedicated &middot; no queue</strong></div>
+            <div><span>Pro / Squad / Advance machine</span><strong>90 min dedicated</strong></div>
             <div><span>Fair use</span><strong>40 h / month, resets on the 1st</strong></div>
             <div><span>Concurrent labs</span><strong>1 live machine per account</strong></div>
             <div><span>Start limit</span><strong>6 launches per 10 min</strong></div>
           </div>
           <p class="limit-note">
-            Pressing start checks your plan and the lab's access state first. A free slot that is
-            busy queues the request and returns a queue position and estimate; stopping a session
-            frees the slot immediately. Paid accounts skip the shared slots entirely, and a premium
-            lab stays behind a ticket even when an operator opens it early. Advance Labs is a
-            separate subscription: it unlocks the Advance Labs and Enterprise Environments
-            categories only and does not include Pro or Squad labs (and Pro or Squad does not
-            include Advance Labs).
+            Pressing start checks your plan and the lab's access state first. Hosted machines run
+            in the SkelerSecurity pool for paid accounts and admins; a paid slot that is busy
+            queues the request and returns a queue position and estimate, and stopping a session
+            frees the slot immediately. Free accounts get an upgrade prompt instead of a machine
+            (except during an operator-run event window), and a premium lab stays behind a ticket
+            even when an operator opens it early. Advance Labs is a separate subscription: it
+            unlocks the Advance Labs and Enterprise Environments categories only and does not
+            include Pro or Squad labs (and Pro or Squad does not include Advance Labs).
           </p>
           <h3 class="limit-pay"><span data-icon="receipt"></span>Paying and proof</h3>
           <p class="limit-note">

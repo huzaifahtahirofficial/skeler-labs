@@ -104,8 +104,6 @@
   const billingRefreshBtn = document.querySelector("[data-billing-refresh]");
   const systemStateEl = document.querySelector("[data-system-state]");
   const systemNoteEl = document.querySelector("[data-system-note]");
-  const poolFreeStateEl = document.querySelector("[data-pool-free-state]");
-  const poolFreeDetailEl = document.querySelector("[data-pool-free-detail]");
   const poolPaidStateEl = document.querySelector("[data-pool-paid-state]");
   const poolPaidDetailEl = document.querySelector("[data-pool-paid-detail]");
   const overrideStateEl = document.querySelector("[data-override-state]");
@@ -4461,13 +4459,9 @@
         ? "Loading…"
         : !hosting
           ? "Unavailable"
-          : hosting.flyConfigured && hosting.flyPaidConfigured
-            ? "Both pools live"
-            : hosting.flyConfigured
-              ? "Free pool only"
-              : hosting.flyPaidConfigured
-                ? "Paid pool only"
-                : "Hosting disabled";
+          : hosting.flyPaidConfigured
+            ? "Hosting live"
+            : "Hosting disabled";
     }
     const renderPool = function (stateEl, detailEl, configured, slots, offlineCopy, onlineCopy) {
       if (stateEl) {
@@ -4483,20 +4477,12 @@
       }
     };
     renderPool(
-      poolFreeStateEl,
-      poolFreeDetailEl,
-      !!(hosting && hosting.flyConfigured),
-      hosting ? hosting.freePoolSlots : 0,
-      "Not configured. Set FLY_API_TOKEN, FLY_LAB_IMAGE and FLY_LAB_SLOTS to enable the free queue.",
-      function (n) { return "Serving free accounts on " + n + " " + plural(n) + " in the personal Fly org."; }
-    );
-    renderPool(
       poolPaidStateEl,
       poolPaidDetailEl,
       !!(hosting && hosting.flyPaidConfigured),
       hosting ? hosting.paidPoolSlots : 0,
-      "Not configured. Set FLY_PAID_API_TOKEN, FLY_PAID_LAB_IMAGE and FLY_PAID_LAB_SLOTS to run paid labs in the SkelerSecurity org.",
-      function (n) { return "Serving paying accounts and admins on " + n + " " + plural(n) + " billed to the SkelerSecurity org."; }
+      "Not configured. Set FLY_PAID_API_TOKEN, FLY_PAID_LAB_IMAGE and FLY_PAID_LAB_SLOTS to run hosted labs in the SkelerSecurity org.",
+      function (n) { return "Serving paying accounts, admins and overridden events on " + n + " " + plural(n) + " billed to the SkelerSecurity org."; }
     );
 
     const paidOn = !!(hosting && hosting.flyPaidConfigured);
@@ -4556,16 +4542,12 @@
     if (systemNoteEl) {
       if (!loaded) {
         systemNoteEl.textContent = "";
-      } else if (hosting && hosting.flyConfigured && hosting.flyPaidConfigured) {
-        systemNoteEl.textContent = overrideActive
-          ? "Event override is active: free accounts are using the paid org until it expires. Default routing stays free → free pool and paid → paid org."
-          : "Routing is fixed by plan: free accounts stay on the free pool and paying accounts run on the paid org. The only exception is the expiring event override above.";
-      } else if (hosting && hosting.flyConfigured) {
-        systemNoteEl.textContent = "Paid lab hosting is not configured yet. Paying accounts get a clear unavailable error instead of falling back to the free pool.";
       } else if (hosting && hosting.flyPaidConfigured) {
-        systemNoteEl.textContent = "Free lab hosting is not configured, so free accounts cannot start sessions.";
-      } else {
-        systemNoteEl.textContent = "No Fly pool is configured on this API. Lab sessions are disabled.";
+        systemNoteEl.textContent = overrideActive
+          ? "Event override is active: free accounts are using the SkelerSecurity org until it expires. Default routing keeps hosted machines on the paid org and gives free accounts an upgrade prompt."
+          : "Every hosted machine runs in the SkelerSecurity org for paying accounts and admins. Free accounts get an upgrade prompt; the only exception is the expiring event override above.";
+      } else if (hosting) {
+        systemNoteEl.textContent = "Hosted lab machines are not configured on this API. Lab sessions are disabled.";
       }
     }
   }
@@ -4625,7 +4607,7 @@
       if (overrideBusy) return;
       const ok = await confirmDialog({
         title: "Clear the event override?",
-        body: "Free accounts return to the personal Fly pool immediately. Sessions already running on the paid pool keep their normal TTL.",
+        body: "Free accounts lose hosted-lab access immediately and return to the upgrade prompt. Sessions already running on the paid pool keep their normal TTL.",
         confirm: "Clear override",
       });
       if (!ok) return;

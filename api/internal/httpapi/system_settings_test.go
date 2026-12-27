@@ -7,12 +7,10 @@ import (
 	"github.com/skelersecurity/skeler-labs/internal/config"
 )
 
-func TestSettingsPayloadReportsFlyPools(t *testing.T) {
+func TestSettingsPayloadReportsPaidPool(t *testing.T) {
 	api := &API{cfg: config.Config{
-		FlyAPIToken:             "fly-token",
-		FlyLabImage:             "registry.fly.io/lab:latest",
-		FlyLabSlots:             []string{"slot-1", "slot-2", "slot-3"},
 		FlyPaidAPIToken:         "paid-token",
+		FlyPaidLabImage:         "registry.fly.io/paid:latest",
 		FlyPaidLabSlots:         []string{"paid-1", "paid-2"},
 		FlyPaidMonthlyPoolHours: 25,
 		EventOverrideMaxMinutes: 90,
@@ -21,13 +19,11 @@ func TestSettingsPayloadReportsFlyPools(t *testing.T) {
 		NorthflankLabImage:      "ghcr.io/example/lab:latest",
 	}}
 	payload := api.settingsPayload()
-	if !payload.FlyConfigured || !payload.FlyPaidConfigured {
-		t.Fatalf("configured flags = (%v, %v), want both true",
-			payload.FlyConfigured, payload.FlyPaidConfigured)
+	if !payload.FlyPaidConfigured {
+		t.Fatal("paid pool should be reported configured")
 	}
-	if payload.FreePoolSlots != 3 || payload.PaidPoolSlots != 2 {
-		t.Fatalf("pool slots = (%d, %d), want (3, 2)",
-			payload.FreePoolSlots, payload.PaidPoolSlots)
+	if payload.PaidPoolSlots != 2 {
+		t.Fatalf("paid pool slots = %d, want 2", payload.PaidPoolSlots)
 	}
 	if payload.PaidPoolMonthlySeconds != 25*3600 {
 		t.Fatalf("paid pool monthly seconds = %d, want %d", payload.PaidPoolMonthlySeconds, 25*3600)
@@ -37,10 +33,10 @@ func TestSettingsPayloadReportsFlyPools(t *testing.T) {
 	}
 
 	empty := (&API{}).settingsPayload()
-	if empty.FlyConfigured || empty.FlyPaidConfigured {
-		t.Fatalf("empty config reported pools live: %+v", empty)
+	if empty.FlyPaidConfigured {
+		t.Fatalf("empty config reported the paid pool live: %+v", empty)
 	}
-	if empty.FreePoolSlots != 0 || empty.PaidPoolSlots != 0 {
+	if empty.PaidPoolSlots != 0 {
 		t.Fatalf("empty pool slots = %+v", empty)
 	}
 	if empty.PaidPoolMonthlySeconds != (config.Config{}).PaidPoolMonthlyPoolSeconds() {

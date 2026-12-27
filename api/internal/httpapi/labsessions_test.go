@@ -181,8 +181,8 @@ func TestClearSlotDestroysStaleMachines(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	api := &API{fly: fly.New(fly.Options{Token: "test-token", BaseURL: srv.URL})}
-	if err := api.clearSlot(t.Context(), api.fly, "slot-1"); err != nil {
+	api := &API{flyPaid: fly.New(fly.Options{Token: "test-token", BaseURL: srv.URL})}
+	if err := api.clearSlot(t.Context(), api.flyPaid, "slot-1"); err != nil {
 		t.Fatalf("clear slot: %v", err)
 	}
 	if len(destroyed) != 1 || !strings.Contains(destroyed[0], "/machines/m-old") {
@@ -240,15 +240,15 @@ func TestStartingSessionUsesProviderTimeout(t *testing.T) {
 }
 
 func TestOpenlineSessionReturnsSlotLabIPAndVPNConf(t *testing.T) {
-	api := &API{cfg: config.Config{FlyLabSlots: []string{"skeler-lab-slot-1", "skeler-lab-slot-2"}}}
+	api := &API{cfg: config.Config{FlyPaidLabSlots: []string{"skeler-paid-slot-1", "skeler-paid-slot-2"}}}
 	conf := "[Interface]\nPrivateKey = test\n"
 	rec := httptest.NewRecorder()
 	api.writeLabSession(rec, store.LabSession{
 		ID:        "11111111-2222-3333-4444-555555555555",
 		Slug:      openlinevpn.Slug,
 		Status:    "running",
-		SlotApp:   "skeler-lab-slot-2",
-		PublicURL: "https://skeler-lab-slot-2.fly.dev",
+		SlotApp:   "skeler-paid-slot-2",
+		PublicURL: "https://skeler-paid-slot-2.fly.dev",
 		VPNConf:   conf,
 	})
 	var payload labSessionPayload
@@ -273,8 +273,8 @@ func TestOpenlineSessionReturnsSlotLabIPAndVPNConf(t *testing.T) {
 		ID:        "11111111-2222-3333-4444-555555555555",
 		Slug:      openlinevpn.Slug,
 		Status:    "starting",
-		SlotApp:   "skeler-lab-slot-2",
-		PublicURL: "https://skeler-lab-slot-2.fly.dev",
+		SlotApp:   "skeler-paid-slot-2",
+		PublicURL: "https://skeler-paid-slot-2.fly.dev",
 		VPNConf:   conf,
 	})
 	var starting labSessionPayload
@@ -290,8 +290,8 @@ func TestOpenlineSessionReturnsSlotLabIPAndVPNConf(t *testing.T) {
 }
 
 func TestVPNLabSessionsReturnSlotLabIPForEveryVPNLab(t *testing.T) {
-	slots := []string{"skeler-lab-slot-1", "skeler-lab-slot-2", "skeler-lab-slot-3"}
-	api := &API{cfg: config.Config{FlyLabSlots: slots}}
+	slots := []string{"skeler-paid-slot-1", "skeler-paid-slot-2", "skeler-paid-slot-3"}
+	api := &API{cfg: config.Config{FlyPaidLabSlots: slots}}
 	for _, slug := range []string{
 		"openline", "anondrop", "memoryleak", "lightsaber", "apileak",
 		"authbypass", "commandinjection", "cookiehijack", "pixelshop",
@@ -303,8 +303,8 @@ func TestVPNLabSessionsReturnSlotLabIPForEveryVPNLab(t *testing.T) {
 			ID:        "11111111-2222-3333-4444-555555555555",
 			Slug:      slug,
 			Status:    "running",
-			SlotApp:   "skeler-lab-slot-3",
-			PublicURL: "https://skeler-lab-slot-3.fly.dev",
+			SlotApp:   "skeler-paid-slot-3",
+			PublicURL: "https://skeler-paid-slot-3.fly.dev",
 			VPNConf:   conf,
 		})
 		var payload labSessionPayload
@@ -326,27 +326,25 @@ func TestVPNLabSessionsReturnSlotLabIPForEveryVPNLab(t *testing.T) {
 	}
 }
 
-func TestFlyClientRoutesByProvider(t *testing.T) {
-	free := fly.New(fly.Options{Token: "free-token"})
+func TestFlyClientOnlyServesPaidPool(t *testing.T) {
 	paid := fly.New(fly.Options{Token: "paid-token"})
-	api := &API{fly: free, flyPaid: paid}
-	if got := api.flyClient(config.ProviderFly); got != free {
-		t.Fatal("free provider did not use the free client")
-	}
-	if got := api.flyClient(""); got != free {
-		t.Fatal("empty provider did not use the free client")
-	}
+	api := &API{flyPaid: paid}
 	if got := api.flyClient(config.ProviderFlyPaid); got != paid {
 		t.Fatal("paid provider did not use the paid client")
 	}
-	if got := api.flyClient(config.ProviderNorthflank); got != free {
+	if got := api.flyClient(config.ProviderFly); got != nil {
+		t.Fatal("the retired personal free provider must not resolve a client")
+	}
+	if got := api.flyClient(""); got != nil {
+		t.Fatal("empty provider must not resolve a client")
+	}
+	if got := api.flyClient(config.ProviderNorthflank); got != nil {
 		t.Fatal("non-fly provider must never use the paid client")
 	}
 }
 
-func TestVPNLabOnPaidSlotUsesCombinedAddressing(t *testing.T) {
+func TestVPNLabOnPaidSlotUsesPaidAddressing(t *testing.T) {
 	api := &API{cfg: config.Config{
-		FlyLabSlots:     []string{"skeler-lab-slot-1", "skeler-lab-slot-2", "skeler-lab-slot-3"},
 		FlyPaidLabSlots: []string{"skeler-paid-slot-1"},
 	}}
 	conf := "[Interface]\nPrivateKey = paid\n"
@@ -364,10 +362,10 @@ func TestVPNLabOnPaidSlotUsesCombinedAddressing(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if payload.Session.InternalIP != "10.20.4.10" {
-		t.Fatalf("paid slot internalIp = %q, want 10.20.4.10", payload.Session.InternalIP)
+	if payload.Session.InternalIP != "10.20.1.10" {
+		t.Fatalf("paid slot internalIp = %q, want 10.20.1.10", payload.Session.InternalIP)
 	}
-	if payload.Session.PrettyHost != "10-20-4-10.sslip.io" {
+	if payload.Session.PrettyHost != "10-20-1-10.sslip.io" {
 		t.Fatalf("paid slot prettyHost = %q", payload.Session.PrettyHost)
 	}
 	if payload.Session.PublicURL != "" {
