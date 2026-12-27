@@ -65,6 +65,7 @@ func TestWebInitScriptIsParameterized(t *testing.T) {
 		"LAB_WG_IP", "LAB_WG_PEER", "LAB_WG_PRIVATE_KEY", "VPN_HUB_PUBLIC_KEY",
 		"VPN_HUB_ENDPOINT", "apk", "apt-get", "/app/entrypoint.sh",
 		"/usr/local/bin/lab-entrypoint.sh", "su -p",
+		"VPN_HUB_RELAY_ENDPOINT", "VPN_HUB_RELAY_TOKEN", "/opt/lab-vpn/relay.js",
 	} {
 		if !strings.Contains(WebInitScript, want) {
 			t.Fatalf("web init script missing %q", want)

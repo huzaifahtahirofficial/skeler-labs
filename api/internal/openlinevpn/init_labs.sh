@@ -64,7 +64,7 @@ if ! printf '%s' "$VPN_HUB_PUBLIC_KEY" | grep -Eq '^[A-Za-z0-9+/]{43}=$'; then
   echo "bad VPN_HUB_PUBLIC_KEY"
   exit 1
 fi
-if ! printf '%s' "$VPN_HUB_ENDPOINT" | grep -Eq '^[A-Za-z0-9.-]+:[0-9]{1,5}$'; then
+if ! printf '%s' "$VPN_HUB_ENDPOINT" | grep -Eq '^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$'; then
   echo "bad VPN_HUB_ENDPOINT"
   exit 1
 fi

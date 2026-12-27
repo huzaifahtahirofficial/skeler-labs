@@ -8,8 +8,11 @@
 // paired lab IP and player IP can reach each other.
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import dgram from 'node:dgram';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
 
 const DATA_DIR = process.env.VPN_HUB_DATA_DIR || '/data';
 const KEY_PATH = `${DATA_DIR}/hub.key`;
@@ -20,6 +23,12 @@ const NFT_RULES_PATH = `${DATA_DIR}/nft.rules`;
 
 const CONTROL_PORT = Number(process.env.CONTROL_PORT || 8080);
 const WG_PORT = Number(process.env.WG_PORT || 51820);
+// Fly Machines cannot reach another Fly app's public UDP address, so labs in
+// another organisation dial the hub's WireGuard port through this TCP relay.
+// Labs in the same organisation use the hub's private 6PN address instead.
+const RELAY_PORT = Number(process.env.RELAY_PORT || 51821);
+const RELAY_PUBLIC_PORT = Number(process.env.RELAY_PUBLIC_PORT || 8443);
+const MAX_RELAY_FRAME = 65535;
 const CONTROL_TOKEN = String(process.env.VPN_HUB_CONTROL_TOKEN || '');
 const ENDPOINT = String(process.env.VPN_HUB_ENDPOINT || '').trim();
 const WG_INTERFACE = 'wg0';
@@ -97,6 +106,26 @@ function newKeypair() {
   return { privateKey, publicKey: hubPubkey(privateKey) };
 }
 
+// privateEndpoint is the hub's own Fly 6PN address. Machines in the same
+// organisation can dial it directly, which avoids the public UDP path.
+function privateEndpoint() {
+  const nets = os.networkInterfaces();
+  for (const addrs of Object.values(nets)) {
+    for (const a of addrs || []) {
+      if (a.family === 'IPv6' && !a.internal && /^fdaa:/i.test(a.address)) {
+        return `[${a.address}]:${WG_PORT}`;
+      }
+    }
+  }
+  return '';
+}
+
+function relayEndpoint() {
+  if (!ENDPOINT) return '';
+  const host = ENDPOINT.slice(0, ENDPOINT.lastIndexOf(':'));
+  return `${host}:${RELAY_PUBLIC_PORT}`;
+}
+
 // ---------------------------------------------------------------------------
 // session registry
 
@@ -157,6 +186,7 @@ function inputRules() {
     'ct state established,related accept',
     `udp dport ${WG_PORT} accept`,
     `tcp dport ${CONTROL_PORT} accept`,
+    `tcp dport ${RELAY_PORT} accept`,
     'ip protocol icmp accept',
     'icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, destination-unreachable, packet-too-big, time-exceeded } accept',
   ];
@@ -346,6 +376,9 @@ function createResponse(s) {
     peerAddress: s.peerIp,
     hubPublicKey: HUB_PUBLIC_KEY,
     endpoint: ENDPOINT,
+    labPrivateEndpoint: privateEndpoint(),
+    relayEndpoint: relayEndpoint(),
+    relayToken: s.relayToken || '',
     playerConfig: playerConfig(s.peerPriv, s.peerIp, s.labIp),
     expiresAt: s.expiresAt,
   };
@@ -450,6 +483,10 @@ async function handleCreate(req, res) {
     purgeExpired();
     const existing = sessions[sessionId];
     if (existing) {
+      if (!existing.relayToken) {
+        existing.relayToken = crypto.randomBytes(24).toString('hex');
+        persistSessions();
+      }
       sendJSON(res, 200, createResponse(existing));
       return;
     }
@@ -479,6 +516,7 @@ async function handleCreate(req, res) {
       labPriv: lab.privateKey,
       peerPub: peer.publicKey,
       peerPriv: peer.privateKey,
+      relayToken: crypto.randomBytes(24).toString('hex'),
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + ttlSeconds * 1000).toISOString(),
     };
@@ -552,6 +590,105 @@ async function handleDelete(res, sessionId) {
     res.end();
   });
 }
+
+// ---------------------------------------------------------------------------
+// WireGuard TCP relay for labs outside the hub's Fly organisation
+
+function relayAuth(sessionId, token) {
+  if (!sessionIDPattern.test(sessionId)) return null;
+  if (!/^[0-9a-f]{32,128}$/.test(token)) return null;
+  purgeExpired();
+  const s = sessions[sessionId];
+  if (!s || !s.relayToken) return null;
+  const got = Buffer.from(token, 'utf8');
+  const want = Buffer.from(s.relayToken, 'utf8');
+  if (got.length !== want.length) return null;
+  return crypto.timingSafeEqual(got, want) ? s : null;
+}
+
+function relayFrame(payload) {
+  const head = Buffer.alloc(2);
+  head.writeUInt16BE(payload.length, 0);
+  return Buffer.concat([head, payload]);
+}
+
+function handleRelay(socket) {
+  socket.setNoDelay(true);
+  let authed = false;
+  let closed = false;
+  let buf = Buffer.alloc(0);
+  let udp = null;
+  // Public port: drop sockets that never authenticate.
+  socket.setTimeout(30000, () => {
+    if (!authed) socket.destroy();
+  });
+
+  const shutdown = () => {
+    if (closed) return;
+    closed = true;
+    if (udp) {
+      try {
+        udp.close();
+      } catch {}
+    }
+  };
+  socket.on('close', shutdown);
+  socket.on('error', shutdown);
+
+  socket.on('data', (chunk) => {
+    if (closed) return;
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    if (!authed) {
+      const nl = buf.indexOf(0x0a);
+      if (nl === -1) {
+        if (buf.length > 256) socket.destroy();
+        return;
+      }
+      const line = buf.subarray(0, nl).toString('utf8').trim();
+      buf = buf.subarray(nl + 1);
+      const parts = line.split(' ');
+      if (parts.length !== 2) {
+        socket.destroy();
+        return;
+      }
+      const session = relayAuth(parts[0], parts[1]);
+      if (!session) {
+        console.warn('[vpn-hub] relay rejected');
+        socket.destroy();
+        return;
+      }
+      authed = true;
+      socket.setTimeout(0);
+      udp = dgram.createSocket('udp4');
+      udp.on('error', shutdown);
+      udp.on('message', (msg) => {
+        if (closed || !socket.writable) return;
+        if (socket.writableLength > 1024 * 1024) return;
+        socket.write(relayFrame(msg));
+      });
+      console.log(`[vpn-hub] relay attached id=${session.sessionId}`);
+    }
+    while (!closed && buf.length >= 2) {
+      const len = buf.readUInt16BE(0);
+      if (len === 0 || len > MAX_RELAY_FRAME) {
+        socket.destroy();
+        return;
+      }
+      if (buf.length < 2 + len) return;
+      const payload = buf.subarray(2, 2 + len);
+      buf = buf.subarray(2 + len);
+      udp.send(payload, WG_PORT, '127.0.0.1', (err) => {
+        if (err) shutdown();
+      });
+    }
+  });
+}
+
+const relayServer = net.createServer(handleRelay);
+relayServer.on('error', (err) => {
+  console.error('[vpn-hub] relay server failed:', err.message);
+  process.exit(1);
+});
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -633,4 +770,8 @@ setInterval(() => {
 
 server.listen(CONTROL_PORT, () => {
   console.log(`[vpn-hub] control listening on :${CONTROL_PORT} udp=${WG_PORT} endpoint_configured=${Boolean(ENDPOINT)} sessions=${Object.keys(sessions).length}`);
+});
+
+relayServer.listen(RELAY_PORT, () => {
+  console.log(`[vpn-hub] wg relay listening on :${RELAY_PORT} public=${RELAY_PUBLIC_PORT}`);
 });

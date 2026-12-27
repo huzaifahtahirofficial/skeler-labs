@@ -601,10 +601,31 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 	env["LAB_WG_PEER"] = peerIP
 	env["LAB_WG_PRIVATE_KEY"] = hubSession.LabPrivateKey
 	env["VPN_HUB_PUBLIC_KEY"] = hubSession.HubPublicKey
-	env["VPN_HUB_ENDPOINT"] = hubSession.Endpoint
 	env["LAB_INTERNAL_IP"] = labIP
 	env["LAB_PRETTY_HOST"] = sslipHost(labIP)
 	env["TTL_SECONDS"] = env["LAB_TTL_SECONDS"]
+	if provider == config.ProviderFlyPaid {
+		// Fly Machines cannot reach another Fly app's public UDP address. Paid
+		// labs share the hub's organisation, so they dial its private 6PN
+		// address directly.
+		if hubSession.LabPrivateEndpoint == "" {
+			a.failLaunch(ctx, claimed, "vpn hub did not report a private endpoint")
+			return claimed, errors.New("vpn hub returned no private endpoint")
+		}
+		env["VPN_HUB_ENDPOINT"] = hubSession.LabPrivateEndpoint
+	} else {
+		// The free pool lives in a different Fly organisation and can reach
+		// neither the hub's 6PN address nor its public UDP service. Those labs
+		// tunnel WireGuard datagrams over the hub's TCP relay instead.
+		if hubSession.RelayToken == "" || hubSession.RelayEndpoint == "" {
+			a.failLaunch(ctx, claimed, "vpn hub did not report a relay endpoint")
+			return claimed, errors.New("vpn hub returned no relay endpoint")
+		}
+		env["VPN_HUB_ENDPOINT"] = "127.0.0.1:51820"
+		env["VPN_HUB_RELAY_ENDPOINT"] = hubSession.RelayEndpoint
+		env["VPN_HUB_RELAY_SESSION"] = claimed.ID
+		env["VPN_HUB_RELAY_TOKEN"] = hubSession.RelayToken
+	}
 	spec.Init = &fly.MachineInit{
 		Entrypoint: []string{"/bin/sh"},
 		Cmd:        []string{"-c", vpnSettings.InitScript},

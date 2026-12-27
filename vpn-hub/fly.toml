@@ -49,3 +49,12 @@ primary_region = "fra"
   [[services.ports]]
     port = 443
     handlers = ["tls", "http"]
+
+# WireGuard TCP relay for lab Machines outside the SkelerSecurity org (the
+# personal-org free pool cannot reach the hub's public UDP service or 6PN).
+[[services]]
+  internal_port = 51821
+  protocol = "tcp"
+
+  [[services.ports]]
+    port = 8443

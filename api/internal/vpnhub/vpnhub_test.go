@@ -21,14 +21,17 @@ func TestRegisterSessionSendsBearerAndDecodes(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(Session{
-			SessionID:     "session-1234",
-			LabPrivateKey: "lab-private",
-			LabAddress:    "10.20.1.10",
-			PeerAddress:   "10.20.0.2",
-			HubPublicKey:  "hub-public",
-			Endpoint:      "203.0.113.10:51820",
-			PlayerConfig:  "[Interface]\nPrivateKey = peer\n",
-			ExpiresAt:     "2026-12-27T12:00:00Z",
+			SessionID:          "session-1234",
+			LabPrivateKey:      "lab-private",
+			LabAddress:         "10.20.1.10",
+			PeerAddress:        "10.20.0.2",
+			HubPublicKey:       "hub-public",
+			Endpoint:           "203.0.113.10:51820",
+			LabPrivateEndpoint: "[fdaa:0:1::2]:51820",
+			RelayEndpoint:      "203.0.113.10:8443",
+			RelayToken:         "relay-token-1234567890",
+			PlayerConfig:       "[Interface]\nPrivateKey = peer\n",
+			ExpiresAt:          "2026-12-27T12:00:00Z",
 		})
 	}))
 	defer srv.Close()
@@ -55,6 +58,9 @@ func TestRegisterSessionSendsBearerAndDecodes(t *testing.T) {
 	}
 	if sess.LabPrivateKey != "lab-private" || sess.PlayerConfig == "" || sess.Endpoint != "203.0.113.10:51820" {
 		t.Fatalf("session = %+v", sess)
+	}
+	if sess.LabPrivateEndpoint != "[fdaa:0:1::2]:51820" || sess.RelayEndpoint != "203.0.113.10:8443" || sess.RelayToken != "relay-token-1234567890" {
+		t.Fatalf("transport fields = %+v", sess)
 	}
 }
 

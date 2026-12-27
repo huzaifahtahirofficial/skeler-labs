@@ -85,6 +85,13 @@ type Session struct {
 	PeerAddress   string `json:"peerAddress"`
 	HubPublicKey  string `json:"hubPublicKey"`
 	Endpoint      string `json:"endpoint"`
+	// LabPrivateEndpoint is the hub's private 6PN WireGuard address for labs
+	// that run in the hub's Fly organisation.
+	LabPrivateEndpoint string `json:"labPrivateEndpoint"`
+	// RelayEndpoint and RelayToken let labs outside the hub's Fly organisation
+	// tunnel WireGuard datagrams over the hub's TCP relay.
+	RelayEndpoint string `json:"relayEndpoint"`
+	RelayToken    string `json:"relayToken"`
 	PlayerConfig  string `json:"playerConfig"`
 	ExpiresAt     string `json:"expiresAt"`
 }

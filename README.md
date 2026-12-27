@@ -878,7 +878,12 @@ app, `skeler-vpn-hub`, in the SkelerSecurity org. The hub owns `10.20.0.0/16`, n
 dedicated IPv4 for UDP 51820, and is controlled by the API with `VPN_HUB_URL` and
 `VPN_HUB_CONTROL_TOKEN`. Each session Machine joins the hub as a WireGuard client on
 `10.20.<slot>.10`; the API registers the session before launch and revokes it on stop,
-expiry and reaping (the hub TTL is a backstop).
+expiry and reaping (the hub TTL is a backstop). Players always dial the hub's public UDP
+endpoint. Lab Machines cannot reach another Fly app's public UDP address, so paid labs
+(`fly_paid`, same Fly org as the hub) dial the hub's private 6PN IPv6 endpoint, while free
+labs (`fly`, a different Fly org) tunnel WireGuard datagrams over the hub's public TCP relay
+(`RELAY_PUBLIC_PORT`, default 8443) with a per-session relay token. Neither path changes the
+player `.conf`.
 
 The hub enforces isolation and quota in nftables, not in the client config: inbound `wg0` is dropped
 before any accept (players and labs cannot reach the hub itself), the forward chain only accepts

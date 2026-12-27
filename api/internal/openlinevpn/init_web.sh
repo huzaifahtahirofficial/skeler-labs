@@ -36,6 +36,9 @@ LAB_WG_PEER="${LAB_WG_PEER:-10.20.0.2}"
 LAB_WG_PRIVATE_KEY="${LAB_WG_PRIVATE_KEY:-}"
 VPN_HUB_PUBLIC_KEY="${VPN_HUB_PUBLIC_KEY:-}"
 VPN_HUB_ENDPOINT="${VPN_HUB_ENDPOINT:-}"
+VPN_HUB_RELAY_ENDPOINT="${VPN_HUB_RELAY_ENDPOINT:-}"
+VPN_HUB_RELAY_SESSION="${VPN_HUB_RELAY_SESSION:-}"
+VPN_HUB_RELAY_TOKEN="${VPN_HUB_RELAY_TOKEN:-}"
 case "$TTL_SECONDS" in
   ''|*[!0-9]*) echo "bad TTL_SECONDS"; exit 1 ;;
 esac
@@ -55,11 +58,31 @@ if ! printf '%s' "$VPN_HUB_PUBLIC_KEY" | grep -Eq '^[A-Za-z0-9+/]{43}=$'; then
   echo "bad VPN_HUB_PUBLIC_KEY"
   exit 1
 fi
-if ! printf '%s' "$VPN_HUB_ENDPOINT" | grep -Eq '^[A-Za-z0-9.-]+:[0-9]{1,5}$'; then
+if ! printf '%s' "$VPN_HUB_ENDPOINT" | grep -Eq '^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$'; then
   echo "bad VPN_HUB_ENDPOINT"
   exit 1
 fi
 HUB_PORT="${VPN_HUB_ENDPOINT##*:}"
+RELAY_MODE=0
+if [ -n "$VPN_HUB_RELAY_TOKEN" ]; then
+  RELAY_MODE=1
+  if ! printf '%s' "$VPN_HUB_RELAY_ENDPOINT" | grep -Eq '^[A-Za-z0-9.-]+:[0-9]{1,5}$'; then
+    echo "bad VPN_HUB_RELAY_ENDPOINT"
+    exit 1
+  fi
+  if ! printf '%s' "$VPN_HUB_RELAY_SESSION" | grep -Eq '^[A-Za-z0-9-]{8,64}$'; then
+    echo "bad VPN_HUB_RELAY_SESSION"
+    exit 1
+  fi
+  if ! printf '%s' "$VPN_HUB_RELAY_TOKEN" | grep -Eq '^[0-9a-f]{32,128}$'; then
+    echo "bad VPN_HUB_RELAY_TOKEN"
+    exit 1
+  fi
+  case "$VPN_HUB_ENDPOINT" in
+    127.0.0.1:*) ;;
+    *) echo "relay mode requires a loopback VPN_HUB_ENDPOINT"; exit 1 ;;
+  esac
+fi
 if [ -z "${LAB_FLAG:-}" ]; then
   echo "LAB_FLAG is required"
   exit 1
@@ -72,16 +95,110 @@ LAB_INTERNAL_IP="${LAB_INTERNAL_IP:-$LAB_WG_IP}"
 LAB_PRETTY_HOST="${LAB_PRETTY_HOST:-$(printf '%s' "$LAB_WG_IP" | tr '.' '-').sslip.io}"
 
 echo "step packages"
+NEED_NODE=""
+if [ "$RELAY_MODE" -eq 1 ] && ! command -v node >/dev/null 2>&1; then
+  NEED_NODE="nodejs"
+fi
 if command -v apk >/dev/null 2>&1; then
-  apk add --no-cache wireguard-tools nftables iproute2 iputils socat >/dev/null
+  apk add --no-cache wireguard-tools nftables iproute2 iputils socat $NEED_NODE >/dev/null
 elif command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends \
-    wireguard-tools nftables iproute2 iputils-ping socat >/dev/null
+    wireguard-tools nftables iproute2 iputils-ping socat $NEED_NODE >/dev/null
 else
   echo "unsupported package manager"
   exit 1
+fi
+
+if [ "$RELAY_MODE" -eq 1 ]; then
+  echo "step relay"
+  install -d -m 755 /opt/lab-vpn
+  cat > /opt/lab-vpn/relay.js <<'RELAY_EOF'
+const dgram = require('node:dgram');
+const net = require('node:net');
+
+const relayEndpoint = process.env.VPN_HUB_RELAY_ENDPOINT || '';
+const relaySplit = relayEndpoint.lastIndexOf(':');
+const relayHost = relayEndpoint.slice(0, relaySplit).replace(/^\[|\]$/g, '');
+const relayPort = Number(relayEndpoint.slice(relaySplit + 1));
+const session = process.env.VPN_HUB_RELAY_SESSION || '';
+const token = process.env.VPN_HUB_RELAY_TOKEN || '';
+const endpoint = process.env.VPN_HUB_ENDPOINT || '127.0.0.1:51820';
+const localSplit = endpoint.lastIndexOf(':');
+const localHost = endpoint.slice(0, localSplit).replace(/^\[|\]$/g, '');
+const localPort = Number(endpoint.slice(localSplit + 1));
+
+const udp = dgram.createSocket('udp4');
+let last = null;
+let sock = null;
+let connected = false;
+let buf = Buffer.alloc(0);
+const queue = [];
+
+function frame(payload) {
+  const head = Buffer.alloc(2);
+  head.writeUInt16BE(payload.length, 0);
+  return Buffer.concat([head, payload]);
+}
+
+function flush() {
+  if (!sock || !connected) return;
+  while (queue.length) sock.write(frame(queue.shift()));
+}
+
+function connect() {
+  const s = net.connect({ host: relayHost, port: relayPort });
+  s.setNoDelay(true);
+  let ready = false;
+  s.on('connect', () => {
+    s.write(session + ' ' + token + '\n');
+    ready = true;
+    connected = true;
+    flush();
+  });
+  s.on('data', (chunk) => {
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    while (buf.length >= 2) {
+      const len = buf.readUInt16BE(0);
+      if (len === 0 || len > 65535) {
+        s.destroy();
+        return;
+      }
+      if (buf.length < 2 + len) return;
+      const payload = buf.subarray(2, 2 + len);
+      buf = buf.subarray(2 + len);
+      if (last && ready) udp.send(payload, last.port, last.address);
+    }
+  });
+  const down = () => {
+    if (sock !== s) return;
+    sock = null;
+    connected = false;
+    buf = Buffer.alloc(0);
+    setTimeout(connect, 1000);
+  };
+  s.on('close', down);
+  s.on('error', down);
+  sock = s;
+}
+
+udp.on('message', (msg, rinfo) => {
+  last = rinfo;
+  if (sock && connected) sock.write(frame(msg));
+  else if (queue.length < 64) queue.push(Buffer.from(msg));
+});
+udp.bind(localPort, localHost, () => {
+  connect();
+});
+RELAY_EOF
+  chmod 600 /opt/lab-vpn/relay.js
+  (
+    while :; do
+      node /opt/lab-vpn/relay.js
+      sleep 1
+    done
+  ) &
 fi
 
 echo "step wireguard client"
@@ -183,7 +300,7 @@ else
     "$LAB_ENTRY" &
   LAB_PID=$!
 fi
-unset LAB_FLAG LAB_WG_PRIVATE_KEY VPN_HUB_PUBLIC_KEY VPN_HUB_ENDPOINT
+unset LAB_FLAG LAB_WG_PRIVATE_KEY VPN_HUB_PUBLIC_KEY VPN_HUB_ENDPOINT VPN_HUB_RELAY_TOKEN VPN_HUB_RELAY_SESSION
 
 wait_http() {
   attempts=0
@@ -204,6 +321,10 @@ wait_http
 
 echo "step firewall"
 WG_PORT_SET="{ 8080 }"
+RELAY_RULE=""
+if [ "$RELAY_MODE" -eq 1 ]; then
+  RELAY_RULE="    ip daddr ${VPN_HUB_RELAY_ENDPOINT%:*} tcp dport ${VPN_HUB_RELAY_ENDPOINT##*:} accept"
+fi
 cat > /etc/nftables-lab-vpn.nft <<NFT_EOF
 table inet labvpn {
   chain input {
@@ -224,6 +345,7 @@ table inet labvpn {
     ct state established,related accept
     ip daddr ${LAB_WG_PEER} accept
     udp dport ${HUB_PORT} accept
+${RELAY_RULE}
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
   }
   chain forward {
