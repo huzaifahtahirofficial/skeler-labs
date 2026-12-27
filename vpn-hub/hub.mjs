@@ -297,6 +297,23 @@ function ensurePlayer(playerId) {
   return player;
 }
 
+// Fly only forwards inbound UDP to a socket bound to the special
+// fly-global-services address and replies must use that address as source.
+// Binding the wildcard leaves the OpenVPN handshake unanswered.
+function resolveFlyGlobalServices() {
+  try {
+    const out = execFileSync('getent', ['ahostsv4', 'fly-global-services'], {
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+    for (const line of out.split('\n')) {
+      const ip = line.trim().split(/\s+/)[0];
+      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return ip;
+    }
+  } catch {}
+  return '';
+}
+
 function writeOpenVPNConfigs() {
   const common = [
     'topology subnet',
@@ -318,7 +335,9 @@ function writeOpenVPNConfigs() {
     'push "route 10.20.0.0 255.255.0.0"',
     'verb 3',
   ];
+  const udpLocal = resolveFlyGlobalServices();
   const udp = [
+    ...(udpLocal ? [`local ${udpLocal}`] : []),
     `port ${OPENVPN_UDP_PORT}`,
     'proto udp',
     `dev ${OPENVPN_UDP_DEV}`,
@@ -342,6 +361,11 @@ function writeOpenVPNConfigs() {
   ].join('\n');
   writeFileAtomic(OPENVPN_UDP_CONFIG, udp, 0o600);
   writeFileAtomic(OPENVPN_TCP_CONFIG, tcp, 0o600);
+  if (udpLocal) {
+    console.log(`[vpn-hub] openvpn udp local bind ${udpLocal}`);
+  } else {
+    console.warn('[vpn-hub] fly-global-services did not resolve; openvpn udp bound to wildcard');
+  }
 }
 
 const openvpnChildren = [];
@@ -454,9 +478,11 @@ function parseOpenVPNStatus(path) {
     return entries;
   }
   for (const line of text.split('\n')) {
-    if (!line.startsWith('CLIENT_LIST\t')) continue;
-    const cols = line.split('\t');
-    if (cols.length < 9) continue;
+    if (!line.startsWith('CLIENT_LIST')) continue;
+    // OpenVPN 2.6 writes status v2 as comma-separated rows on Linux; older
+    // builds and some distros emit tab-separated rows, so accept both.
+    const cols = line.split(line.includes('\t') ? '\t' : ',');
+    if (cols.length < 9 || cols[0] !== 'CLIENT_LIST') continue;
     entries.push({
       cn: cols[1],
       virtualAddress: cols[3],
