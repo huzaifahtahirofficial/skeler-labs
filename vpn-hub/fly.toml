@@ -1,4 +1,4 @@
-# Skeler Labs shared WireGuard VPN hub (plan v7).
+# Skeler Labs shared VPN hub (plan v7).
 #
 # Deploy this app in the SkelerSecurity organisation, never in the personal
 # free org:
@@ -9,10 +9,10 @@
 #     VPN_HUB_ENDPOINT=<dedicated-ip>:51820 -a skeler-vpn-hub
 #   fly deploy -c vpn-hub/fly.toml -a skeler-vpn-hub
 #
-# The dedicated IPv4 is required for inbound WireGuard UDP and the raw TCP
-# relay; the shared IPv4 cannot route UDP or arbitrary raw TCP. The hub is the
-# only app that needs a dedicated address. Isolation and the per-session byte
-# quota are enforced in nftables on the hub.
+# The dedicated IPv4 is required for inbound WireGuard UDP, OpenVPN UDP 1194
+# and raw OpenVPN TCP 443; the shared IPv4 cannot route UDP or arbitrary raw
+# TCP. The hub is the only app that needs a dedicated address. Isolation and
+# the per-session byte quota are enforced in nftables on the hub.
 # Optional secret VPN_HUB_PEER_BYTE_QUOTA overrides the default 2 GiB shared
 # quota per session pair (bytes, 1024..1 TiB); traffic is hard-dropped once a
 # session exceeds it.
@@ -26,8 +26,8 @@ primary_region = "fra"
 [env]
   CONTROL_PORT = "8080"
   WG_PORT = "51820"
-  RELAY_PORT = "443"
-  RELAY_PUBLIC_PORT = "443"
+  OPENVPN_UDP_PORT = "1194"
+  OPENVPN_TCP_PORT = "443"
   # VPN_HUB_PEER_BYTE_QUOTA = "2147483648"  # 2 GiB default; set as a secret
 
 [[mounts]]
@@ -36,7 +36,7 @@ primary_region = "fra"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256mb"
+  memory = "512mb"
 
 # Raw WireGuard UDP. The kernel wg0 listener on port 51820 is reached through
 # Fly's public UDP service on the dedicated IPv4.
@@ -47,9 +47,17 @@ primary_region = "fra"
   [[services.ports]]
     port = 51820
 
-# Raw TCP pass-through for the WireGuard-over-TCP relay. No TLS handler: the
-# relay authenticates with its own first-line token and TCP 443 keeps the
-# transport usable on networks that filter UDP and non-443 ports.
+# OpenVPN UDP server for persistent player profiles.
+[[services]]
+  internal_port = 1194
+  protocol = "udp"
+
+  [[services.ports]]
+    port = 1194
+
+# Raw TCP pass-through for the OpenVPN TCP server. No TLS handler: OpenVPN owns
+# the TLS session on 443 itself, so networks that filter UDP and non-443 ports
+# can still carry the tunnel.
 [[services]]
   internal_port = 443
   protocol = "tcp"
@@ -57,7 +65,7 @@ primary_region = "fra"
   [[services.ports]]
     port = 443
 
-# Control API stays HTTPS, moved to 8443 because the raw relay owns TCP 443.
+# Control API stays HTTPS, moved to 8443 because OpenVPN owns TCP 443.
 [[services]]
   internal_port = 8080
   protocol = "tcp"

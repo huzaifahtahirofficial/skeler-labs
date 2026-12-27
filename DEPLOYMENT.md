@@ -197,20 +197,24 @@ slot app. Then clear the override and confirm a new free launch returns
 
 Every hosted lab (the four terminal labs plus all web labs such as `apileak`,
 `authbypass`, `pixelshop`, `filedrop`, `web-exposed-backup` and any future
-catalogue lab) plays HackTheBox-style over one always-on WireGuard hub app,
+catalogue lab) plays HackTheBox-style over one always-on hub app,
 `skeler-vpn-hub`, in the SkelerSecurity organisation. The hub owns
-`10.20.0.0/16` (`wg0` on `10.20.0.1/32`) and serves a plain WireGuard `.conf`
-for the player. The hub forward chain forwards only between each session's lab
-peer and its player peer, so each student only reaches their own lab. Each
-session Machine is a WireGuard client of the hub, and its lab service ports
-listen on `10.20.<slot>.10`, where `<slot>` is the 1-based index of the paid
-slot in `FLY_PAID_LAB_SLOTS`. The paired player peer is `10.20.0.<slot+1>`.
+`10.20.0.0/16` (`wg0` on `10.20.0.1/32`) as the lab transport and runs two
+OpenVPN servers for players: UDP 1194 (`tun1`, `10.21.0.0/16`) and raw TCP 443
+(`tun2`, `10.22.0.0/16`). Each session Machine is a WireGuard client of the hub,
+and its lab service ports listen on `10.20.<slot>.10`, where `<slot>` is the
+1-based index of the paid slot in `FLY_PAID_LAB_SLOTS`. The paired legacy player
+peer is `10.20.0.<slot+1>`, kept only for old session rows.
 
-The player `.conf` sets `AllowedIPs = 10.20.0.0/16`, a split tunnel like
-HackTheBox: only lab traffic routes through WireGuard while normal internet
-stays on the player's default route. Isolation is enforced at the hub, not in
-the `.conf`, so the player cannot use the tunnel to reach other students, the
-hub itself, or the internet.
+Each account gets persistent OpenVPN profiles, like HackTheBox: the hub allocates
+one stable address in each OpenVPN subnet, a client certificate whose CN is the
+account's `playerId`, and CCD entries pinning the addresses. The player imports
+the UDP or TCP `.ovpn` once into OpenVPN Connect and keeps it connected; starting
+any lab simply pairs that account's OpenVPN addresses and session lab IP in the
+hub firewall. The profiles push only `route 10.20.0.0/16`, a split tunnel, so
+normal internet stays on the player's default route. Isolation is enforced at
+the hub, not in the `.ovpn`, so a player cannot reach other students, the hub
+itself, or the internet.
 
 Everything is billed to the SkelerSecurity org only: the hub app, its dedicated
 IPv4, and every paid slot app live there. Hub cost is a fixed SkelerSecurity
@@ -231,22 +235,25 @@ fly deploy -c vpn-hub/fly.toml -a skeler-vpn-hub
 ```
 
 The hub enforces isolation server side in nftables: the forward chain drops
-everything by default and accepts only each session's paired player↔lab IPs;
-the input chain drops all `iifname "wg0"` traffic, so a student or lab can
-never reach the hub itself, another student, or the internet. Each session's
-pair gets a named nftables quota object (`VPN_HUB_PEER_BYTE_QUOTA`, default
-2 GiB — the plan v7 2 GB egress allowance) shared by both directions of the
-pair; once exceeded the kernel rule drops every packet for that session until
-it stops or expires (hard cut-off). `GET /v1/sessions/{id}` reports
-`quotaBytes`, `bytesUsed` and `quotaExceeded`. The lab Machine's own firewall
-also allows egress only to its assigned player peer and the hub UDP port.
+everything by default and accepts only each session's lab IP paired with its
+owning account's OpenVPN addresses (UDP and TCP subnets) and legacy WireGuard
+peer; the input chain drops all `iifname "wg0"`, `tun1` and `tun2` traffic, so a
+student or lab can never reach the hub itself, another student, or the internet.
+Each session's pairs get a named nftables quota object
+(`VPN_HUB_PEER_BYTE_QUOTA`, default 2 GiB — the plan v7 2 GB egress allowance)
+shared by both directions and both transports; once exceeded the kernel rule
+drops every packet for that session until it stops or expires (hard cut-off).
+`GET /v1/sessions/{id}` reports `quotaBytes`, `bytesUsed` and `quotaExceeded`.
+The lab Machine's own firewall also allows egress only to its assigned player
+peers and the hub UDP port.
 
-The dedicated IPv4 is required for inbound WireGuard UDP on port 51820 and the
-raw TCP relay on port 443; shared IPv4 cannot route arbitrary UDP ports. It is
-the only dedicated address in the system — do not allocate dedicated IPv4 to
-slot apps. The relay is raw TCP pass-through on 443 (no Fly TLS handler), so
-the HTTPS control API uses TCP 8443 (`https://skeler-vpn-hub.fly.dev:8443`).
-The hub persists its WireGuard key and session registry on the `vpn_hub_data`
+The dedicated IPv4 is required for inbound WireGuard UDP on port 51820, OpenVPN
+UDP on port 1194 and raw OpenVPN TCP on port 443; shared IPv4 cannot route
+arbitrary UDP ports. It is the only dedicated address in the system — do not
+allocate dedicated IPv4 to slot apps. OpenVPN TCP 443 is raw pass-through (no Fly
+TLS handler), so the HTTPS control API uses TCP 8443
+(`https://skeler-vpn-hub.fly.dev:8443`). The hub persists its WireGuard key,
+session registry, OpenVPN PKI/clients and player registry on the `vpn_hub_data`
 volume.
 
 Then set the same token and URL on the Render API service (or `render.yaml`):
@@ -261,13 +268,16 @@ disabled with `503 vpn_hub_unavailable` instead of failing mid-launch.
 
 At launch the API reserves the slot's addresses (`openlinevpn.Addresses`), calls
 `POST /v1/sessions` on the hub with a per-session TTL (slot TTL + 15-minute
-grace), passes `LAB_WG_IP`, `LAB_WG_PEER`, `LAB_WG_PRIVATE_KEY`,
-`VPN_HUB_PUBLIC_KEY` and `VPN_HUB_ENDPOINT` to the Machine, waits for the hub to
-report the lab WireGuard handshake, and stores the player's `.conf` in
-`lab_sessions.vpn_conf` (migration `050_vpn_conf.sql`). On stop, expiry, failed
-launch or reaper cleanup the API calls `DELETE /v1/sessions/{id}`; the hub also
-expires stale sessions on its own TTL as a backstop and evicts an address if a
-revoke was ever missed.
+grace) and the owning account's `playerId`, passes `LAB_WG_IP`, `LAB_WG_PEER`,
+`LAB_WG_PRIVATE_KEY`, `VPN_HUB_PUBLIC_KEY` and `VPN_HUB_ENDPOINT` to the
+Machine, waits for the hub to report the lab WireGuard handshake, and still
+stores the legacy `.conf` in `lab_sessions.vpn_conf` (migration `050_vpn_conf.sql`)
+for old rows. Signed-in players fetch their persistent profiles from
+`GET /api/vpn/profiles` (`vpnhub.PlayerProfile` → `POST /v1/players/{id}/config`),
+which returns `playerId`, `udpAddress`, `tcpAddress`, `udpConfig` and
+`tcpConfig`. On stop, expiry, failed launch or reaper cleanup the API calls
+`DELETE /v1/sessions/{id}`; the hub also expires stale sessions on its own TTL as
+a backstop and evicts an address if a revoke was ever missed.
 
 #### Readiness gate
 
@@ -284,9 +294,9 @@ cleanly: the Fly Machine is destroyed, the session is marked `failed`
 UI shows a provisioning state with a timer while waiting.
 
 Because every lab Machine lives in the SkelerSecurity org with the hub, it dials
-the hub's private 6PN IPv6 endpoint directly. The older public TCP relay branch
-for the retired personal org is no longer used by the API; neither path changes
-the player `.conf`.
+the hub's private 6PN IPv6 endpoint directly. The retired public TCP relay branch
+for the old personal org is no longer used by the API, and player access no
+longer uses a per-session WireGuard config.
 
 The Machine bootstrap is chosen per lab (`openlinevpn.Spec`): `openline` uses the
 stock node image + `init.sh`, the three multi-service labs use
@@ -294,30 +304,32 @@ stock node image + `init.sh`, the three multi-service labs use
 on both Debian and Alpine images, installs `wireguard-tools`/`nftables`, starts
 `/app/entrypoint.sh` or `/usr/local/bin/lab-entrypoint.sh` with only sanitized
 env, drops the app to the `lab` user when present, allows only port 8080 over
-`wg0`, and blocks egress except to the session's player peer and hub UDP port.
+`wg0`, allows egress only to the session's assigned peers, the `10.21.0.0/16`
+and `10.22.0.0/16` player subnets routed over `wg0`, and hub UDP.
 Lab images must therefore run as root at start (no `USER lab` in the Dockerfile)
 so the bootstrap can configure `wg0` and nftables; rebuild the lab images with
 the Deploy Labs workflow after changing a Dockerfile or bootstrap.
 
-Player instructions: while a session is running, the lab page's **Download
-WireGuard config** button saves `skeler-<slug>.conf` and shows a single primary
-target IP, `10.20.<slot>.10`. The public `sslip.io` edge name is hidden for
-WireGuard labs because nftables drops non-`wg0` input, so there is no public-edge
-**Open Terminal** button for them; only the `.conf` download and the tunnel
-target are offered. The API clears `vpnConf` as soon as the session is no longer
-running.
+Player instructions: the lab page's **Skeler VPN profile** block downloads
+`skeler-vpn-udp.ovpn` (port 1194) or `skeler-vpn-tcp.ovpn` (port 443) from
+`/api/vpn/profiles`, and the running panel shows one target IP,
+`10.20.<slot>.10`, with a tunnel chip. The public `sslip.io` edge name is hidden
+for VPN labs because nftables drops non-`wg0` input, so there is no public-edge
+**Open Terminal** button for them. The API clears `vpnHealth`/`vpnConf` as soon
+as the session is no longer running.
 
-1. Import the `.conf` into any WireGuard client and connect (only
-   `10.20.0.0/16` routes through the tunnel).
+1. Import `skeler-vpn-udp.ovpn` (or the TCP profile) once into OpenVPN Connect
+   and connect (only `10.20.0.0/16` routes through the tunnel). Keep it connected
+   across labs; the same profile works for every session on the account.
 2. OpenLine: `telnet 10.20.<slot>.10 2323`, sign in as `operator` / `operator`.
 3. AnonDrop: `ftp 10.20.<slot>.10 2121` (anonymous) or `http://10.20.<slot>.10:8080`.
 4. MemoryLeak: `redis-cli -h 10.20.<slot>.10 -p 6379` or `http://10.20.<slot>.10:8080`.
 5. Lightsaber: `http://10.20.<slot>.10:8080` (services 22, 2222, 9000, 9100 are
-   also reachable over the WireGuard address).
+   also reachable over the tunnel address).
 6. Every other lab: `nmap -sT -p- 10.20.<slot>.10` and start with
    `http://10.20.<slot>.10:8080`.
-   All service ports are reachable only over the WireGuard address and only from
-   the player's own peer; the hub forward chain drops every other pair.
+   All service ports are reachable only over the tunnel and only from the
+   account's own profiles; the hub forward chain drops every other pair.
 
 Consequences for the paid org:
 
@@ -325,11 +337,11 @@ Consequences for the paid org:
   the hub app, not to any slot. Shared IPv4 and IPv6 do not create per-app
   charges; `scripts/create-paid-slots.sh` allocates only shared v4 + v6 and
   fails if a dedicated v4 appears.
-- Fixed hosting with Vercel Free: hub 256 MB `fra` $2.53 + dedicated IPv4
+- Fixed hosting with Vercel Free: hub 512 MB `fra` ~$4.00 + dedicated IPv4
   $2.00 + hub volume ~$0.15 + paid database $6.00 + domain amortised $0.90 +
-  Vercel Free $0 = **~$11.58/month (~PKR 3,210)**, so break-even drops from
-  ~15 paying users to **~6 paying users**. If Vercel Pro ($20) is added later,
-  fixed hosting returns to **~$31.58/month** and break-even to ~15. Machine
+  Vercel Free $0 = **~$13.05/month (~PKR 3,620)**, so break-even drops from
+  ~15 paying users to **~7 paying users**. If Vercel Pro ($20) is added later,
+  fixed hosting returns to **~$33.05/month** and break-even to ~16. Machine
   hours flow through `FLY_PAID_MONTHLY_POOL_HOURS`.
 - Keep `FLY_PAID_LAB_SLOTS` around 50 slot apps, but size **advertised
   concurrency** to `PAID_MAX_CONCURRENT_SESSIONS` (23 while the Fly org machine
@@ -408,32 +420,38 @@ Then test one paid session:
 Then verify the shared VPN hub and a VPN lab:
 
 1. `curl -fsS https://skeler-vpn-hub.fly.dev:8443/healthz` should report
-   `status: ok` and `endpointConfigured: true`.
-2. Start `openline` as a paid account (or as a free account with the event
+   `status: ok`, `endpointConfigured: true` and a `players` count.
+2. Signed in as a paid account, `GET /api/vpn/profiles` should return `playerId`
+   plus UDP and TCP `.ovpn` strings (`Cache-Control: no-store`), and the lab page
+   shows **UDP profile · port 1194** and **TCP profile · port 443** without any
+   per-session WireGuard download.
+3. Start `openline` as a paid account (or as a free account with the event
    override active). The response should be `running`, with `internalIp`
-   `10.20.<slot>.10`, `url` empty, and `vpnConf` populated. The lab page offers
-   **Download WireGuard config** instead of **Open Terminal**.
-3. Import `skeler-openline.conf` into a WireGuard client, connect, and run
-   `telnet 10.20.<slot>.10 2323`; sign in as `operator` / `operator` and read
-   the flag. Submit it on the lab page.
-4. Confirm isolation: a second VPN session gets a different lab address
+   `10.20.<slot>.10`, `url` empty, and empty legacy `relayEndpoint`/`relayToken`.
+4. Import `skeler-vpn-udp.ovpn` into OpenVPN Connect, connect, confirm the lab
+   page chip flips to **Connected**, then run `telnet 10.20.<slot>.10 2323`;
+   sign in as `operator` / `operator` and read the flag. Submit it on the lab
+   page.
+5. Repeat over the TCP profile on port 443 (deactivate UDP first or connect on
+   another device) to confirm the fallback transport reaches the same target.
+6. Confirm isolation: a second VPN session gets a different lab address
    (`10.20.<next>.10`) and cannot reach the first lab's address. From the
-   first session confirm `10.20.0.1`, the hub control port and the internet
-   are unreachable (`ping 10.20.0.1` and `curl example.com` fail), and from
-   the lab Machine confirm only the assigned player peer (`LAB_WG_PEER`) is
-   reachable for a reverse shell.
-5. Confirm the per-session quota: `GET /v1/sessions/{id}` on the hub reports
+   player confirm `10.20.0.1`, the hub control port and the internet are
+   unreachable (`ping 10.20.0.1` and `curl example.com` fail), and from the lab
+   Machine confirm only the assigned peers are reachable for a reverse shell.
+7. Confirm the per-session quota: `GET /v1/sessions/{id}` on the hub reports
    `quotaBytes`, `bytesUsed` and `quotaExceeded`, and with a low
    `VPN_HUB_PEER_BYTE_QUOTA` test limit traffic hard-drops once the quota is
    exceeded.
-6. Stop the first session and confirm the Machine disappears from
-   `fly machines list -a <slot>`, the hub `/healthz` session count drops, and
-   the next session can reuse that slot address.
-7. Repeat on `lightsaber` to confirm the heavy 512 MB lab starts on the hub
+8. Stop the first session and confirm the Machine disappears from
+   `fly machines list -a <slot>`, the hub `/healthz` session count drops, and the
+   next session can reuse that slot address. The OpenVPN client can stay
+   connected across the stop/start.
+9. Repeat on `lightsaber` to confirm the heavy 512 MB lab starts on the hub
    path. Let one session expire (or stop it) and confirm the reaper/API revoke
    removes its hub peer.
-8. Confirm billing stays on the SkelerSecurity org: every launch uses
-   `skeler-paid-slot-N`, and the hub itself is the only dedicated-IPv4 app.
+10. Confirm billing stays on the SkelerSecurity org: every launch uses
+    `skeler-paid-slot-N`, and the hub itself is the only dedicated-IPv4 app.
 
 ## Updating the lab image
 
@@ -457,7 +475,8 @@ These are deliberate and should not be "simplified":
   upgrade prompt unless an admin event override is active.
 - **No dedicated IPv4 on slot apps.** Dedicated IPv4 is paid. Slots get
   `shared_v4` and `v6` only. The single exception is the shared VPN hub
-  (`skeler-vpn-hub`), which needs one dedicated IPv4 for inbound WireGuard UDP.
+  (`skeler-vpn-hub`), which needs one dedicated IPv4 for inbound WireGuard UDP,
+  OpenVPN UDP 1194 and OpenVPN TCP 443.
 - **No always-on deploy Machines.** The workflow only builds and pushes images;
   it never runs `fly deploy`. The API creates one short-lived Machine per
   session, and the paid pool uses 512 MB machines.
@@ -483,16 +502,16 @@ Keep this short checklist next to the event:
    the time-boxed **Event override**; it expires on its own at the timestamp.
 3. **Readiness check.** Start one paid/admin session and confirm it stays
    provisioning until the lab service and firewall are ready, then flips to
-   `running` with a `.conf`. A failed launch must end `failed` with the machine
+   `running` with a target IP. A failed launch must end `failed` with the machine
    destroyed and hub peer revoked — never a running session pointed at a dead
    lab.
-4. **ISP matrix (deferred for now).** Before selling seats, test PTCL, Zong,
-   Jazz and StormFiber/Nayatel player→hub WireGuard UDP (51820) handshake, data
-   flow, packet loss and time-to-connect, plus UK/Saudi latency to `fra`. If UDP
-   loss persists, plan the TCP relay fallback (raw TCP 443) without changing default
-   routing until measured.
-5. **One `.conf` end-to-end.** Download `skeler-<slug>.conf` from the lab page,
-   import it, connect, confirm the UI shows only `10.20.<slot>.10` (no
+4. **ISP matrix.** Before selling seats, test PTCL, Zong, Jazz and
+   StormFiber/Nayatel with both Skeler VPN profiles: UDP 1194 and TCP 443
+   handshake, data flow, packet loss and time-to-connect, plus UK/Saudi latency
+   to `fra`.
+5. **One profile end-to-end.** Download `skeler-vpn-udp.ovpn` (and the TCP
+   profile) from the lab page once, import into OpenVPN Connect, keep it
+   connected, start a lab, confirm the UI shows only `10.20.<slot>.10` (no
    `sslip.io`, no public **Open Terminal**), reach the lab service and submit
    the flag.
 6. **Teardown.** Stop every test session and confirm `fly machines list` on the
@@ -549,3 +568,13 @@ attached, and `VPN_HUB_ENDPOINT` matches that address on port 51820.
 `vpn tunnel did not become ready` also covers a lab whose service never became
 ready before the handshake deadline; the launch destroys the machine, marks the
 session failed and revokes the hub peer.
+
+**OpenVPN profile download fails or the client never connects**
+`GET /api/vpn/profiles` returns `502 vpn_profile_unavailable` when the hub
+cannot issue profiles. Check `fly logs -a skeler-vpn-hub` for `openvpn-udp` /
+`openvpn-tcp` startup lines and `[vpn-hub] player profile issued`; the hub
+container must be able to create `/dev/net/tun` and reach `/data/openvpn`.
+Confirm the dedicated IPv4 answers UDP 1194 and TCP 443, and that the player is
+connected to the profile matching their network (UDP first, TCP 443 fallback).
+The tunnel chip flips to **Connected** only while the account's certificate CN
+appears in the OpenVPN status files.

@@ -7932,8 +7932,9 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 /* Start-lab provisioning state */
 .runtime-provision { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin: 12px 0 0; }
-.runtime-relay { display: grid; gap: 7px; margin: 4px 0 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
-.runtime-relay-label { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.runtime-vpn { display: grid; gap: 7px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.runtime-vpn-label { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.runtime-vpn .btn { margin-top: 0; }
 .runtime-provision-label { color: var(--muted); font-size: 12px; }
 .runtime-provision-clock { color: var(--white); font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.02em; }
 .runtime-provision-bar { position: relative; grid-column: 1 / -1; height: 3px; overflow: hidden; border-radius: 999px; background: var(--surface-3); }

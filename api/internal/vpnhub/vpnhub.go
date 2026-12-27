@@ -73,7 +73,19 @@ type RegisterRequest struct {
 	Slug       string `json:"slug"`
 	LabIP      string `json:"labIp"`
 	PeerIP     string `json:"peerIp"`
+	PlayerID   string `json:"playerId"`
 	TTLSeconds int    `json:"ttlSeconds"`
+}
+
+// PlayerProfile is the account's persistent OpenVPN identity and profiles.
+// UDPConfig and TCPConfig carry private key material and must never be logged
+// or stored in plain logs.
+type PlayerProfile struct {
+	PlayerID   string `json:"playerId"`
+	UDPAddress string `json:"udpAddress"`
+	TCPAddress string `json:"tcpAddress"`
+	UDPConfig  string `json:"udpConfig"`
+	TCPConfig  string `json:"tcpConfig"`
 }
 
 // Session is the hub's registration response. LabPrivateKey and PlayerConfig
@@ -214,6 +226,39 @@ func (c *Client) SessionStatus(ctx context.Context, sessionID string) (Status, e
 	var out Status
 	if err := decodeJSON(resp.Body, &out); err != nil {
 		return Status{}, fmt.Errorf("vpnhub: decode status: %w", err)
+	}
+	return out, nil
+}
+
+// PlayerProfile returns the account's persistent OpenVPN identity and both
+// profiles. The hub allocates the identity on first use, so this is safe to
+// call before the account starts any lab.
+func (c *Client) PlayerProfile(ctx context.Context, playerID string) (PlayerProfile, error) {
+	if !c.Enabled() {
+		return PlayerProfile{}, ErrNotConfigured
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		c.baseURL+"/v1/players/"+url.PathEscape(playerID)+"/config", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return PlayerProfile{}, fmt.Errorf("vpnhub: build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+c.token)
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		return PlayerProfile{}, fmt.Errorf("vpnhub: player profile: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return PlayerProfile{}, decodeAPIError(resp)
+	}
+	var out PlayerProfile
+	if err := decodeJSON(resp.Body, &out); err != nil {
+		return PlayerProfile{}, fmt.Errorf("vpnhub: decode player profile: %w", err)
+	}
+	if out.PlayerID == "" || out.UDPAddress == "" || out.TCPAddress == "" ||
+		out.UDPConfig == "" || out.TCPConfig == "" {
+		return PlayerProfile{}, errors.New("vpnhub: incomplete player profile response")
 	}
 	return out, nil
 }

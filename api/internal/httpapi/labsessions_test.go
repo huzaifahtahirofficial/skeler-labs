@@ -456,11 +456,13 @@ func (f *fakeLaunchStore) MarkLabSessionRunning(_ context.Context, _ string, run
 }
 
 type fakeVPNServer struct {
-	server   *httptest.Server
-	mu       sync.Mutex
-	polls    int
-	revoked  []string
-	register int
+	server       *httptest.Server
+	mu           sync.Mutex
+	polls        int
+	revoked      []string
+	register     int
+	lastRegister vpnhub.RegisterRequest
+	lastPlayerID string
 }
 
 func newFakeVPNServer(t *testing.T, statusFn func(poll int) vpnhub.Status) *fakeVPNServer {
@@ -478,6 +480,7 @@ func newFakeVPNServer(t *testing.T, statusFn func(poll int) vpnhub.Status) *fake
 			}
 			f.mu.Lock()
 			f.register++
+			f.lastRegister = req
 			f.mu.Unlock()
 			_ = json.NewEncoder(w).Encode(vpnhub.Session{
 				SessionID:          req.SessionID,
@@ -487,10 +490,20 @@ func newFakeVPNServer(t *testing.T, statusFn func(poll int) vpnhub.Status) *fake
 				HubPublicKey:       "hub-public-key",
 				Endpoint:           "66.51.126.58:51820",
 				LabPrivateEndpoint: "[fdaa:0:1::2]:51820",
-				RelayEndpoint:      "66.51.126.58:443",
-				RelayToken:         "0123456789abcdef0123456789abcdef0123456789abcdef",
 				PlayerConfig:       "[Interface]\nPrivateKey = player\nAddress = " + req.PeerIP + "/32\nMTU = 1200\n\n[Peer]\nPublicKey = hub-public-key\nAllowedIPs = 10.20.0.0/16\nEndpoint = 66.51.126.58:51820\nPersistentKeepalive = 25\n",
 				ExpiresAt:          time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+			})
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/players/") && strings.HasSuffix(r.URL.Path, "/config"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/players/"), "/config")
+			f.mu.Lock()
+			f.lastPlayerID = id
+			f.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(vpnhub.PlayerProfile{
+				PlayerID:   id,
+				UDPAddress: "10.21.1.2",
+				TCPAddress: "10.22.1.2",
+				UDPConfig:  "client\ndev tun\nproto udp\n",
+				TCPConfig:  "client\ndev tun\nproto tcp\n",
 			})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/sessions/"):
 			f.mu.Lock()
@@ -510,6 +523,18 @@ func newFakeVPNServer(t *testing.T, statusFn func(poll int) vpnhub.Status) *fake
 	}))
 	t.Cleanup(f.server.Close)
 	return f
+}
+
+func (f *fakeVPNServer) registeredRequest() vpnhub.RegisterRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastRegister
+}
+
+func (f *fakeVPNServer) playerID() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastPlayerID
 }
 
 func (f *fakeVPNServer) pollCount() int {
@@ -664,11 +689,11 @@ func TestLaunchMarksRunningOnlyAfterLabHandshake(t *testing.T) {
 	if st.runningRun.VPNConf == "" {
 		t.Fatal("running session lost its WireGuard config")
 	}
-	if !strings.Contains(st.runningRun.VPNRelayConf, "Endpoint = 127.0.0.1:51920") {
-		t.Fatalf("relay config = %q", st.runningRun.VPNRelayConf)
+	if st.runningRun.VPNRelayConf != "" || st.runningRun.VPNRelayEndpoint != "" || st.runningRun.VPNRelayToken != "" {
+		t.Fatalf("running session stored legacy relay fields: %+v", st.runningRun)
 	}
-	if st.runningRun.VPNRelayEndpoint != "66.51.126.58:443" || st.runningRun.VPNRelayToken == "" {
-		t.Fatalf("relay identity = %q token=%q", st.runningRun.VPNRelayEndpoint, st.runningRun.VPNRelayToken)
+	if got := hub.registeredRequest(); got.PlayerID != st.session.UserID {
+		t.Fatalf("hub register playerId = %q, want %q", got.PlayerID, st.session.UserID)
 	}
 	if got := hub.pollCount(); got < 2 {
 		t.Fatalf("launch marked running after %d hub polls, want handshake wait", got)
@@ -741,25 +766,25 @@ func TestLaunchFailsCleanlyWhenLabNeverBecomesReady(t *testing.T) {
 }
 
 func TestVPNHealthFromStatusMapping(t *testing.T) {
-	health, degraded := vpnHealthFromStatus(vpnhub.Status{Active: true, PeerSeen: true, PeerAlive: true}, nil)
-	if degraded || health.State != "connected" || !health.PeerAlive {
-		t.Fatalf("connected mapping = %+v degraded=%v", health, degraded)
+	health := vpnHealthFromStatus(vpnhub.Status{Active: true, PeerSeen: true, PeerAlive: true}, nil)
+	if health.State != "connected" || !health.PeerAlive {
+		t.Fatalf("connected mapping = %+v", health)
 	}
-	health, degraded = vpnHealthFromStatus(vpnhub.Status{Active: true, PeerHandshake: true, PeerSeen: true, PeerAlive: false, PeerLastRxSeconds: 95}, nil)
-	if !degraded || health.State != "degraded" || !health.PeerSeen {
-		t.Fatalf("degraded mapping = %+v degraded=%v", health, degraded)
+	health = vpnHealthFromStatus(vpnhub.Status{Active: true, PeerHandshake: true, PeerSeen: true, PeerAlive: false, PeerLastRxSeconds: -1}, nil)
+	if health.State != "waiting" || health.PeerAlive {
+		t.Fatalf("waiting mapping = %+v", health)
 	}
-	health, degraded = vpnHealthFromStatus(vpnhub.Status{Active: true}, nil)
-	if degraded || health.State != "waiting" || health.PeerSeen {
-		t.Fatalf("waiting mapping = %+v degraded=%v", health, degraded)
+	health = vpnHealthFromStatus(vpnhub.Status{Active: true}, nil)
+	if health.State != "waiting" || health.PeerSeen {
+		t.Fatalf("idle mapping = %+v", health)
 	}
-	health, degraded = vpnHealthFromStatus(vpnhub.Status{}, context.DeadlineExceeded)
-	if degraded || health.State != "unknown" {
-		t.Fatalf("error mapping = %+v degraded=%v", health, degraded)
+	health = vpnHealthFromStatus(vpnhub.Status{}, context.DeadlineExceeded)
+	if health.State != "unknown" {
+		t.Fatalf("error mapping = %+v", health)
 	}
-	health, degraded = vpnHealthFromStatus(vpnhub.Status{Active: false}, nil)
-	if degraded || health.State != "unknown" {
-		t.Fatalf("inactive mapping = %+v degraded=%v", health, degraded)
+	health = vpnHealthFromStatus(vpnhub.Status{Active: false}, nil)
+	if health.State != "unknown" {
+		t.Fatalf("inactive mapping = %+v", health)
 	}
 }
 
@@ -814,7 +839,7 @@ func TestWriteLabSessionAddsTransportAndRelayPayload(t *testing.T) {
 	}
 }
 
-func TestAttachVPNHealthSwitchesDegradedSessionToRelay(t *testing.T) {
+func TestAttachVPNHealthReportsOpenVPNPlayerConnected(t *testing.T) {
 	hub := newFakeVPNServer(t, func(int) vpnhub.Status {
 		return vpnhub.Status{
 			SessionID:         "11111111-2222-3333-4444-555555555555",
@@ -822,8 +847,8 @@ func TestAttachVPNHealthSwitchesDegradedSessionToRelay(t *testing.T) {
 			LabHandshake:      true,
 			PeerHandshake:     true,
 			PeerSeen:          true,
-			PeerAlive:         false,
-			PeerLastRxSeconds: 95,
+			PeerAlive:         true,
+			PeerLastRxSeconds: 0,
 			BytesUsed:         536,
 			QuotaBytes:        1048576,
 		}
@@ -836,17 +861,14 @@ func TestAttachVPNHealthSwitchesDegradedSessionToRelay(t *testing.T) {
 		}),
 	}
 	session := store.LabSession{
-		ID:               "11111111-2222-3333-4444-555555555555",
-		Slug:             "anondrop",
-		Provider:         config.ProviderFlyPaid,
-		SlotApp:          "skeler-paid-slot-1",
-		Status:           "running",
-		VPNConf:          "[Interface]\nPrivateKey = player\n",
-		VPNRelayConf:     "[Interface]\nPrivateKey = player\n\n[Peer]\nEndpoint = 127.0.0.1:51920\n",
-		VPNRelayEndpoint: "66.51.126.58:443",
-		VPNRelayToken:    "0123456789abcdef0123456789abcdef0123456789abcdef",
+		ID:       "11111111-2222-3333-4444-555555555555",
+		Slug:     "anondrop",
+		Provider: config.ProviderFlyPaid,
+		SlotApp:  "skeler-paid-slot-1",
+		Status:   "running",
+		VPNConf:  "[Interface]\nPrivateKey = player\n",
 	}
-	api.attachVPNHealth(context.Background(), &session, "127.0.0.1")
+	api.attachVPNHealth(context.Background(), &session)
 
 	rec := httptest.NewRecorder()
 	api.writeLabSession(rec, session)
@@ -854,14 +876,14 @@ func TestAttachVPNHealthSwitchesDegradedSessionToRelay(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode payload: %v", err)
 	}
-	if payload.Session.Transport != "tcp_relay" {
-		t.Fatalf("transport = %q, want tcp_relay", payload.Session.Transport)
+	if payload.Session.Transport != "udp" {
+		t.Fatalf("transport = %q, want udp", payload.Session.Transport)
 	}
-	if payload.Session.VPNHealth == nil || payload.Session.VPNHealth.State != "degraded" {
+	if payload.Session.VPNHealth == nil || payload.Session.VPNHealth.State != "connected" {
 		t.Fatalf("health = %+v", payload.Session.VPNHealth)
 	}
-	if payload.Session.VPNRelay == nil {
-		t.Fatal("relay payload missing on degraded session")
+	if payload.Session.VPNRelay != nil {
+		t.Fatalf("new sessions must not carry a relay payload: %+v", payload.Session.VPNRelay)
 	}
 }
 

@@ -26,8 +26,6 @@
   let lab = null;
   let runtimeTimer = 0;
   let provisionTimer = 0;
-  let runtimeVPNConf = "";
-  let runtimeVPNRelay = null;
 
   function renderDescription(text) {
     const blocks = String(text || "").trim().split(/\n\s*\n/);
@@ -544,7 +542,14 @@
           '<span class="gate-icon">' + S.icon("terminal") + "</span>" +
           "<div><strong>Disposable environment</strong><span data-runtime-state>Not started</span></div>" +
         "</div>" +
-        "<p>One isolated target per operator, reachable over your own WireGuard tunnel like a HackTheBox machine. Only the 10.20.0.0/16 lab network routes through the tunnel, and the proof is rebuilt for every session. The machine shuts down automatically when the timer ends.</p>" +
+        "<p>One isolated target per operator on the 10.20.0.0/16 lab network, played through your own Skeler VPN profile like a HackTheBox machine. Download and import a profile into OpenVPN Connect once, keep the tunnel connected, then start any lab and attack its target IP. The machine shuts down automatically when the timer ends.</p>" +
+        '<div class="runtime-vpn">' +
+          '<span class="runtime-vpn-label">Skeler VPN profile — import once into OpenVPN Connect. Use TCP if your network blocks UDP.</span>' +
+          '<button class="btn btn-ghost btn-block" type="button" data-download-vpn-profile="udp">' +
+            S.icon("download") + "UDP profile · port 1194</button>" +
+          '<button class="btn btn-ghost btn-block" type="button" data-download-vpn-profile="tcp">' +
+            S.icon("download") + "TCP profile · port 443</button>" +
+        "</div>" +
         '<div class="access-rows" data-runtime-rows hidden></div>' +
         '<div data-runtime-actions>' + runtimeStartButton() + "</div>" +
         '<div class="form-msg" data-runtime-msg role="status"></div>' +
@@ -606,8 +611,6 @@
     // Every render starts without the counter; only the starting state below
     // restarts it, so running/failed panels never keep ticking.
     stopProvisionClock();
-    runtimeVPNConf = "";
-    runtimeVPNRelay = null;
 
     const status = String(session.status || "");
     const wireGuard = runtimeIsWireGuard(session);
@@ -654,20 +657,14 @@
         rows += row("Host", S.escape(session.prettyHost));
       }
       if (session.expiresAt) rows += row("Expires", S.escape(runtimeClock(session.expiresAt)));
-      if (session.vpnConf) {
-        runtimeVPNConf = session.vpnConf;
-        runtimeVPNRelay = session.vpnRelay && session.vpnRelay.config ? session.vpnRelay : null;
-        const relay = runtimeVPNRelay;
+      if (wireGuard) {
         const health = session.vpnHealth || null;
         const healthState = health ? String(health.state || "") : "";
-        const degraded = healthState === "degraded" || session.transport === "tcp_relay";
         let tunnelChip = "";
         if (healthState === "connected") {
           tunnelChip = '<span class="chip good">Connected</span>';
-        } else if (healthState === "degraded") {
-          tunnelChip = '<span class="chip hot">UDP stalled</span>';
         } else if (healthState === "waiting") {
-          tunnelChip = '<span class="chip">Waiting for your client</span>';
+          tunnelChip = '<span class="chip">Waiting for Skeler VPN</span>';
         } else if (healthState === "unknown") {
           tunnelChip = '<span class="chip">Status unknown</span>';
         }
@@ -681,49 +678,15 @@
         } else if (session.labSlug === "memoryleak") {
           nextStep = "run redis-cli -h " + target + " -p 6379 or open http://" + target + ":8080";
         }
-        const isWindows = /Windows/i.test(navigator.userAgent || "");
-        const relayExt = isWindows ? ".cmd" : ".py";
-        const helperHow = isWindows
-          ? "double-click the relay helper (.cmd) and keep its window open"
-          : "run the relay helper and keep its window open";
-        const relayButtons = relay
-          ? '<div class="runtime-relay">' +
-              '<span class="runtime-relay-label">' +
-                (degraded
-                  ? "TCP relay fallback: deactivate the plain tunnel, " + helperHow + ", then import the relay config."
-                  : "UDP not flowing on your network? Deactivate the plain tunnel, " + helperHow + ", then import the relay config.") +
-              "</span>" +
-              '<button class="btn ' + (degraded ? "btn-primary" : "btn-ghost") + ' btn-block" type="button" data-download-relay-helper>' +
-                S.icon("download") + "1. Relay helper (" + relayExt + ")</button>" +
-              '<button class="btn ' + (degraded ? "btn-primary" : "btn-ghost") + ' btn-block" type="button" data-download-vpn-relay>' +
-                S.icon("download") + "2. TCP relay config</button>" +
-            "</div>"
-          : "";
-        if (degraded) {
-          actions =
-            '<button class="btn btn-ghost btn-block" type="button" data-download-vpn>' +
-              S.icon("download") + "Download UDP WireGuard config</button>" +
-            relayButtons +
-            '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
-          message = relay
-            ? "Your WireGuard handshake reached the hub but lab traffic stopped — UDP looks blocked on this network. Switch to the TCP relay: deactivate the plain tunnel, " +
-              helperHow + ", then import the TCP relay config."
-            : "Your WireGuard handshake reached the hub but lab traffic stopped — UDP looks blocked on this network. The TCP relay is not available for this session; stop it and start a fresh one.";
-          kind = "warn";
-        } else {
-          actions =
-            '<button class="btn btn-primary btn-block" type="button" data-download-vpn>' +
-              S.icon("download") + "Download WireGuard config</button>" +
-            relayButtons +
-            '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
-          message = "Import the WireGuard config, connect, then attack " + target + " (" + nextStep +
-            "). Only 10.20.0.0/16 routes through the lab tunnel. Submit the flag below.";
-          kind = "ok";
-        }
-      } else if (wireGuard) {
         actions = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
-        message = "This lab is reachable only through WireGuard. Refresh in a few seconds to fetch the tunnel config.";
-        kind = "ok";
+        if (healthState === "connected") {
+          message = "Skeler VPN is connected. Attack " + target + " (" + nextStep + "). Submit the flag below.";
+          kind = "ok";
+        } else {
+          message = "Connect Skeler VPN with your profile above, then attack " + target + " (" + nextStep +
+            "). Submit the flag below.";
+          kind = "warn";
+        }
       } else {
         actions =
           '<a class="btn btn-primary btn-block" href="' + S.escape(session.url) + '" target="_blank" rel="noopener noreferrer">' +
@@ -782,7 +745,7 @@
     if (session.status === "queued" || session.status === "starting" || session.status === "running") {
       if (runtimeExpired(session)) {
         view = Object.assign({}, session, {
-          status: "expired", url: "", vpnConf: "", transport: "", vpnRelay: null, vpnHealth: null,
+          status: "expired", url: "", vpnConf: "", vpnHealth: null,
         });
       }
       if (view.status === "expired") forgetRuntime(lab.slug);
@@ -793,8 +756,8 @@
     renderRuntime(panel, view, payload);
     if (view.status === "queued" || view.status === "starting") {
       scheduleRuntimeRefresh(lab, panel, session.id, 3000);
-    } else if (view.status === "running" && view.vpnConf) {
-      // Poll slow enough to be free, fast enough to notice a stalled UDP path.
+    } else if (view.status === "running" && runtimeIsWireGuard(session)) {
+      // Poll slow enough to be free, fast enough to notice the VPN client connecting.
       scheduleRuntimeRefresh(lab, panel, session.id, 15000);
     }
   }
@@ -898,70 +861,22 @@
     window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
-  function downloadVPNConf(labSlug, transport) {
-    if (transport === "tcp_relay") {
-      if (!runtimeVPNRelay) {
-        S.toast("The TCP relay config is not available for this session.", "warn");
-        return;
-      }
-      saveTextFile("skeler-" + labSlug + "-relay.conf", runtimeVPNRelay.config);
-      S.toast("TCP relay config downloaded. Deactivate the plain tunnel, then activate this tunnel.", "ok");
-      return;
-    }
-    if (!runtimeVPNConf) {
-      S.toast("The WireGuard config is no longer available.", "warn");
-      return;
-    }
-    saveTextFile("skeler-" + labSlug + ".conf", runtimeVPNConf);
-    S.toast("WireGuard config downloaded.", "ok");
-  }
-
-  function windowsRelayLauncher(psText) {
-    // Downloaded .ps1 files carry Mark-of-the-Web and are blocked by the
-    // default RemoteSigned policy. A .cmd wrapper runs the same PowerShell
-    // payload through ScriptBlock.Create, which is not policy-gated, and keeps
-    // the window open on errors.
-    const header = [
-      "@echo off",
-      "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$t=[IO.File]::ReadAllText('%~f0'); $i=$t.LastIndexOf('#__SKELER_PS__'); if($i -lt 0){exit 1}; & ([ScriptBlock]::Create($t.Substring($i+14)))\"",
-      "echo.",
-      "pause",
-      "exit /b",
-      "#__SKELER_PS__",
-    ].join("\r\n");
-    return header + "\r\n" + psText;
-  }
-
-  async function downloadRelayHelper(labSlug) {
-    if (!runtimeVPNRelay) {
-      S.toast("The TCP relay is not available for this session.", "warn");
-      return;
-    }
-    const relay = runtimeVPNRelay;
-    const isWindows = /Windows/i.test(navigator.userAgent || "");
-    const file = isWindows ? "skeler-relay-windows.ps1" : "skeler-relay-unix.py";
+  async function downloadVPNProfile(button, transport) {
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.textContent = "Preparing…";
     try {
-      const response = await fetch("/assets/downloads/" + file, { cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      let text = await response.text();
-      const replacements = {
-        "__LOCAL_PORT__": String(relay.localPort || 51920),
-        "__RELAY_ENDPOINT__": relay.endpoint || "",
-        "__SESSION_ID__": relay.sessionId || "",
-        "__RELAY_TOKEN__": relay.token || "",
-      };
-      Object.keys(replacements).forEach(function (token) {
-        text = text.split(token).join(replacements[token]);
-      });
-      if (isWindows) {
-        saveTextFile("skeler-" + labSlug + "-relay-windows.cmd", windowsRelayLauncher(text));
-        S.toast("Relay helper downloaded. Double-click the .cmd and keep its window open, then import the TCP relay config.", "ok");
-      } else {
-        saveTextFile("skeler-" + labSlug + "-relay-unix.py", text);
-        S.toast("Relay helper downloaded. Run it with python3 and keep it open, then import the TCP relay config.", "ok");
-      }
+      const profile = await S.api("/api/vpn/profiles");
+      const config = transport === "tcp" ? profile.tcpConfig : profile.udpConfig;
+      if (!config) throw new Error("The VPN profile is not available yet.");
+      saveTextFile("skeler-vpn-" + transport + ".ovpn", config);
+      S.toast("Skeler VPN " + transport.toUpperCase() + " profile downloaded. Import it into OpenVPN Connect and connect.", "ok");
     } catch (err) {
-      S.toast("Could not download the relay helper. Try again.", "warn");
+      S.toast((err && err.message) || "Could not download the VPN profile.", "warn");
+    } finally {
+      button.disabled = false;
+      button.innerHTML = original;
+      S.icons(button);
     }
   }
 
@@ -980,22 +895,10 @@
         startRuntime(lab, panel);
         return;
       }
-      const vpn = event.target.closest("[data-download-vpn]");
-      if (vpn) {
+      const profile = event.target.closest("[data-download-vpn-profile]");
+      if (profile && !profile.disabled) {
         event.preventDefault();
-        downloadVPNConf(lab.slug, "udp");
-        return;
-      }
-      const relayConf = event.target.closest("[data-download-vpn-relay]");
-      if (relayConf) {
-        event.preventDefault();
-        downloadVPNConf(lab.slug, "tcp_relay");
-        return;
-      }
-      const relayHelper = event.target.closest("[data-download-relay-helper]");
-      if (relayHelper) {
-        event.preventDefault();
-        downloadRelayHelper(lab.slug);
+        downloadVPNProfile(profile, profile.getAttribute("data-download-vpn-profile"));
         return;
       }
       const stop = event.target.closest("[data-stop-lab]");

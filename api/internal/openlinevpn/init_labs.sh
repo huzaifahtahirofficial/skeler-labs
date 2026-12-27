@@ -94,7 +94,7 @@ MTU = 1200
 
 [Peer]
 PublicKey = ${VPN_HUB_PUBLIC_KEY}
-AllowedIPs = ${LAB_WG_PEER}/32
+AllowedIPs = ${LAB_WG_PEER}/32, 10.21.0.0/16, 10.22.0.0/16
 Endpoint = ${VPN_HUB_ENDPOINT}
 PersistentKeepalive = 25
 EOF
@@ -265,6 +265,8 @@ table inet labvpn {
     oif "lo" accept
     ct state established,related accept
     ip daddr ${LAB_WG_PEER} accept
+    ip daddr 10.21.0.0/16 accept
+    ip daddr 10.22.0.0/16 accept
     udp dport ${HUB_PORT} accept
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
   }
@@ -279,11 +281,13 @@ echo "step handshake (readiness gate)"
 . /etc/wireguard/wg0.peer
 rm -f /etc/wireguard/wg0.peer
 wg set wg0 peer "$VPN_HUB_PUBLIC_KEY" \
-  allowed-ips "${LAB_WG_PEER}/32" \
+  allowed-ips "${LAB_WG_PEER}/32,10.21.0.0/16,10.22.0.0/16" \
   endpoint "$VPN_HUB_ENDPOINT" \
   persistent-keepalive 25
 unset VPN_HUB_PUBLIC_KEY VPN_HUB_ENDPOINT
 ip route add "${LAB_WG_PEER}/32" dev wg0
+ip route add 10.21.0.0/16 dev wg0
+ip route add 10.22.0.0/16 dev wg0
 # One packet towards the player's tunnel address makes WireGuard dial the hub
 # immediately instead of waiting for the keepalive timer.
 ping -c 1 -W 1 -I wg0 "$LAB_WG_PEER" >/dev/null 2>&1 || true

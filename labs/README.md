@@ -91,12 +91,14 @@ These labs publish an interactive terminal instead of a web page. `ttyd` binds
 vulnerable services sit behind it on loopback. There is no token gate and no
 `?token=` in the URL.
 
-Each session gets a WireGuard lab address derived from its Fly slot: `internalIp`
-is `10.20.<slot>.10`, and `prettyHost` is the dashed sslip form of that address
+Each session gets a lab address derived from its Fly slot: `internalIp` is
+`10.20.<slot>.10`, and `prettyHost` is the dashed sslip form of that address
 (e.g. `10-20-1-10.sslip.io`). The API returns both on the session payload (only
-the lab IP is the attack target) along with the player's WireGuard `.conf`. The
-student connects with WireGuard and attacks `10.20.<slot>.10` directly, exactly
-like a HackTheBox target.
+the lab IP is the attack target). Players do not download a per-session config:
+`GET /api/vpn/profiles` returns the account's persistent UDP and TCP OpenVPN
+profiles, which the student imports once into OpenVPN Connect and keeps
+connected, then attacks `10.20.<slot>.10` directly, exactly like a HackTheBox
+target.
 
 `lab-shell` runs as root, prints the lab banner and Target, drops to the
 unprivileged backing account (`analyst` 10002 for openline and lightsaber,
@@ -161,9 +163,11 @@ the same egress and isolation controls.
 ### Universal WireGuard play
 
 Every hosted lab joins the shared hub (`skeler-vpn-hub`) as a WireGuard client
-on `10.20.<slot>.10`. The four labs above use their specialized bootstraps
-(`init.sh`, `init_labs.sh`); every other lab uses the generic
-`api/internal/openlinevpn/init_web.sh`, which:
+on `10.20.<slot>.10`; players reach it through persistent per-account OpenVPN
+profiles (UDP 1194 on `10.21.0.0/16`, TCP 443 on `10.22.0.0/16`) that the hub
+forwards only to that account's active session. The four labs above use their
+specialized bootstraps (`init.sh`, `init_labs.sh`); every other lab uses the
+generic `api/internal/openlinevpn/init_web.sh`, which:
 
 - supports both Alpine (`apk`) and Debian (`apt-get`) images;
 - installs `wireguard-tools`, `nftables`, `iproute2`, `iputils`, `socat`;
@@ -172,18 +176,19 @@ on `10.20.<slot>.10`. The four labs above use their specialized bootstraps
   environment (WireGuard keys never reach the app);
 - drops the app to the `lab` user when the image defines it, while keeping root
   for `wg0`/nftables;
-- allows only TCP 8080 over `wg0` and blocks egress except to the session's
-  player peer and the hub UDP port.
+- allows only TCP 8080 over `wg0`, routes `10.21.0.0/16` and `10.22.0.0/16`
+  over `wg0`, and blocks egress except to the session's assigned peers and the
+  hub UDP port.
 
 Because the bootstrap needs root, lab Dockerfiles must **not** end with
 `USER lab` (the Node Alpine labs let `init_web.sh` drop to `lab` instead).
 Rebuild lab images through `.github/workflows/deploy-labs.yml` after changing a
 bootstrap or Dockerfile.
 
-The player's WireGuard `.conf` sets `AllowedIPs = 10.20.0.0/16`, so only lab
+The player's OpenVPN profile pushes only `route 10.20.0.0/16`, so only lab
 traffic uses the tunnel while normal internet stays direct. The hub forward
-chain still only forwards each player to their paired lab IP, so students
-cannot reach other students, the hub itself, or the internet.
+chain still only forwards each account's OpenVPN addresses to its paired lab
+IP, so students cannot reach other students, the hub itself, or the internet.
 
 Local run:
 
@@ -332,10 +337,10 @@ the shared WireGuard hub and is reached only over the tunnel at `10.20.<slot>.10
 Then poll `GET /v1/apps/skeler-paid-slot-N/machines/<id>` until `state` is
 `started` (the Go client does this every two seconds with a 90-second ceiling),
 wait for the hub to report the lab WireGuard handshake, and return the session
-with `internalIp` (`10.20.<slot>.10`) and `vpnConf`. Do **not** return
-`private_ip` as a player target; that is the 6PN address. The hub itself is the
-only app with a dedicated IPv4, and players connect to it over UDP 51820
-or the raw TCP 443 relay fallback.
+with `internalIp` (`10.20.<slot>.10`). Do **not** return `private_ip` as a
+player target; that is the 6PN address. The hub itself is the only app with a
+dedicated IPv4; players connect to it with their persistent OpenVPN profiles
+over UDP 1194 or TCP 443 (HTTPS control stays on 8443).
 
 The env-based flag injection keeps the image clean. `config.files` with a
 base64 `raw_value` is an alternative, but it duplicates the whole dump per

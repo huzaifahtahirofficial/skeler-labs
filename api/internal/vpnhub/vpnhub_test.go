@@ -42,6 +42,7 @@ func TestRegisterSessionSendsBearerAndDecodes(t *testing.T) {
 		Slug:       "openline",
 		LabIP:      "10.20.1.10",
 		PeerIP:     "10.20.0.2",
+		PlayerID:   "player-1234",
 		TTLSeconds: 3000,
 	})
 	if err != nil {
@@ -53,7 +54,7 @@ func TestRegisterSessionSendsBearerAndDecodes(t *testing.T) {
 	if gotAuth != "Bearer control-token-123456" {
 		t.Fatalf("authorization header = %q", gotAuth)
 	}
-	if gotReq.SessionID != "session-1234" || gotReq.Slug != "openline" || gotReq.TTLSeconds != 3000 {
+	if gotReq.SessionID != "session-1234" || gotReq.Slug != "openline" || gotReq.PlayerID != "player-1234" || gotReq.TTLSeconds != 3000 {
 		t.Fatalf("request body = %+v", gotReq)
 	}
 	if sess.LabPrivateKey != "lab-private" || sess.PlayerConfig == "" || sess.Endpoint != "203.0.113.10:51820" {
@@ -171,6 +172,9 @@ func TestDisabledClientRejectsCalls(t *testing.T) {
 	if err := client.RevokeSession(context.Background(), "session-1234"); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("RevokeSession error = %v", err)
 	}
+	if _, err := client.PlayerProfile(context.Background(), "player-1234"); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("PlayerProfile error = %v", err)
+	}
 	if New(Options{BaseURL: "https://hub.example", Token: "short"}).Enabled() == false {
 		t.Fatal("non-empty URL and token should enable the client")
 	}
@@ -209,5 +213,68 @@ func TestSessionStatusDecodesPeerLiveness(t *testing.T) {
 	}
 	if status.QuotaBytes != 1048576 || status.BytesUsed != 536 {
 		t.Fatalf("quota = %+v", status)
+	}
+}
+
+func TestPlayerProfileSendsBearerAndDecodes(t *testing.T) {
+	var gotAuth, gotPath, gotMethod string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		gotMethod = r.Method
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(PlayerProfile{
+			PlayerID:   "player-1234",
+			UDPAddress: "10.21.1.2",
+			TCPAddress: "10.22.1.2",
+			UDPConfig:  "client\nproto udp\n<key>\nprivate\n</key>\n",
+			TCPConfig:  "client\nproto tcp\n<key>\nprivate\n</key>\n",
+		})
+	}))
+	defer srv.Close()
+
+	client := New(Options{BaseURL: srv.URL, Token: "control-token-123456"})
+	profile, err := client.PlayerProfile(context.Background(), "player-1234")
+	if err != nil {
+		t.Fatalf("PlayerProfile: %v", err)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/v1/players/player-1234/config" {
+		t.Fatalf("request = %s %s", gotMethod, gotPath)
+	}
+	if gotAuth != "Bearer control-token-123456" {
+		t.Fatalf("authorization header = %q", gotAuth)
+	}
+	if profile.UDPAddress != "10.21.1.2" || profile.TCPAddress != "10.22.1.2" ||
+		!strings.Contains(profile.UDPConfig, "proto udp") || !strings.Contains(profile.TCPConfig, "proto tcp") {
+		t.Fatalf("profile = %+v", profile)
+	}
+}
+
+func TestPlayerProfileRejectsIncompleteAndLeakyErrors(t *testing.T) {
+	incomplete := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(PlayerProfile{PlayerID: "player-1234", UDPConfig: "u"})
+	}))
+	defer incomplete.Close()
+	if _, err := New(Options{BaseURL: incomplete.URL, Token: "control-token-123456"}).
+		PlayerProfile(context.Background(), "player-1234"); err == nil {
+		t.Fatal("incomplete profile should fail")
+	}
+
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error":      "player_capacity",
+			"udpConfig":  "SecretKey = should-never-surface",
+		})
+	}))
+	defer failing.Close()
+	_, err := New(Options{BaseURL: failing.URL, Token: "control-token-123456"}).
+		PlayerProfile(context.Background(), "player-1234")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Message != "player_capacity" {
+		t.Fatalf("error = %v", err)
+	}
+	if strings.Contains(err.Error(), "SecretKey") {
+		t.Fatalf("error leaked response body: %v", err)
 	}
 }

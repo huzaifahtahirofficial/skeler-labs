@@ -133,6 +133,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	// "/api/labs/sessions/download"), and net/http panics on ambiguous patterns.
 	mux.HandleFunc("GET /api/lab-sessions/{id}", a.requireAuth(a.handleGetLabSession))
 	mux.HandleFunc("DELETE /api/lab-sessions/{id}", a.requireAuth(a.handleStopLabSession))
+	mux.HandleFunc("GET /api/vpn/profiles", a.requireAuth(a.handleVPNProfiles))
 	mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	mux.HandleFunc("POST /api/tracks/{slug}/like", a.handleLikeTrack)
 	mux.HandleFunc("POST /api/tracks/{slug}/enroll", a.handleEnrollTrack)
