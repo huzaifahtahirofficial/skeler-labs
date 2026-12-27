@@ -26,6 +26,7 @@
   let lab = null;
   let runtimeTimer = 0;
   let provisionTimer = 0;
+  let countdownTimer = 0;
 
   function renderDescription(text) {
     const blocks = String(text || "").trim().split(/\n\s*\n/);
@@ -542,7 +543,8 @@
           '<span class="gate-icon">' + S.icon("terminal") + "</span>" +
           "<div><strong>Disposable environment</strong><span data-runtime-state>Not started</span></div>" +
         "</div>" +
-        "<p>One isolated target per operator on the 10.20.0.0/16 lab network, played through your own Skeler VPN profile like a HackTheBox machine. Download and import a profile into OpenVPN Connect once, keep the tunnel connected, then start any lab and attack its target IP. The machine shuts down automatically when the timer ends.</p>" +
+        "<p>One isolated target per operator on the 10.20.0.0/16 lab network, played through your own Skeler VPN profile. Download and import a profile into OpenVPN Connect once, keep the tunnel connected, then start any lab and attack its target IP. The machine shuts down automatically when the timer ends.</p>" +
+        '<div data-runtime-target hidden></div>' +
         '<div class="runtime-vpn">' +
           '<span class="runtime-vpn-label">Skeler VPN profile — import once into OpenVPN Connect. Use TCP if your network blocks UDP.</span>' +
           '<button class="btn btn-ghost btn-block" type="button" data-download-vpn-profile="udp">' +
@@ -602,19 +604,74 @@
     return wireGuard ? "" : (session.prettyHost || "");
   }
 
+  function runtimeCountdownText(seconds) {
+    if (seconds <= 0) return "00:00";
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    const pad = function (value) { return String(value).padStart(2, "0"); };
+    return hours > 0 ? hours + ":" + pad(minutes) + ":" + pad(secs) : pad(minutes) + ":" + pad(secs);
+  }
+
+  function runtimeTargetCard(targetIp, expiresAt) {
+    const timer = expiresAt
+      ? '<span class="runtime-target-timer">' + S.icon("clock") +
+          '<span data-runtime-countdown>--:--</span></span>'
+      : "";
+    return (
+      '<div class="runtime-target">' +
+        '<div class="runtime-target-head">' +
+          '<span class="runtime-target-label">' + S.icon("target") + "Target IP</span>" +
+          timer +
+        "</div>" +
+        '<div class="runtime-target-body">' +
+          '<span class="runtime-target-ip">' + S.escape(targetIp) + "</span>" +
+          '<button class="runtime-copy" type="button" data-copy-target="' + S.escape(targetIp) +
+            '" aria-label="Copy target IP ' + S.escape(targetIp) + '">' +
+            S.icon("copy") + "<span>Copy</span></button>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
+  function stopCountdownClock() {
+    if (countdownTimer) {
+      window.clearInterval(countdownTimer);
+      countdownTimer = 0;
+    }
+  }
+
+  function startCountdownClock(panel, expiresAt) {
+    stopCountdownClock();
+    const el = panel.querySelector("[data-runtime-countdown]");
+    const end = Date.parse(expiresAt || "");
+    if (!el || !end) return;
+    function tick() {
+      const remaining = Math.max(0, Math.round((end - Date.now()) / 1000));
+      el.textContent = runtimeCountdownText(remaining);
+      el.classList.toggle("is-expired", remaining <= 0);
+    }
+    tick();
+    countdownTimer = window.setInterval(tick, 1000);
+  }
+
   function renderRuntime(panel, session, hint) {
     const stateEl = panel.querySelector("[data-runtime-state]");
+    const targetEl = panel.querySelector("[data-runtime-target]");
     const rowsEl = panel.querySelector("[data-runtime-rows]");
     const actionsEl = panel.querySelector("[data-runtime-actions]");
     if (!stateEl || !rowsEl || !actionsEl || !session) return;
 
-    // Every render starts without the counter; only the starting state below
-    // restarts it, so running/failed panels never keep ticking.
+    // Every render starts without the counters; only the states below restart
+    // them, so running/failed panels never keep ticking.
     stopProvisionClock();
+    stopCountdownClock();
 
     const status = String(session.status || "");
     const wireGuard = runtimeIsWireGuard(session);
     const cancel = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Cancel</button>';
+    let targetHtml = "";
+    let countdownEnd = "";
     let rows = "";
     let actions = runtimeStartButton();
     let message = "";
@@ -635,9 +692,9 @@
         '<button class="btn btn-primary btn-block" type="button" disabled>Waiting for a slot…</button>' + cancel;
       message = "All lab seats are busy. This page checks again every few seconds; leave it open.";
     } else if (status === "starting") {
-      rows = row("State", "Provisioning");
       const startingTarget = runtimeTarget(session, wireGuard);
-      if (startingTarget) rows += row("Target", S.escape(startingTarget));
+      if (startingTarget) targetHtml = runtimeTargetCard(startingTarget, "");
+      rows = row("State", "Provisioning");
       rows +=
         '<div class="runtime-provision">' +
           '<span class="runtime-provision-label">Provisioning your target machine…</span>' +
@@ -650,9 +707,12 @@
       message = "Provisioning your target machine…";
       provisionStart = (session.createdAt && Date.parse(session.createdAt)) || Date.now();
     } else if (status === "running") {
-      rows = row("State", "Running");
       const targetIp = runtimeTarget(session, wireGuard);
-      if (targetIp) rows += row("Target", S.escape(targetIp));
+      if (targetIp) {
+        targetHtml = runtimeTargetCard(targetIp, session.expiresAt || "");
+        if (session.expiresAt) countdownEnd = session.expiresAt;
+      }
+      rows = row("State", "Running");
       if (!wireGuard && session.internalIp && session.prettyHost) {
         rows += row("Host", S.escape(session.prettyHost));
       }
@@ -709,14 +769,19 @@
     }
 
     if (rows && session.labSlug) rows += row("Lab", S.escape(session.labSlug));
+    if (targetEl) {
+      targetEl.innerHTML = targetHtml;
+      targetEl.hidden = !targetHtml;
+    }
     rowsEl.innerHTML = rows;
     rowsEl.hidden = !rows;
     actionsEl.innerHTML = actions;
     runtimeMessage(panel, kind, message);
     S.icons(panel);
-    // Start the counter only after the rows are in the DOM, otherwise it
-    // holds a reference to the replaced clock node and never ticks.
+    // Start the counters only after the DOM is in place, otherwise they
+    // hold references to replaced nodes and never tick.
     if (provisionStart) startProvisionClock(panel, provisionStart);
+    if (countdownEnd) startCountdownClock(panel, countdownEnd);
   }
 
   function scheduleRuntimeRefresh(lab, panel, id, delay) {
@@ -888,11 +953,31 @@
       runtimeTimer = 0;
     }
     stopProvisionClock();
+    stopCountdownClock();
     panel.addEventListener("click", function (event) {
       const start = event.target.closest("[data-start-lab]");
       if (start && !start.disabled) {
         event.preventDefault();
         startRuntime(lab, panel);
+        return;
+      }
+      const copy = event.target.closest("[data-copy-target]");
+      if (copy) {
+        event.preventDefault();
+        const value = copy.getAttribute("data-copy-target") || "";
+        S.copyText(value).then(function () {
+          S.toast("Target IP copied.", "ok");
+          const label = copy.querySelector("span");
+          copy.classList.add("is-copied");
+          if (label) label.textContent = "Copied";
+          window.setTimeout(function () {
+            if (!copy.isConnected) return;
+            copy.classList.remove("is-copied");
+            if (label) label.textContent = "Copy";
+          }, 1600);
+        }).catch(function () {
+          S.toast("Could not copy the target IP.", "warn");
+        });
         return;
       }
       const profile = event.target.closest("[data-download-vpn-profile]");
