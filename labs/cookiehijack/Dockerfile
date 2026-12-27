@@ -31,8 +31,8 @@ RUN adduser -D -H -u 10001 lab
 WORKDIR /app
 COPY --from=build /app ./
 
-USER lab
-
+# Runs as root so the embedded WireGuard bootstrap can configure wg0 and
+# nftables; init_web.sh drops the lab server to the lab user.
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

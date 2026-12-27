@@ -11,6 +11,7 @@ import (
 
 	"github.com/skelersecurity/skeler-labs/internal/config"
 	"github.com/skelersecurity/skeler-labs/internal/fly"
+	"github.com/skelersecurity/skeler-labs/internal/openlinevpn"
 	"github.com/skelersecurity/skeler-labs/internal/store"
 )
 
@@ -65,10 +66,10 @@ func TestSessionInternalIPIsStableAndPrivate(t *testing.T) {
 
 func TestSSlipHost(t *testing.T) {
 	cases := map[string]string{
-		"10.20.1.15":   "10-20-1-15.sslip.io",
-		"10.20.254.1":  "10-20-254-1.sslip.io",
-		"fd00::1":      "fd00--1.sslip.io",
-		"":             "",
+		"10.20.1.15":  "10-20-1-15.sslip.io",
+		"10.20.254.1": "10-20-254-1.sslip.io",
+		"fd00::1":     "fd00--1.sslip.io",
+		"":            "",
 	}
 	for ip, want := range cases {
 		if got := sslipHost(ip); got != want {
@@ -103,6 +104,7 @@ func TestWriteLabSessionReturnsAndClearsPrettyHost(t *testing.T) {
 	rec := httptest.NewRecorder()
 	api.writeLabSession(rec, store.LabSession{
 		ID:        id,
+		Slug:      "authbypass",
 		Status:    "running",
 		PublicURL: "https://skeler-lab-slot-1.fly.dev",
 	})
@@ -116,8 +118,24 @@ func TestWriteLabSessionReturnsAndClearsPrettyHost(t *testing.T) {
 	if live.Session.InternalIP != sessionInternalIP(id) {
 		t.Fatalf("internalIp = %q", live.Session.InternalIP)
 	}
-	if live.Session.PublicURL != "https://skeler-lab-slot-1.fly.dev" {
-		t.Fatalf("url = %q", live.Session.PublicURL)
+	if live.Session.PublicURL != "" {
+		t.Fatalf("url = %q, want blank for VPN play", live.Session.PublicURL)
+	}
+
+	rec = httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:        id,
+		Slug:      "openline",
+		Provider:  config.ProviderNorthflank,
+		Status:    "running",
+		PublicURL: "https://legacy.example.test",
+	})
+	var legacy labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&legacy); err != nil {
+		t.Fatalf("decode legacy payload: %v", err)
+	}
+	if legacy.Session.PublicURL != "https://legacy.example.test" {
+		t.Fatalf("legacy url = %q, want preserved", legacy.Session.PublicURL)
 	}
 
 	rec = httptest.NewRecorder()
@@ -164,7 +182,7 @@ func TestClearSlotDestroysStaleMachines(t *testing.T) {
 	defer srv.Close()
 
 	api := &API{fly: fly.New(fly.Options{Token: "test-token", BaseURL: srv.URL})}
-	if err := api.clearSlot(t.Context(), "slot-1"); err != nil {
+	if err := api.clearSlot(t.Context(), api.fly, "slot-1"); err != nil {
 		t.Fatalf("clear slot: %v", err)
 	}
 	if len(destroyed) != 1 || !strings.Contains(destroyed[0], "/machines/m-old") {
@@ -221,9 +239,151 @@ func TestStartingSessionUsesProviderTimeout(t *testing.T) {
 	}
 }
 
+func TestOpenlineSessionReturnsSlotLabIPAndVPNConf(t *testing.T) {
+	api := &API{cfg: config.Config{FlyLabSlots: []string{"skeler-lab-slot-1", "skeler-lab-slot-2"}}}
+	conf := "[Interface]\nPrivateKey = test\n"
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:        "11111111-2222-3333-4444-555555555555",
+		Slug:      openlinevpn.Slug,
+		Status:    "running",
+		SlotApp:   "skeler-lab-slot-2",
+		PublicURL: "https://skeler-lab-slot-2.fly.dev",
+		VPNConf:   conf,
+	})
+	var payload labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if payload.Session.InternalIP != "10.20.2.10" {
+		t.Fatalf("internalIp = %q, want 10.20.2.10", payload.Session.InternalIP)
+	}
+	if payload.Session.PrettyHost != "10-20-2-10.sslip.io" {
+		t.Fatalf("prettyHost = %q", payload.Session.PrettyHost)
+	}
+	if payload.Session.PublicURL != "" {
+		t.Fatalf("url = %q, want blank for VPN lab", payload.Session.PublicURL)
+	}
+	if payload.Session.VPNConf != conf {
+		t.Fatalf("vpnConf = %q, want preserved running config", payload.Session.VPNConf)
+	}
+
+	rec = httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:        "11111111-2222-3333-4444-555555555555",
+		Slug:      openlinevpn.Slug,
+		Status:    "starting",
+		SlotApp:   "skeler-lab-slot-2",
+		PublicURL: "https://skeler-lab-slot-2.fly.dev",
+		VPNConf:   conf,
+	})
+	var starting labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&starting); err != nil {
+		t.Fatalf("decode starting: %v", err)
+	}
+	if starting.Session.VPNConf != "" {
+		t.Fatalf("starting session leaked vpnConf: %q", starting.Session.VPNConf)
+	}
+	if starting.Session.PublicURL != "" {
+		t.Fatalf("starting session leaked url: %q", starting.Session.PublicURL)
+	}
+}
+
+func TestVPNLabSessionsReturnSlotLabIPForEveryVPNLab(t *testing.T) {
+	slots := []string{"skeler-lab-slot-1", "skeler-lab-slot-2", "skeler-lab-slot-3"}
+	api := &API{cfg: config.Config{FlyLabSlots: slots}}
+	for _, slug := range []string{
+		"openline", "anondrop", "memoryleak", "lightsaber", "apileak",
+		"authbypass", "commandinjection", "cookiehijack", "pixelshop",
+		"ssrf-cloud", "filedrop", "web-exposed-backup",
+	} {
+		conf := "[Interface]\nPrivateKey = " + slug + "\n"
+		rec := httptest.NewRecorder()
+		api.writeLabSession(rec, store.LabSession{
+			ID:        "11111111-2222-3333-4444-555555555555",
+			Slug:      slug,
+			Status:    "running",
+			SlotApp:   "skeler-lab-slot-3",
+			PublicURL: "https://skeler-lab-slot-3.fly.dev",
+			VPNConf:   conf,
+		})
+		var payload labSessionPayload
+		if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode %s: %v", slug, err)
+		}
+		if payload.Session.InternalIP != "10.20.3.10" {
+			t.Fatalf("%s internalIp = %q, want 10.20.3.10", slug, payload.Session.InternalIP)
+		}
+		if payload.Session.PrettyHost != "10-20-3-10.sslip.io" {
+			t.Fatalf("%s prettyHost = %q", slug, payload.Session.PrettyHost)
+		}
+		if payload.Session.PublicURL != "" {
+			t.Fatalf("%s publicUrl = %q, want blank", slug, payload.Session.PublicURL)
+		}
+		if payload.Session.VPNConf != conf {
+			t.Fatalf("%s vpnConf = %q, want preserved", slug, payload.Session.VPNConf)
+		}
+	}
+}
+
+func TestFlyClientRoutesByProvider(t *testing.T) {
+	free := fly.New(fly.Options{Token: "free-token"})
+	paid := fly.New(fly.Options{Token: "paid-token"})
+	api := &API{fly: free, flyPaid: paid}
+	if got := api.flyClient(config.ProviderFly); got != free {
+		t.Fatal("free provider did not use the free client")
+	}
+	if got := api.flyClient(""); got != free {
+		t.Fatal("empty provider did not use the free client")
+	}
+	if got := api.flyClient(config.ProviderFlyPaid); got != paid {
+		t.Fatal("paid provider did not use the paid client")
+	}
+	if got := api.flyClient(config.ProviderNorthflank); got != free {
+		t.Fatal("non-fly provider must never use the paid client")
+	}
+}
+
+func TestVPNLabOnPaidSlotUsesCombinedAddressing(t *testing.T) {
+	api := &API{cfg: config.Config{
+		FlyLabSlots:     []string{"skeler-lab-slot-1", "skeler-lab-slot-2", "skeler-lab-slot-3"},
+		FlyPaidLabSlots: []string{"skeler-paid-slot-1"},
+	}}
+	conf := "[Interface]\nPrivateKey = paid\n"
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:        "11111111-2222-3333-4444-555555555555",
+		Slug:      "openline",
+		Provider:  config.ProviderFlyPaid,
+		Status:    "running",
+		SlotApp:   "skeler-paid-slot-1",
+		PublicURL: "https://skeler-paid-slot-1.fly.dev",
+		VPNConf:   conf,
+	})
+	var payload labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if payload.Session.InternalIP != "10.20.4.10" {
+		t.Fatalf("paid slot internalIp = %q, want 10.20.4.10", payload.Session.InternalIP)
+	}
+	if payload.Session.PrettyHost != "10-20-4-10.sslip.io" {
+		t.Fatalf("paid slot prettyHost = %q", payload.Session.PrettyHost)
+	}
+	if payload.Session.PublicURL != "" {
+		t.Fatalf("paid slot url = %q, want blank", payload.Session.PublicURL)
+	}
+	if payload.Session.VPNConf != conf {
+		t.Fatalf("paid slot vpnConf = %q, want preserved", payload.Session.VPNConf)
+	}
+}
+
 func TestFairUseLabels(t *testing.T) {
 	if got := hoursLabel(180000); got != "50 hours" {
 		t.Fatalf("hoursLabel(180000) = %q, want %q", got, "50 hours")
+	}
+	if got := hoursLabel(144000); got != "40 hours" {
+		t.Fatalf("hoursLabel(144000) = %q, want %q", got, "40 hours")
 	}
 	if got := hoursLabel(5400); got != "1.5 hours" {
 		t.Fatalf("hoursLabel(5400) = %q, want %q", got, "1.5 hours")

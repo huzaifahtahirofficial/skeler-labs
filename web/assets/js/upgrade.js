@@ -125,7 +125,7 @@
     "Every lab after its public window",
     "Hosted machines on the free pool",
     "Hints and artifacts included",
-    "50 hours of machine time per month",
+    "35-minute free hosted slots, queued when busy",
   ];
 
   function featureList(features) {

@@ -1,0 +1,171 @@
+package vpnhub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestRegisterSessionSendsBearerAndDecodes(t *testing.T) {
+	var gotAuth, gotPath, gotMethod string
+	var gotReq RegisterRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		gotMethod = r.Method
+		_ = json.NewDecoder(r.Body).Decode(&gotReq)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(Session{
+			SessionID:     "session-1234",
+			LabPrivateKey: "lab-private",
+			LabAddress:    "10.20.1.10",
+			PeerAddress:   "10.20.0.2",
+			HubPublicKey:  "hub-public",
+			Endpoint:      "203.0.113.10:51820",
+			PlayerConfig:  "[Interface]\nPrivateKey = peer\n",
+			ExpiresAt:     "2026-12-27T12:00:00Z",
+		})
+	}))
+	defer srv.Close()
+
+	client := New(Options{BaseURL: srv.URL, Token: "control-token-123456"})
+	sess, err := client.RegisterSession(context.Background(), RegisterRequest{
+		SessionID:  "session-1234",
+		Slug:       "openline",
+		LabIP:      "10.20.1.10",
+		PeerIP:     "10.20.0.2",
+		TTLSeconds: 3000,
+	})
+	if err != nil {
+		t.Fatalf("RegisterSession: %v", err)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/v1/sessions" {
+		t.Fatalf("request = %s %s", gotMethod, gotPath)
+	}
+	if gotAuth != "Bearer control-token-123456" {
+		t.Fatalf("authorization header = %q", gotAuth)
+	}
+	if gotReq.SessionID != "session-1234" || gotReq.Slug != "openline" || gotReq.TTLSeconds != 3000 {
+		t.Fatalf("request body = %+v", gotReq)
+	}
+	if sess.LabPrivateKey != "lab-private" || sess.PlayerConfig == "" || sess.Endpoint != "203.0.113.10:51820" {
+		t.Fatalf("session = %+v", sess)
+	}
+}
+
+func TestRegisterSessionRejectsIncompleteResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(Session{SessionID: "session-1234"})
+	}))
+	defer srv.Close()
+
+	client := New(Options{BaseURL: srv.URL, Token: "control-token-123456"})
+	if _, err := client.RegisterSession(context.Background(), RegisterRequest{SessionID: "session-1234"}); err == nil {
+		t.Fatal("incomplete response should fail")
+	}
+}
+
+func TestRegisterSessionErrorKeepsOnlyErrorCode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error":        "apply_failed",
+			"playerConfig": "SecretKey = should-never-surface",
+		})
+	}))
+	defer srv.Close()
+
+	client := New(Options{BaseURL: srv.URL, Token: "control-token-123456"})
+	_, err := client.RegisterSession(context.Background(), RegisterRequest{SessionID: "session-1234"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error type = %T (%v)", err, err)
+	}
+	if apiErr.Status != http.StatusInternalServerError || apiErr.Message != "apply_failed" {
+		t.Fatalf("api error = %+v", apiErr)
+	}
+	if strings.Contains(err.Error(), "SecretKey") {
+		t.Fatalf("error leaked response body: %v", err)
+	}
+}
+
+func TestSessionStatusAndRevoke(t *testing.T) {
+	var deleteCalls int
+	var deletePath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path != "/v1/sessions/session-1234" {
+				t.Fatalf("path = %s", r.URL.Path)
+			}
+			_ = json.NewEncoder(w).Encode(Status{
+				SessionID:    "session-1234",
+				Active:       true,
+				LabHandshake: true,
+			})
+		case http.MethodDelete:
+			deleteCalls++
+			deletePath = r.URL.Path
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Fatalf("unexpected method %s", r.Method)
+		}
+	}))
+	defer srv.Close()
+
+	client := New(Options{BaseURL: srv.URL, Token: "control-token-123456"})
+	status, err := client.SessionStatus(context.Background(), "session-1234")
+	if err != nil {
+		t.Fatalf("SessionStatus: %v", err)
+	}
+	if !status.Active || !status.LabHandshake {
+		t.Fatalf("status = %+v", status)
+	}
+	if err := client.RevokeSession(context.Background(), "session-1234"); err != nil {
+		t.Fatalf("RevokeSession: %v", err)
+	}
+	if deleteCalls != 1 || deletePath != "/v1/sessions/session-1234" {
+		t.Fatalf("delete calls = %d path = %s", deleteCalls, deletePath)
+	}
+}
+
+func TestRevokeSessionTreatsNotFoundAsSuccess(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "not_found"})
+	}))
+	defer srv.Close()
+
+	client := New(Options{BaseURL: srv.URL, Token: "control-token-123456"})
+	if err := client.RevokeSession(context.Background(), "session-1234"); err != nil {
+		t.Fatalf("RevokeSession: %v", err)
+	}
+}
+
+func TestDisabledClientRejectsCalls(t *testing.T) {
+	client := New(Options{})
+	if client.Enabled() {
+		t.Fatal("empty options should be disabled")
+	}
+	if _, err := client.RegisterSession(context.Background(), RegisterRequest{}); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("RegisterSession error = %v", err)
+	}
+	if _, err := client.SessionStatus(context.Background(), "session-1234"); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("SessionStatus error = %v", err)
+	}
+	if err := client.RevokeSession(context.Background(), "session-1234"); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("RevokeSession error = %v", err)
+	}
+	if New(Options{BaseURL: "https://hub.example", Token: "short"}).Enabled() == false {
+		t.Fatal("non-empty URL and token should enable the client")
+	}
+}

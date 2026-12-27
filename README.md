@@ -195,7 +195,7 @@ SHA-256 hash of the token in `sessions`, with a 30-day expiry.
 - **Phone verification (optional):** an account may link one number with a six-digit one-time code
   (ten-minute lifetime, stored as a bcrypt hash). Verification is only offered for US and Canada
   (+1) numbers because Pingram delivers nowhere else; any other number returns
-  `422 phone_region_unsupported`. Confirming the number grants 7 days of Pro (Northflank) unless the
+  `422 phone_region_unsupported`. Confirming the number grants 7 days of Pro unless the
   account already has paid time. Starting a machine does **not** require a phone. A number can be
   verified on only one account, and an unverified claim is released when another account proves it,
   so a typo or a squatter cannot lock the real owner out. Codes are sent through Pingram (see
@@ -207,9 +207,10 @@ SHA-256 hash of the token in `sessions`, with a 30-day expiry.
   (`none`/`pending`/`active`/`rejected`) and `subscription_ends_at`. Paid access changes only after
   an administrator approves a receipt; Squad approval also mints two one-time friend codes that each
   grant 30 days of Pro. A verified US/Canada number adds a free 7-day Pro grant without a receipt.
-  Paid lab time is metered per calendar month and capped at 50 hours
-  (`403 quota_exceeded`); pro/squad sessions run on Northflank while free sessions use the Fly slot
-  queue. Legacy `plan='premium'` and `plan_expires_at` stay in sync for the older voucher flow.
+  Paid lab time is metered per calendar month and capped at 40 hours
+  (`403 quota_exceeded`); paying accounts run on the SkelerSecurity Fly pool while
+  free sessions use the personal Fly pool slot queue. Legacy `plan='premium'` and
+  `plan_expires_at` stay in sync for the older voucher flow.
 - **Rate limits:** registration 10 requests / 10 minutes per IP; login 10 / 5 minutes per IP+email.
   OTP sends are capped at 5 per 10 minutes per account (15 per hour per IP) and code checks at 8 per
   10 minutes; upgrade requests at 4 per hour.
@@ -807,7 +808,7 @@ Checked 2026-11-15 against public DNS:
 
 ### 5. Phone verification (Pingram)
 
-Phone verification is optional. Verifying a US or Canada number adds **7 days of Pro** (Northflank),
+Phone verification is optional. Verifying a US or Canada number adds **7 days of Pro**,
 and the API sends a six-digit code through [Pingram](https://pingram.io), storing only a bcrypt hash
 plus a ten-minute expiry on the account (`users.otp_hash`, `users.otp_expires_at`). A partial unique
 index allows each verified number on exactly one account.
@@ -837,8 +838,8 @@ are rate limited to 5 per 10 minutes per account and 15 per hour per IP, checks 
 ### 6. Membership tiers and manual upgrades
 
 `/api/plans` drives the public pricing grid: **Free**, **Pro** and **Squad** (Squad is seeded by
-migration `027` at the same PKR 1,500/30 days). Pro and Squad both run labs on Northflank; Free uses
-the Fly slot queue. Selecting a tier on `upgrade.html` swaps the QR/till block and the amount, and the
+migration `027` at the same PKR 1,500/30 days). Pro and Squad both run labs on the SkelerSecurity
+paid Fly pool; Free uses the personal Fly pool slot queue. Selecting a tier on `upgrade.html` swaps the QR/till block and the amount, and the
 upload POSTs to `/api/subscription/request-upgrade` with `planTier`, `months`, `method`, `reference`,
 `note` and a `screenshot` file. The server recomputes the price from `plans`, so a client cannot buy a
 cheaper grant, and one pending request per account is enforced by a unique index.
@@ -849,10 +850,62 @@ the requested tier and the amount. `POST /api/admin/approve-upgrade` sets `plan_
 `SQ…` friend codes (30 days of Pro each) and returns them for the admin to pass on. Rejection stores a
 customer-facing note. Receipt bytes follow the same three-business-day purge as payment proofs.
 
-Paid lab time is metered from actual container uptime into `users.monthly_lab_seconds`. At 180,000
-seconds (50 hours) in a calendar month the API answers `403 quota_exceeded` until the first of the next
-month. Admins are exempt. There is no per-request TTL variable for Northflank; paid sessions are
-hard-capped at two hours in code.
+Paid lab time is metered from actual paid machine uptime into `users.monthly_lab_seconds`. At
+144,000 seconds (40 hours) in a calendar month the API answers `403 quota_exceeded` until the first
+of the next month. Admins are exempt. Paid Fly sessions default to a 90-minute TTL
+(`FLY_PAID_LAB_TTL_SECONDS`), and free sessions stay on the 35-minute free-pool TTL.
+
+The SkelerSecurity org bills all `fly_paid` sessions, so the API also enforces a pool-wide monthly
+machine-hour ceiling (`FLY_PAID_MONTHLY_POOL_HOURS`, default 200). Size it to the campaign and change
+it with the budget:
+- 200h: the first 50-user event (50 users x 2h = 100h fits).
+- 400–500h: a schedule of 8 events x 23 users x 2h = 368h.
+- ~4,800h: 200 paying users x 20h = 4,000h.
+
+The per-account 40h quota remains the individual cap in every case. Once the pool ceiling is
+reached, new paid launches answer `503 paid_pool_budget_reached` and queue promotion pauses until
+the next calendar month. Usage and the current cap are shown in the admin portal's **Lab hosting
+pools** panel.
+
+For a time-boxed demo, an admin can enable the **event override** from that same panel
+(`POST /api/admin/settings/event-override` with `{"minutes": N}`). It is off by default, capped by
+`EVENT_PAID_OVERRIDE_MAX_MINUTES` (default 480), stored as `event_paid_override_until` in
+`system_settings`, and auto-expires; free accounts then launch on `fly_paid` until it ends. Clearing
+it takes effect immediately. The bulk-promote SQL alternative is in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+Every hosted lab (terminal and web) plays HackTheBox-style over one always-on WireGuard hub
+app, `skeler-vpn-hub`, in the SkelerSecurity org. The hub owns `10.20.0.0/16`, needs its own
+dedicated IPv4 for UDP 51820, and is controlled by the API with `VPN_HUB_URL` and
+`VPN_HUB_CONTROL_TOKEN`. Each session Machine joins the hub as a WireGuard client on
+`10.20.<slot>.10`; the API registers the session before launch and revokes it on stop,
+expiry and reaping (the hub TTL is a backstop).
+
+The hub enforces isolation and quota in nftables, not in the client config: inbound `wg0` is dropped
+before any accept (players and labs cannot reach the hub itself), the forward chain only accepts
+traffic between each session's paired peer and lab IPs, and a named per-session quota
+(`VPN_HUB_PEER_BYTE_QUOTA`, default 2 GiB shared across both directions) hard-drops all traffic for
+that session once exceeded. The lab firewall only accepts its service ports from its assigned peer
+and only allows egress to that peer plus hub UDP, so lab-to-internet and student-to-student are
+denied. Session status reports `quotaBytes`, `bytesUsed` and `quotaExceeded`.
+
+The lab page offers **Download WireGuard config** for a plain `skeler-<slug>.conf` — no chisel
+client — and shows the target IP. The player `.conf` routes only `10.20.0.0/16` (split tunnel,
+like HackTheBox) and the player attacks the target IP directly: `telnet 10.20.<slot>.10 2323`
+with `operator` / `operator` for OpenLine, `ftp` 2121 / `redis-cli` 6379 for AnonDrop / MemoryLeak,
+or `nmap -sT -p- 10.20.<slot>.10` and `http://10.20.<slot>.10:8080` for every web lab. Every lab
+image runs the generic `init_web.sh` WireGuard bootstrap (root at start, app dropped to `lab`),
+except the four wrapper labs with their specialized bootstraps.
+Only the hub app needs a dedicated IPv4; slot apps keep shared IPv4 + IPv6 (both free), so 50 slot
+apps add no per-app IPv4 charges. Use `scripts/create-paid-slots.sh --org <SkelerSecurity org slug>
+--count 50` to create them; it is idempotent, allocates shared IPv4 + IPv6 only, and stops if any
+slot app has a dedicated IPv4. Each slot app runs one concurrent session, so 50 apps is a demo-only
+layout; after the demo, refactor lab hosting to one paid app running many Machines (one per session)
+before scaling toward 200 paying users.
+
+Fixed hosting with Vercel Free: hub 256 MB `fra` ~$2.53 + dedicated IPv4 $2.00 + hub volume ~$0.15
++ paid database $6.00 + domain amortised $0.90 + Vercel Free $0 = **~$11.58/month (~PKR 3,210)**,
+break-even around **6 paying users**. If Vercel Pro is added later, fixed cost returns to
+**~$31.58/month** and break-even moves to ~15 paying users.
 
 ---
 

@@ -63,15 +63,17 @@ type Config struct {
 	R2Bucket          string
 	R2Jurisdiction    string
 
-	// AppTier selects which hosting path this deployment serves. "free" (the
-	// default) keeps free accounts on the Fly slot queue and, when Northflank
-	// is configured, gives paying accounts a dedicated Northflank container.
-	// "paid" turns the deployment into a paid-only host: only premium accounts
-	// (and admins) may start sessions, and every session uses Northflank.
+	// AppTier selects which hosting tier this deployment serves. "free" (the
+	// default) accepts every account: free accounts use the personal Fly pool
+	// and paying accounts use the SkelerSecurity paid Fly pool. "paid" turns
+	// the deployment into a paid-only host: only premium accounts (and admins)
+	// may start sessions, always on the paid pool.
 	AppTier string
 
-	// Fly hosts the disposable lab Machines. Lab hosting is disabled unless
-	// both FlyAPIToken and FlyLabImage are set and at least one slot app is
+	// Fly hosts the disposable lab Machines on the personal org. These slots
+	// are free-plan only: the pool is hard-capped at three concurrent Machines
+	// and is reserved for free accounts. Lab hosting is disabled unless both
+	// FlyAPIToken and FlyLabImage are set and at least one slot app is
 	// configured. Slots are pre-created apps with shared IPv4/IPv6, never apps
 	// created per session.
 	FlyAPIToken     string
@@ -87,9 +89,42 @@ type Config struct {
 	// hint; the allocator still hands out real slots as they free up.
 	FlyQueueEstimate time.Duration
 
-	// Northflank hosts dedicated paid labs. Each session becomes one short
-	// lived deployment service created from a public image. It is disabled
-	// unless the API key, project and image are all configured.
+	// FlyPaid hosts lab Machines in the SkelerSecurity organisation. Only
+	// paying accounts (premium or admin) are routed here, so usage cost is
+	// billed to that org and never to the personal org that carries the free
+	// slots. It has its own token, slot apps and TTL, and is disabled unless
+	// the token, an image and at least one slot app are configured.
+	FlyPaidAPIToken    string
+	FlyPaidAPIBaseURL  string
+	FlyPaidLabImage    string
+	FlyPaidLabSlots    []string
+	FlyPaidLabRegion   string
+	FlyPaidLabMemoryMB int
+	FlyPaidLabCPUs     int
+	FlyPaidLabTTL      time.Duration
+
+	// EventOverrideMaxMinutes caps a temporary event window that routes free
+	// accounts to the paid Fly pool for a demo or workshop. The override is
+	// off by default, stored in Postgres with an expiry timestamp and can only
+	// be set from the admin portal.
+	EventOverrideMaxMinutes int
+
+	// FlyPaidMonthlyPoolHours is an aggregate safety ceiling on machine uptime
+	// billed to the SkelerSecurity org in one calendar month. Per-account fair
+	// use still applies; this guard caps total paid-pool spend if a reaper or
+	// queue fails, and refuses new paid launches once reached.
+	FlyPaidMonthlyPoolHours int
+
+	// VPNHubURL is the base HTTPS URL of the shared WireGuard hub in the
+	// SkelerSecurity org (for example https://skeler-vpn-hub.fly.dev) and
+	// VPNHubControlToken authenticates the control API. Lab launches fail
+	// closed unless both are configured.
+	VPNHubURL          string
+	VPNHubControlToken string
+
+	// Northflank is legacy: plan v7 drops it from new-session routing. The
+	// credentials and client stay so sessions created before the cutover can
+	// still be reaped and destroyed.
 	NorthflankAPIKey         string
 	NorthflankAPIBaseURL     string
 	NorthflankProjectID      string
@@ -99,9 +134,9 @@ type Config struct {
 	NorthflankStartTimeout   time.Duration
 
 	// MonthlyLabQuotaSeconds is the fair-use ceiling for paid lab time in one
-	// calendar month. Accounts that reach it are refused new Northflank
-	// sessions until the counter resets, so a single account cannot drain the
-	// hosting credits.
+	// calendar month. Accounts that reach it are refused new paid sessions
+	// until the counter resets, so a single account cannot drain the hosting
+	// credits. Plan v7 caps included lab hours at 40h per month.
 	MonthlyLabQuotaSeconds int
 
 	// Pingram delivers phone one-time codes. The notification type is a
@@ -120,14 +155,15 @@ type Config struct {
 	RequirePhoneVerification bool
 }
 
-// NorthflankLabTTL is the hard lifetime of a paid lab container. It is fixed in
-// code rather than read from the environment: a fair-use cap only means
-// something if a misconfigured deployment cannot extend it.
+// NorthflankLabTTL is the hard lifetime of a legacy Northflank lab container.
+// It is fixed in code rather than read from the environment: a fair-use cap
+// only means something if a misconfigured deployment cannot extend it.
 const NorthflankLabTTL = 35 * time.Minute
 
 // Hosting providers used by lab_sessions.provider and the routing helpers.
 const (
 	ProviderFly        = "fly"
+	ProviderFlyPaid    = "fly_paid"
 	ProviderNorthflank = "northflank"
 )
 
@@ -192,6 +228,21 @@ func Load() Config {
 		FlyStartTimeout:  time.Duration(envInt("FLY_LAB_START_TIMEOUT_SECONDS", 90)) * time.Second,
 		FlyQueueEstimate: time.Duration(envInt("FLY_LAB_QUEUE_ESTIMATE_SECONDS", 300)) * time.Second,
 
+		FlyPaidAPIToken:    strings.TrimSpace(os.Getenv("FLY_PAID_API_TOKEN")),
+		FlyPaidAPIBaseURL:  env("FLY_PAID_API_BASE_URL", "https://api.machines.dev/v1"),
+		FlyPaidLabImage:    strings.TrimSpace(os.Getenv("FLY_PAID_LAB_IMAGE")),
+		FlyPaidLabSlots:    flyPaidLabSlots(os.Getenv("FLY_PAID_LAB_SLOTS")),
+		FlyPaidLabRegion:   env("FLY_PAID_LAB_REGION", "fra"),
+		FlyPaidLabMemoryMB: envInt("FLY_PAID_LAB_MEMORY_MB", 512),
+		FlyPaidLabCPUs:     envInt("FLY_PAID_LAB_CPUS", 1),
+		FlyPaidLabTTL:      time.Duration(envInt("FLY_PAID_LAB_TTL_SECONDS", 5400)) * time.Second,
+
+		EventOverrideMaxMinutes: envInt("EVENT_PAID_OVERRIDE_MAX_MINUTES", 480),
+		FlyPaidMonthlyPoolHours: envInt("FLY_PAID_MONTHLY_POOL_HOURS", defaultFlyPaidMonthlyPoolHours),
+
+		VPNHubURL:          strings.TrimRight(strings.TrimSpace(os.Getenv("VPN_HUB_URL")), "/"),
+		VPNHubControlToken: strings.TrimSpace(os.Getenv("VPN_HUB_CONTROL_TOKEN")),
+
 		AppTier:                  strings.ToLower(env("APP_TIER", "free")),
 		NorthflankAPIKey:         firstEnv("NORTHFLANK_API_KEY", "NPRTHFLANK_API", "NOTHFLANK_API"),
 		NorthflankAPIBaseURL:     env("NORTHFLANK_API_BASE_URL", "https://api.northflank.com/v1"),
@@ -201,7 +252,7 @@ func Load() Config {
 		NorthflankLabInstances:   envInt("NORTHFLANK_LAB_INSTANCES", 1),
 		NorthflankStartTimeout:   time.Duration(envInt("NORTHFLANK_START_TIMEOUT_SECONDS", 120)) * time.Second,
 
-		MonthlyLabQuotaSeconds: envInt("MONTHLY_LAB_QUOTA_SECONDS", 180000),
+		MonthlyLabQuotaSeconds: envInt("MONTHLY_LAB_QUOTA_SECONDS", 144000),
 
 		PingramAPIKey:            strings.TrimSpace(os.Getenv("PINGRAM_API_KEY")),
 		PingramAPIBaseURL:        env("PINGRAM_API_BASE_URL", "https://api.pingram.io"),
@@ -211,14 +262,99 @@ func Load() Config {
 	}
 }
 
-// FlyLabsEnabled reports whether the API can create and manage lab machines.
+// FlyLabsEnabled reports whether the free Fly pool can create machines.
 func (c Config) FlyLabsEnabled() bool {
 	return c.FlyAPIToken != "" && c.FlyLabImage != "" && len(c.FlyLabSlots) > 0
 }
 
-// NorthflankLabsEnabled reports whether paid, dedicated lab containers can be
-// created. An empty project or image keeps the paid path disabled instead of
-// failing every launch.
+// FlyPaidImage is the image paid-org machines run. A dedicated override is
+// preferred because the SkelerSecurity org pulls from its own registry; an
+// empty value falls back to the shared lab image.
+func (c Config) FlyPaidImage() string {
+	if c.FlyPaidLabImage != "" {
+		return c.FlyPaidLabImage
+	}
+	return c.FlyLabImage
+}
+
+// FlyPaidLabsEnabled reports whether the SkelerSecurity paid Fly pool can
+// create machines.
+func (c Config) FlyPaidLabsEnabled() bool {
+	return c.FlyPaidAPIToken != "" && c.FlyPaidImage() != "" && len(c.FlyPaidLabSlots) > 0
+}
+
+// VPNHubEnabled reports whether VPN lab launches can register with the shared
+// hub. Both the URL and a non-trivial token are required; otherwise VPN labs
+// fail closed at launch.
+func (c Config) VPNHubEnabled() bool {
+	return c.VPNHubURL != "" && len(c.VPNHubControlToken) >= 16
+}
+
+// IsFlyProvider reports whether provider is one of the Fly pools.
+func IsFlyProvider(provider string) bool {
+	return provider == ProviderFly || provider == ProviderFlyPaid
+}
+
+// AllFlySlots returns the free pool followed by the paid pool. VPN addressing
+// indexes this combined list, so the free slots keep 10.20.1-3.10 and the paid
+// slots continue from 10.20.4.10 without colliding.
+func (c Config) AllFlySlots() []string {
+	out := make([]string, 0, len(c.FlyLabSlots)+len(c.FlyPaidLabSlots))
+	out = append(out, c.FlyLabSlots...)
+	out = append(out, c.FlyPaidLabSlots...)
+	return out
+}
+
+// FlyPool is the per-organisation Fly configuration used by launch, queue
+// promotion, the reaper and teardown. Free and paid sessions are isolated so a
+// launch can never land in the wrong organisation.
+type FlyPool struct {
+	Provider string
+	Slots    []string
+	Region   string
+	Image    string
+	MemoryMB int
+	CPUs     int
+	TTL      time.Duration
+}
+
+// FlyPool returns the pool for provider and whether it is fully configured.
+func (c Config) FlyPool(provider string) (FlyPool, bool) {
+	switch provider {
+	case ProviderFly:
+		if !c.FlyLabsEnabled() {
+			return FlyPool{}, false
+		}
+		return FlyPool{
+			Provider: ProviderFly,
+			Slots:    c.FlyLabSlots,
+			Region:   c.FlyLabRegion,
+			Image:    c.FlyLabImage,
+			MemoryMB: c.FlyLabMemoryMB,
+			CPUs:     c.FlyLabCPUs,
+			TTL:      c.FlyLabTTL,
+		}, true
+	case ProviderFlyPaid:
+		if !c.FlyPaidLabsEnabled() {
+			return FlyPool{}, false
+		}
+		return FlyPool{
+			Provider: ProviderFlyPaid,
+			Slots:    c.FlyPaidLabSlots,
+			Region:   c.FlyPaidLabRegion,
+			Image:    c.FlyPaidImage(),
+			MemoryMB: c.FlyPaidLabMemoryMB,
+			CPUs:     c.FlyPaidLabCPUs,
+			TTL:      c.FlyPaidLabTTL,
+		}, true
+	default:
+		return FlyPool{}, false
+	}
+}
+
+// NorthflankLabsEnabled reports whether legacy Northflank services can be
+// managed. New sessions never route here; the setting only gates reaping and
+// destroying sessions created before the Fly-paid cutover.
 func (c Config) NorthflankLabsEnabled() bool {
 	return c.NorthflankAPIKey != "" &&
 		c.NorthflankProjectID != "" &&
@@ -226,54 +362,64 @@ func (c Config) NorthflankLabsEnabled() bool {
 }
 
 // PaidTier reports whether this deployment is a paid-only host. Free accounts
-// are then rejected with an upgrade message instead of being placed on the Fly
-// queue.
+// are then rejected with an upgrade message instead of being placed on the free
+// Fly queue.
 func (c Config) PaidTier() bool {
 	return c.AppTier == "paid"
 }
 
-// LabProviderFor chooses the hosting provider for one account. On the default
-// free tier, paying accounts bypass the Fly queue and get a dedicated
-// Northflank container when the paid path is configured; everyone else uses a
-// Fly slot. On a paid-only deployment, only premium accounts and admins are
-// routed, and always to Northflank.
+// LabProviderFor chooses the hosting provider for one account. Paying accounts
+// (premium or admin) run on the SkelerSecurity paid pool; everyone else stays
+// on the personal free pool. Each pool fails closed: a paid account is never
+// routed to the free org, and a free account is never routed to the paid org
+// unless an admin-enabled event override is active.
 func (c Config) LabProviderFor(premium, admin bool) string {
-	return c.LabProviderForMode(premium, admin, false)
+	return c.LabProviderForEvent(premium, admin, false)
 }
 
-// LabProviderForMode is LabProviderFor with the admin portal's event-mode
-// switch. forceNorthflank is read from system_settings and cached by the API,
-// so flipping it takes effect without a restart. When it is on and Northflank
-// is configured, every account is routed there and Fly is bypassed entirely.
-func (c Config) LabProviderForMode(premium, admin, forceNorthflank bool) string {
-	paid := premium || admin
-	northflank := c.NorthflankLabsEnabled()
-
-	if forceNorthflank {
-		// Event mode must never fall back to Fly. If Northflank is not
-		// configured the launch is refused rather than silently routed to the
-		// queue the operator asked to bypass. The admin endpoint already
-		// refuses to enable the switch in that state.
-		if northflank {
-			return ProviderNorthflank
+// LabProviderForEvent adds the temporary event override used for demos larger
+// than the three free slots. When eventOverride is true and the paid pool is
+// configured, free accounts are routed to the paid pool until the stored
+// override expiry passes. Paying accounts still fail closed without a paid
+// pool, and the override never sends anyone to Northflank.
+func (c Config) LabProviderForEvent(premium, admin, eventOverride bool) string {
+	if premium || admin {
+		if c.FlyPaidLabsEnabled() {
+			return ProviderFlyPaid
 		}
 		return ""
 	}
-
 	if c.PaidTier() {
-		if paid && northflank {
-			return ProviderNorthflank
-		}
 		return ""
 	}
-
-	if paid && northflank {
-		return ProviderNorthflank
+	if eventOverride && c.FlyPaidLabsEnabled() {
+		return ProviderFlyPaid
 	}
 	if c.FlyLabsEnabled() {
 		return ProviderFly
 	}
 	return ""
+}
+
+// PaidPoolMonthlyPoolSeconds is the aggregate paid-pool safety ceiling in
+// seconds. A zero/negative value falls back to the default ceiling so a
+// misconfigured environment cannot disable the guard.
+func (c Config) PaidPoolMonthlyPoolSeconds() int {
+	hours := c.FlyPaidMonthlyPoolHours
+	if hours <= 0 {
+		hours = defaultFlyPaidMonthlyPoolHours
+	}
+	return hours * 3600
+}
+
+// EventOverrideMaxDuration bounds how long one admin override can route free
+// accounts to the paid pool.
+func (c Config) EventOverrideMaxDuration() time.Duration {
+	minutes := c.EventOverrideMaxMinutes
+	if minutes <= 0 {
+		minutes = defaultEventOverrideMaxMinutes
+	}
+	return time.Duration(minutes) * time.Minute
 }
 
 // LabStartTimeout is the advertised launch window for the chosen provider.
@@ -332,9 +478,29 @@ func firstEnv(keys ...string) string {
 // cannot exceed the free allowance.
 const maxFlyLabSlots = 3
 
+// maxFlyPaidLabSlots bounds the paid pool. Paid slot apps are pre-created in
+// the SkelerSecurity org, so the ceiling is only a typo guard.
+const maxFlyPaidLabSlots = 200
+
+// Safety defaults used when the corresponding environment variables are unset
+// or invalid.
+const (
+	defaultEventOverrideMaxMinutes = 480 // 8 hours
+	// 200h covers the first event; raise toward ~4,800h for 200 paying users.
+	defaultFlyPaidMonthlyPoolHours = 200
+)
+
 func flyLabSlots(raw string) []string {
+	return parseLabSlots(raw, maxFlyLabSlots)
+}
+
+func flyPaidLabSlots(raw string) []string {
+	return parseLabSlots(raw, maxFlyPaidLabSlots)
+}
+
+func parseLabSlots(raw string, limit int) []string {
 	parts := splitList(raw)
-	out := make([]string, 0, min(len(parts), maxFlyLabSlots))
+	out := make([]string, 0, min(len(parts), limit))
 	seen := map[string]bool{}
 	for _, slot := range parts {
 		if seen[slot] {
@@ -342,7 +508,7 @@ func flyLabSlots(raw string) []string {
 		}
 		seen[slot] = true
 		out = append(out, slot)
-		if len(out) == maxFlyLabSlots {
+		if len(out) == limit {
 			break
 		}
 	}

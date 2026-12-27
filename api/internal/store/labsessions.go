@@ -15,31 +15,35 @@ import (
 // deployment service. The raw flag is never stored; only the SHA-256 that a
 // submission is checked against.
 type LabSession struct {
-	ID                  string     `json:"id"`
-	UserID              string     `json:"-"`
-	LabID               string     `json:"-"`
-	Slug                string     `json:"labSlug"`
-	Status              string     `json:"status"`
-	Provider            string     `json:"provider,omitempty"`
-	SlotApp             string     `json:"-"`
-	MachineID           string     `json:"-"`
-	NorthflankServiceID string     `json:"-"`
-	NorthflankProjectID string     `json:"-"`
-	PublicURL           string     `json:"url,omitempty"`
+	ID                  string `json:"id"`
+	UserID              string `json:"-"`
+	LabID               string `json:"-"`
+	Slug                string `json:"labSlug"`
+	Status              string `json:"status"`
+	Provider            string `json:"provider,omitempty"`
+	SlotApp             string `json:"-"`
+	MachineID           string `json:"-"`
+	NorthflankServiceID string `json:"-"`
+	NorthflankProjectID string `json:"-"`
+	PublicURL           string `json:"url,omitempty"`
+	// VPNConf is the player's WireGuard config for a running lab. It holds
+	// a per-session private key, so it is only returned while the session is
+	// live and is cleared when the session ends.
+	VPNConf string `json:"vpnConf,omitempty"`
 	// InternalIP and PrettyHost are derived from the session id by the HTTP
 	// layer. They are not stored in Postgres; the container receives the same
 	// values as LAB_INTERNAL_IP and LAB_PRETTY_HOST.
-	InternalIP          string     `json:"internalIp,omitempty"`
-	PrettyHost          string     `json:"prettyHost,omitempty"`
-	FlagSHA256          string     `json:"-"`
-	Region              string     `json:"region,omitempty"`
-	QueuePosition       int        `json:"queuePosition"`
-	Error               string     `json:"error,omitempty"`
-	CreatedAt           time.Time  `json:"createdAt"`
-	StartedAt           *time.Time `json:"startedAt,omitempty"`
-	ExpiresAt           time.Time  `json:"expiresAt"`
-	EndedAt             *time.Time `json:"endedAt,omitempty"`
-	LaunchClaimedAt     *time.Time `json:"-"`
+	InternalIP      string     `json:"internalIp,omitempty"`
+	PrettyHost      string     `json:"prettyHost,omitempty"`
+	FlagSHA256      string     `json:"-"`
+	Region          string     `json:"region,omitempty"`
+	QueuePosition   int        `json:"queuePosition"`
+	Error           string     `json:"error,omitempty"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	StartedAt       *time.Time `json:"startedAt,omitempty"`
+	ExpiresAt       time.Time  `json:"expiresAt"`
+	EndedAt         *time.Time `json:"endedAt,omitempty"`
+	LaunchClaimedAt *time.Time `json:"-"`
 }
 
 // Live reports whether the session still holds a slot or is waiting for one.
@@ -76,7 +80,7 @@ const labSessionColumns = `
     s.id::text, s.user_id::text, s.lab_id::text, s.slug, s.status,
     coalesce(s.provider, 'fly'), coalesce(s.slot_app, ''), coalesce(s.machine_id, ''),
     coalesce(s.northflank_service_id, ''), coalesce(s.northflank_project_id, ''),
-    s.public_url, coalesce(s.flag_sha256, ''), s.region, s.queue_position, coalesce(s.error, ''),
+    s.public_url, coalesce(s.vpn_conf, ''), coalesce(s.flag_sha256, ''), s.region, s.queue_position, coalesce(s.error, ''),
     s.created_at, s.started_at, s.expires_at, s.ended_at, s.launch_claimed_at`
 
 func scanLabSession(row scanner) (LabSession, error) {
@@ -85,7 +89,7 @@ func scanLabSession(row scanner) (LabSession, error) {
 		&s.ID, &s.UserID, &s.LabID, &s.Slug, &s.Status,
 		&s.Provider, &s.SlotApp, &s.MachineID,
 		&s.NorthflankServiceID, &s.NorthflankProjectID,
-		&s.PublicURL, &s.FlagSHA256, &s.Region, &s.QueuePosition, &s.Error,
+		&s.PublicURL, &s.VPNConf, &s.FlagSHA256, &s.Region, &s.QueuePosition, &s.Error,
 		&s.CreatedAt, &s.StartedAt, &s.ExpiresAt, &s.EndedAt, &s.LaunchClaimedAt,
 	)
 	if err != nil {
@@ -105,13 +109,13 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	if in.Provider == "" {
 		in.Provider = "fly"
 	}
-	if in.Provider != "fly" && in.Provider != "northflank" {
+	if in.Provider != "fly" && in.Provider != "fly_paid" && in.Provider != "northflank" {
 		return LabSession{}, errors.New("lease lab session: unknown provider")
 	}
 	if in.TTL <= 0 {
 		in.TTL = 35 * time.Minute
 	}
-	if in.Provider == "fly" {
+	if in.Provider == "fly" || in.Provider == "fly_paid" {
 		slots = cleanSlots(slots)
 		if len(slots) == 0 {
 			return LabSession{}, errors.New("lease lab session: no slots configured")
@@ -136,7 +140,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		with closed as (
 			update lab_sessions as s
 			   set status = 'expired', ended_at = coalesce(s.ended_at, now()),
-			       launch_claimed_at = null, updated_at = now(), usage_recorded = true
+			       vpn_conf = '', launch_claimed_at = null, updated_at = now(), usage_recorded = true
 			 where s.user_id = $1::uuid
 			   and s.status in ('queued', 'starting', 'running')
 			   and s.expires_at <= now()
@@ -149,7 +153,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		       monthly_lab_seconds =
 		           case when u.lab_usage_month = date_trunc('month', now())::date
 		                then u.monthly_lab_seconds else 0 end
-		           + case when c.provider = 'northflank' and c.started_at is not null
+		           + case when c.provider in ('northflank', 'fly_paid') and c.started_at is not null
 		                  then greatest(0, extract(epoch from (c.ended_at - c.started_at))::int)
 		                  else 0 end
 		  from closed c
@@ -192,18 +196,20 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	slot := ""
 	status := "starting"
 	position := 0
-	if in.Provider == "fly" {
-		used, err := usedSlots(ctx, tx)
+	if in.Provider == "fly" || in.Provider == "fly_paid" {
+		used, err := usedSlots(ctx, tx, in.Provider)
 		if err != nil {
 			return LabSession{}, err
 		}
 		slot = firstFreeSlot(slots, used)
 		if slot == "" {
-			// Every Fly slot is busy. The session waits in Postgres and the
-			// promoter launches it when a slot frees up.
+			// Every slot in this pool is busy. The session waits in Postgres
+			// and the promoter launches it when a slot frees up. Queues are
+			// per pool so a paid wait never blocks or is blocked by free users.
 			status = "queued"
 			if err := tx.QueryRow(ctx,
-				`select count(*)::int from lab_sessions where status = 'queued'`,
+				`select count(*)::int from lab_sessions where status = 'queued' and provider = $1`,
+				in.Provider,
 			).Scan(&position); err != nil {
 				return LabSession{}, fmt.Errorf("lease queue count: %w", err)
 			}
@@ -228,10 +234,13 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 	return session, nil
 }
 
-// ClaimNextQueuedLabSession promotes the oldest queued session when a slot has
-// freed up. It returns (zero, nil) when the queue is empty or every slot is
-// still occupied.
-func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, slots []string, ttl time.Duration) (LabSession, bool, error) {
+// ClaimNextQueuedLabSession promotes the oldest queued session for one pool
+// when a slot in that pool has freed up. It returns (zero, nil) when the queue
+// is empty or every slot is still occupied.
+func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, provider string, slots []string, ttl time.Duration) (LabSession, bool, error) {
+	if provider != "fly" && provider != "fly_paid" {
+		return LabSession{}, false, errors.New("promote lab session: unknown provider")
+	}
 	slots = cleanSlots(slots)
 	if len(slots) == 0 {
 		return LabSession{}, false, nil
@@ -250,7 +259,7 @@ func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, slots []string, t
 		return LabSession{}, false, fmt.Errorf("promote lock: %w", err)
 	}
 
-	used, err := usedSlots(ctx, tx)
+	used, err := usedSlots(ctx, tx, provider)
 	if err != nil {
 		return LabSession{}, false, err
 	}
@@ -265,13 +274,13 @@ func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, slots []string, t
 		       expires_at = $2, updated_at = now()
 		 where id = (
 			select id from lab_sessions
-			 where status = 'queued' and provider = 'fly'
+			 where status = 'queued' and provider = $3
 			   and expires_at > now()
 			 order by created_at
 			 limit 1
 			 for update skip locked
 		 )
-		returning `+labSessionColumns, slot, time.Now().UTC().Add(ttl)))
+		returning `+labSessionColumns, slot, time.Now().UTC().Add(ttl), provider))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LabSession{}, false, nil
 	}
@@ -332,6 +341,7 @@ type RunningLabSession struct {
 	ServiceID string
 	ProjectID string
 	PublicURL string
+	VPNConf   string
 }
 
 // MarkLabSessionRunning attaches the provider identity to the session and
@@ -349,12 +359,13 @@ func (s *Store) MarkLabSessionRunning(ctx context.Context, id string, run Runnin
 		       northflank_service_id = nullif($4, ''),
 		       northflank_project_id = nullif($5, ''),
 		       public_url = $6,
+		       vpn_conf = $8,
 		       started_at = coalesce(started_at, now()),
 		       expires_at = now() + make_interval(secs => $7),
 		       launch_claimed_at = null, error = '', updated_at = now()
 		 where id = $1::uuid and status in ('starting', 'running')
 		returning `+labSessionColumns,
-		id, run.Provider, run.MachineID, run.ServiceID, run.ProjectID, run.PublicURL, int(ttl/time.Second)))
+		id, run.Provider, run.MachineID, run.ServiceID, run.ProjectID, run.PublicURL, int(ttl/time.Second), run.VPNConf))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LabSession{}, ErrNotFound
 	}
@@ -387,9 +398,10 @@ func (s *Store) CloseLabSession(ctx context.Context, id, status string) error {
 
 // closeLabSession changes the terminal status and credits the owner's monthly
 // counter in one statement, so a concurrent stop and reap can never bill the
-// same session twice. Only Northflank sessions are metered; the duration is
-// capped at the session's own expiry so a late reaper cannot overcharge an
-// account. An empty reason keeps the stored error message.
+// same session twice. Paid Fly and legacy Northflank sessions are metered; free
+// Fly slots are not. The duration is capped at the session's own expiry so a
+// late reaper cannot overcharge an account. An empty reason keeps the stored
+// error message.
 func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) error {
 	var reasonArg any
 	if reason != "" {
@@ -400,7 +412,7 @@ func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) 
 			update lab_sessions as s
 			   set status = $2, error = coalesce($3::text, s.error),
 			       ended_at = coalesce(s.ended_at, now()),
-			       launch_claimed_at = null, updated_at = now(), usage_recorded = true
+			       vpn_conf = '', launch_claimed_at = null, updated_at = now(), usage_recorded = true
 			 where s.id = $1::uuid and s.status in ('queued', 'starting', 'running')
 			   and not s.usage_recorded
 			returning s.user_id, s.provider, s.started_at, s.expires_at,
@@ -411,7 +423,7 @@ func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) 
 		       monthly_lab_seconds =
 		           case when u.lab_usage_month = date_trunc('month', now())::date
 		                then u.monthly_lab_seconds else 0 end
-		           + case when c.provider = 'northflank' and c.started_at is not null
+		           + case when c.provider in ('northflank', 'fly_paid') and c.started_at is not null
 		                  then greatest(0, extract(epoch from (c.ended_at - c.started_at))::int)
 		                  else 0 end
 		  from closed c
@@ -438,6 +450,31 @@ func (s *Store) MonthlyLabSeconds(ctx context.Context, userID string) (int, erro
 		return 0, fmt.Errorf("monthly lab seconds: %w", err)
 	}
 	return seconds, nil
+}
+
+// PaidPoolMonthSeconds returns the machine-seconds billed to the paid Fly pool
+// in the current calendar month across every account, including sessions still
+// running. It powers the aggregate budget guard that caps SkelerSecurity spend
+// even if a reaper or queue stalls.
+func (s *Store) PaidPoolMonthSeconds(ctx context.Context) (int, error) {
+	var seconds int64
+	err := s.pool.QueryRow(ctx, `
+		select coalesce(sum(greatest(0, extract(epoch from (
+		           least(coalesce(s.ended_at, now()), now())
+		           - greatest(s.started_at, date_trunc('month', now()))
+		       )))::bigint), 0)::bigint
+		  from lab_sessions s
+		 where s.provider = 'fly_paid'
+		   and s.started_at is not null
+		   and s.started_at <= now()
+		   and coalesce(s.ended_at, now()) >= date_trunc('month', now())`).Scan(&seconds)
+	if err != nil {
+		return 0, fmt.Errorf("paid pool month seconds: %w", err)
+	}
+	if seconds < 0 {
+		seconds = 0
+	}
+	return int(seconds), nil
 }
 
 // ResetMonthlyLabUsage clears the counter when the stored month is not the
@@ -575,7 +612,7 @@ func (s *Store) ExpireStaleQueuedSessions(ctx context.Context, olderThan time.Du
 	}
 	tag, err := s.pool.Exec(ctx, `
 		update lab_sessions
-		   set status = 'expired', ended_at = now(), updated_at = now(), usage_recorded = true
+		   set status = 'expired', ended_at = now(), vpn_conf = '', updated_at = now(), usage_recorded = true
 		 where status = 'queued'
 		   and created_at < now() - make_interval(secs => $1)`,
 		int(olderThan/time.Second))
@@ -608,14 +645,14 @@ func (s *Store) SessionFlagHash(ctx context.Context, labID, clientID string) (st
 	return hash, nil
 }
 
-func usedSlots(ctx context.Context, tx pgx.Tx) (map[string]bool, error) {
+func usedSlots(ctx context.Context, tx pgx.Tx, provider string) (map[string]bool, error) {
 	rows, err := tx.Query(ctx, `
 		select distinct slot_app
 		from lab_sessions
 		where status in ('starting', 'running')
-		  and provider = 'fly'
+		  and provider = $1
 		  and slot_app is not null
-		  and expires_at > now()`)
+		  and expires_at > now()`, provider)
 	if err != nil {
 		return nil, fmt.Errorf("used slots: %w", err)
 	}

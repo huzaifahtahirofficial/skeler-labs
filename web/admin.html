@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=53">
+  <link rel="stylesheet" href="assets/css/app.css?v=55">
 </head>
 <body>
   <main class="page" id="page">
@@ -138,22 +138,51 @@
         <div class="card admin-panel" style="margin-top:16px">
           <div class="admin-panel-head">
             <div>
-              <span class="eyebrow">System</span>
-              <h2>System controls</h2>
+              <span class="eyebrow">Hosting</span>
+              <h2>Lab hosting pools</h2>
             </div>
             <span class="admin-count" data-system-state>Loading…</span>
           </div>
-          <label class="system-switch" for="force-northflank-labs">
-            <span class="switch">
-              <input type="checkbox" id="force-northflank-labs" data-force-northflank>
-              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-            </span>
-            <span class="system-switch-copy">
-              <strong>Force All Labs to Northflank (Event Mode)</strong>
-              <span>Bypasses the Fly queue and provisions every launch as a dedicated
-                Northflank container. Takes effect on all API instances within five seconds.</span>
-            </span>
-          </label>
+          <div class="system-pools">
+            <div class="system-pool">
+              <div class="system-pool-head">
+                <strong>Free pool · personal Fly org</strong>
+                <span class="system-pool-badge" data-pool-free-state>Loading…</span>
+              </div>
+              <p class="admin-note" data-pool-free-detail>Reserved for free accounts. Hard-capped at three slots so the personal org stays on the Free plan.</p>
+            </div>
+            <div class="system-pool">
+              <div class="system-pool-head">
+                <strong>Paid pool · SkelerSecurity org</strong>
+                <span class="system-pool-badge" data-pool-paid-state>Loading…</span>
+              </div>
+              <p class="admin-note" data-pool-paid-detail>Reserved for paying accounts and admins. Every paid machine bills the SkelerSecurity organization only.</p>
+            </div>
+          </div>
+          <div class="system-controls">
+            <div class="system-control">
+              <div class="system-pool-head">
+                <strong>Event override · free accounts on paid pool</strong>
+                <span class="system-pool-badge" data-override-state>Loading…</span>
+              </div>
+              <p class="admin-note" data-override-detail>Off by default. A started window routes free accounts to the SkelerSecurity org and expires on its own.</p>
+              <form class="system-control-form" data-override-form>
+                <input class="input" name="minutes" type="number" min="1" step="15" value="120"
+                       inputmode="numeric" aria-label="Override duration in minutes" data-override-minutes>
+                <span class="system-control-unit">min</span>
+                <button class="btn btn-sm btn-primary" type="submit" data-override-start>Start override</button>
+                <button class="btn btn-sm btn-ghost" type="button" data-override-clear>Clear</button>
+              </form>
+              <p class="form-msg" data-override-msg role="status"></p>
+            </div>
+            <div class="system-control">
+              <div class="system-pool-head">
+                <strong>Paid pool monthly guard</strong>
+                <span class="system-pool-badge" data-budget-state>Loading…</span>
+              </div>
+              <p class="admin-note" data-budget-detail>Machine-hour ceiling billed to the SkelerSecurity org. New paid launches pause when the cap is reached.</p>
+            </div>
+          </div>
           <p class="admin-note" data-system-note></p>
         </div>
       </section>
@@ -710,6 +739,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=34"></script>
   <script src="assets/js/shell.js?v=26"></script>
-  <script src="assets/js/admin.js?v=32"></script>
+  <script src="assets/js/admin.js?v=34"></script>
 </body>
 </html>

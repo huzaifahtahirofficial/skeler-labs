@@ -1,0 +1,51 @@
+# Skeler Labs shared WireGuard VPN hub (plan v7).
+#
+# Deploy this app in the SkelerSecurity organisation, never in the personal
+# free org:
+#   fly apps create skeler-vpn-hub --org <SkelerSecurity org slug>
+#   fly volumes create vpn_hub_data --region fra --size 1 -a skeler-vpn-hub
+#   fly ips allocate-v4 -a skeler-vpn-hub
+#   fly secrets set VPN_HUB_CONTROL_TOKEN=<random> \
+#     VPN_HUB_ENDPOINT=<dedicated-ip>:51820 -a skeler-vpn-hub
+#   fly deploy -c vpn-hub/fly.toml -a skeler-vpn-hub
+#
+# The dedicated IPv4 is required for inbound WireGuard UDP; the shared IPv4
+# cannot route UDP. The hub is the only app that needs a dedicated address.
+# Isolation and the per-session byte quota are enforced in nftables on the hub.
+# Optional secret VPN_HUB_PEER_BYTE_QUOTA overrides the default 2 GiB shared
+# quota per session pair (bytes, 1024..1 TiB); traffic is hard-dropped once a
+# session exceeds it.
+
+app = "skeler-vpn-hub"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  CONTROL_PORT = "8080"
+  WG_PORT = "51820"
+  # VPN_HUB_PEER_BYTE_QUOTA = "2147483648"  # 2 GiB default; set as a secret
+
+[[mounts]]
+  source = "vpn_hub_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+[[services]]
+  internal_port = 51820
+  protocol = "udp"
+
+  [[services.ports]]
+    port = 51820
+
+[[services]]
+  internal_port = 8080
+  protocol = "tcp"
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]

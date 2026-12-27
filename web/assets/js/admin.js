@@ -102,9 +102,21 @@
   const upgradesCountEl = document.querySelector("[data-admin-upgrades-count]");
   const voucherNewBtn = document.querySelector("[data-voucher-new]");
   const billingRefreshBtn = document.querySelector("[data-billing-refresh]");
-  const systemForceEl = document.querySelector("[data-force-northflank]");
   const systemStateEl = document.querySelector("[data-system-state]");
   const systemNoteEl = document.querySelector("[data-system-note]");
+  const poolFreeStateEl = document.querySelector("[data-pool-free-state]");
+  const poolFreeDetailEl = document.querySelector("[data-pool-free-detail]");
+  const poolPaidStateEl = document.querySelector("[data-pool-paid-state]");
+  const poolPaidDetailEl = document.querySelector("[data-pool-paid-detail]");
+  const overrideStateEl = document.querySelector("[data-override-state]");
+  const overrideDetailEl = document.querySelector("[data-override-detail]");
+  const overrideFormEl = document.querySelector("[data-override-form]");
+  const overrideMinutesEl = document.querySelector("[data-override-minutes]");
+  const overrideStartBtn = document.querySelector("[data-override-start]");
+  const overrideClearBtn = document.querySelector("[data-override-clear]");
+  const overrideMsgEl = document.querySelector("[data-override-msg]");
+  const budgetStateEl = document.querySelector("[data-budget-state]");
+  const budgetDetailEl = document.querySelector("[data-budget-detail]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -133,9 +145,8 @@
     upgradeCodes: {},
     overview: null,
     community: null,
-    forceNorthflank: false,
+    hosting: null,
     settingsLoaded: false,
-    settingsBusy: false,
     plansLoaded: false,
     subsLoaded: false,
     billingLoaded: false,
@@ -4435,75 +4446,209 @@
 
   /* -------------------------------------------------------------- system controls */
 
-  function renderSystemSettings() {
-    if (!systemForceEl) return;
-    systemForceEl.checked = state.forceNorthflank;
-    systemForceEl.disabled = !state.northflankConfigured || state.settingsBusy;
+  let overrideBusy = false;
+
+  function renderHostingPools() {
+    const hosting = state.hosting;
+    const loaded = state.settingsLoaded;
+    const plural = function (n) { return n === 1 ? "slot" : "slots"; };
+    const hoursText = function (seconds) {
+      const h = (Number(seconds) || 0) / 3600;
+      return (h >= 10 ? h.toFixed(0) : h.toFixed(1)) + " h";
+    };
     if (systemStateEl) {
-      systemStateEl.textContent = !state.settingsLoaded
+      systemStateEl.textContent = !loaded
         ? "Loading…"
-        : state.forceNorthflank
-          ? "Event mode on"
-          : "Event mode off";
+        : !hosting
+          ? "Unavailable"
+          : hosting.flyConfigured && hosting.flyPaidConfigured
+            ? "Both pools live"
+            : hosting.flyConfigured
+              ? "Free pool only"
+              : hosting.flyPaidConfigured
+                ? "Paid pool only"
+                : "Hosting disabled";
     }
+    const renderPool = function (stateEl, detailEl, configured, slots, offlineCopy, onlineCopy) {
+      if (stateEl) {
+        stateEl.textContent = !loaded
+          ? "Loading…"
+          : configured
+            ? slots + " " + plural(slots)
+            : "Offline";
+        stateEl.classList.toggle("live", loaded && configured);
+      }
+      if (detailEl && loaded) {
+        detailEl.textContent = configured ? onlineCopy(slots) : offlineCopy;
+      }
+    };
+    renderPool(
+      poolFreeStateEl,
+      poolFreeDetailEl,
+      !!(hosting && hosting.flyConfigured),
+      hosting ? hosting.freePoolSlots : 0,
+      "Not configured. Set FLY_API_TOKEN, FLY_LAB_IMAGE and FLY_LAB_SLOTS to enable the free queue.",
+      function (n) { return "Serving free accounts on " + n + " " + plural(n) + " in the personal Fly org."; }
+    );
+    renderPool(
+      poolPaidStateEl,
+      poolPaidDetailEl,
+      !!(hosting && hosting.flyPaidConfigured),
+      hosting ? hosting.paidPoolSlots : 0,
+      "Not configured. Set FLY_PAID_API_TOKEN, FLY_PAID_LAB_IMAGE and FLY_PAID_LAB_SLOTS to run paid labs in the SkelerSecurity org.",
+      function (n) { return "Serving paying accounts and admins on " + n + " " + plural(n) + " billed to the SkelerSecurity org."; }
+    );
+
+    const paidOn = !!(hosting && hosting.flyPaidConfigured);
+    const overrideActive = !!(hosting && hosting.eventOverrideActive);
+    if (overrideStateEl) {
+      overrideStateEl.textContent = !loaded
+        ? "Loading…"
+        : !hosting
+          ? "—"
+          : overrideActive
+            ? "Active"
+            : "Off";
+      overrideStateEl.classList.toggle("live", loaded && overrideActive);
+    }
+    if (overrideMinutesEl && hosting && hosting.eventOverrideMaxMinutes) {
+      overrideMinutesEl.max = String(hosting.eventOverrideMaxMinutes);
+      if (!overrideMinutesEl.value) overrideMinutesEl.value = "120";
+    }
+    const overrideControlsDisabled = !loaded || !hosting || !paidOn || overrideBusy;
+    if (overrideMinutesEl) overrideMinutesEl.disabled = overrideControlsDisabled;
+    if (overrideStartBtn) overrideStartBtn.disabled = overrideControlsDisabled;
+    if (overrideClearBtn) overrideClearBtn.disabled = overrideControlsDisabled || !overrideActive;
+    if (overrideDetailEl && loaded && hosting) {
+      if (!paidOn) {
+        overrideDetailEl.textContent = "Paid pool is not configured, so the event override is unavailable.";
+      } else if (overrideActive && hosting.eventOverrideUntil) {
+        const until = new Date(hosting.eventOverrideUntil);
+        const untilText = isNaN(until.getTime()) ? hosting.eventOverrideUntil : until.toLocaleString();
+        overrideDetailEl.textContent = "Active until " + untilText +
+          ". Free accounts currently start sessions on the SkelerSecurity paid pool; the override clears itself at expiry.";
+      } else {
+        overrideDetailEl.textContent = "Off. Start a time-boxed window to route free accounts to the SkelerSecurity paid pool for a large demo; it expires automatically.";
+      }
+    }
+
+    if (budgetStateEl) {
+      if (!loaded) {
+        budgetStateEl.textContent = "Loading…";
+        budgetStateEl.classList.remove("live");
+      } else if (!hosting || !hosting.flyPaidConfigured) {
+        budgetStateEl.textContent = "Offline";
+        budgetStateEl.classList.remove("live");
+      } else {
+        budgetStateEl.textContent = hosting.paidPoolBudgetReached ? "Reached" : "Within cap";
+        budgetStateEl.classList.toggle("live", !!hosting.paidPoolBudgetReached);
+      }
+    }
+    if (budgetDetailEl && loaded && hosting) {
+      budgetDetailEl.textContent = paidOn
+        ? "Used " + hoursText(hosting.paidPoolUsedSeconds) + " of " +
+          hoursText(hosting.paidPoolMonthlySeconds) +
+          " machine time this month across " + hosting.paidPoolSlots + " paid " +
+          plural(hosting.paidPoolSlots) + ". New paid launches pause at the cap."
+        : "Not billing yet. Set the paid Fly pool environment variables to enable the monthly machine-hour guard.";
+    }
+
     if (systemNoteEl) {
-      systemNoteEl.textContent = !state.northflankConfigured
-        ? "Northflank is not configured on this API. Set NORTHFLANK_API_KEY, NORTHFLANK_PROJECT_ID and NORTHFLANK_LAB_IMAGE before enabling event mode."
-        : state.forceNorthflank
-          ? "Every new launch goes to Northflank. Sessions already running on Fly finish normally."
-          : "Standard routing: paying accounts use Northflank and free accounts wait for a Fly slot.";
+      if (!loaded) {
+        systemNoteEl.textContent = "";
+      } else if (hosting && hosting.flyConfigured && hosting.flyPaidConfigured) {
+        systemNoteEl.textContent = overrideActive
+          ? "Event override is active: free accounts are using the paid org until it expires. Default routing stays free → free pool and paid → paid org."
+          : "Routing is fixed by plan: free accounts stay on the free pool and paying accounts run on the paid org. The only exception is the expiring event override above.";
+      } else if (hosting && hosting.flyConfigured) {
+        systemNoteEl.textContent = "Paid lab hosting is not configured yet. Paying accounts get a clear unavailable error instead of falling back to the free pool.";
+      } else if (hosting && hosting.flyPaidConfigured) {
+        systemNoteEl.textContent = "Free lab hosting is not configured, so free accounts cannot start sessions.";
+      } else {
+        systemNoteEl.textContent = "No Fly pool is configured on this API. Lab sessions are disabled.";
+      }
     }
+  }
+
+  async function saveEventOverride(minutes, okMessage) {
+    overrideBusy = true;
+    renderHostingPools();
+    if (overrideMsgEl) setMsg(overrideMsgEl, "", "");
+    try {
+      const data = await adminApi("/api/admin/settings/event-override", {
+        method: "POST",
+        body: JSON.stringify({ minutes: minutes }),
+      });
+      state.hosting = data;
+      state.settingsLoaded = true;
+      renderHostingPools();
+      if (overrideMsgEl) setMsg(overrideMsgEl, okMessage, "ok");
+      S.toast(okMessage, "ok");
+    } catch (err) {
+      if (authExpired(err)) return;
+      const message = err.message || "Could not update the event override.";
+      if (overrideMsgEl) setMsg(overrideMsgEl, message, "bad");
+      S.toast(message, "warn");
+    } finally {
+      overrideBusy = false;
+      renderHostingPools();
+    }
+  }
+
+  if (overrideFormEl) {
+    overrideFormEl.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const hosting = state.hosting;
+      if (!hosting || !hosting.flyPaidConfigured || overrideBusy) return;
+      const max = hosting.eventOverrideMaxMinutes || 480;
+      const minutes = parseInt(overrideMinutesEl ? overrideMinutesEl.value : "0", 10);
+      if (!Number.isFinite(minutes) || minutes < 1) {
+        if (overrideMsgEl) setMsg(overrideMsgEl, "Enter a duration in minutes.", "bad");
+        return;
+      }
+      if (minutes > max) {
+        if (overrideMsgEl) setMsg(overrideMsgEl, "Maximum is " + max + " minutes.", "bad");
+        return;
+      }
+      const ok = await confirmDialog({
+        title: "Route free accounts to the paid pool?",
+        body: "For the next " + minutes + " minutes, free accounts can start labs in the SkelerSecurity org and bill that org. The override expires automatically at the end of the window.",
+        confirm: "Start override",
+      });
+      if (!ok) return;
+      await saveEventOverride(minutes, "Event override active for " + minutes + " minutes.");
+    });
+  }
+
+  if (overrideClearBtn) {
+    overrideClearBtn.addEventListener("click", async function () {
+      if (overrideBusy) return;
+      const ok = await confirmDialog({
+        title: "Clear the event override?",
+        body: "Free accounts return to the personal Fly pool immediately. Sessions already running on the paid pool keep their normal TTL.",
+        confirm: "Clear override",
+      });
+      if (!ok) return;
+      await saveEventOverride(0, "Event override cleared.");
+    });
   }
 
   async function loadSettings() {
-    if (!systemForceEl) return;
+    if (!systemStateEl) return;
     try {
       const data = await adminApi("/api/admin/settings");
-      state.forceNorthflank = !!(data.settings && data.settings.force_northflank_labs);
-      state.northflankConfigured = !!data.northflankConfigured;
+      state.hosting = data;
       state.settingsLoaded = true;
+      renderHostingPools();
     } catch (err) {
       if (authExpired(err)) return;
+      state.hosting = null;
       state.settingsLoaded = false;
+      renderHostingPools();
       if (systemNoteEl) {
-        systemNoteEl.textContent = "System controls unavailable: " + (err.message || "unknown error");
+        systemNoteEl.textContent = "Hosting status unavailable: " + (err.message || "unknown error");
       }
     }
-    renderSystemSettings();
-  }
-
-  async function saveForceNorthflank(next) {
-    if (!systemForceEl) return;
-    state.settingsBusy = true;
-    renderSystemSettings();
-    try {
-      const data = await adminApi("/api/admin/settings", {
-        method: "POST",
-        body: JSON.stringify({ key: "force_northflank_labs", value: next }),
-      });
-      state.forceNorthflank = !!(data.settings && data.settings.force_northflank_labs);
-      state.northflankConfigured = !!data.northflankConfigured;
-      state.settingsLoaded = true;
-      S.toast(
-        state.forceNorthflank
-          ? "Event Mode Enabled: All users will now route to Northflank."
-          : "Event Mode Disabled: Standard routing restored.",
-        "ok"
-      );
-    } catch (err) {
-      if (authExpired(err)) return;
-      systemForceEl.checked = state.forceNorthflank;
-      S.toast(err.message || "Could not update event mode.", "warn");
-    } finally {
-      state.settingsBusy = false;
-      renderSystemSettings();
-    }
-  }
-
-  if (systemForceEl) {
-    systemForceEl.addEventListener("change", function () {
-      saveForceNorthflank(systemForceEl.checked);
-    });
   }
 
   /* --------------------------------------------------------------- community */

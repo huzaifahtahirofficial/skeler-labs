@@ -73,13 +73,15 @@ services:
       # Optional: eu or fedramp for buckets in those jurisdictions.
       - key: R2_JURISDICTION
         sync: false
-      # Hosting tier: free keeps free accounts on the Fly queue and sends
-      # paying accounts to Northflank. Set paid only for a paid-only host.
+      # Hosting tier: free keeps free accounts on the free Fly pool and sends
+      # paying accounts to the SkelerSecurity paid pool. Set paid only for a
+      # paid-only host.
       - key: APP_TIER
         value: free
-      # Disposable lab Machines. Leave the token, image, or slots empty to keep
-      # lab hosting disabled. Slots are pre-created Fly apps with shared IPv4
-      # and IPv6; the Free plan permits three concurrent Machines.
+      # Free pool: disposable lab Machines in the personal Fly org. Leave the
+      # token, image, or slots empty to keep free lab hosting disabled. Slots
+      # are pre-created Fly apps with shared IPv4 and IPv6; the Free plan
+      # permits three concurrent Machines, so the cap is enforced in code.
       - key: FLY_API_TOKEN
         sync: false
       - key: FLY_LAB_IMAGE
@@ -92,8 +94,29 @@ services:
         value: "2100"
       - key: FLY_LAB_START_TIMEOUT_SECONDS
         value: "90"
-      # Paid, dedicated lab containers. Leaving any of these unset disables
-      # the paid path and keeps the free Fly queue working.
+      # Paid pool: disposable lab Machines in the SkelerSecurity org. Only
+      # paying accounts (premium or admin) route here, so all paid usage bills
+      # that org and free accounts can never reach it. Leave the token, image,
+      # or slots empty to keep paid lab hosting disabled (paid launches then
+      # fail closed instead of falling back to the free org). Slots are
+      # pre-created Fly apps in SkelerSecurity with shared IPv4 + IPv6; each
+      # slot app runs one session, so list one app per concurrent session
+      # (about 50 apps for a 50-user concurrent demo).
+      - key: FLY_PAID_API_TOKEN
+        sync: false
+      - key: FLY_PAID_LAB_IMAGE
+        sync: false
+      - key: FLY_PAID_LAB_SLOTS
+        sync: false
+      - key: FLY_PAID_LAB_REGION
+        value: fra
+      - key: FLY_PAID_LAB_TTL_SECONDS
+        value: "5400"
+      - key: FLY_PAID_LAB_MEMORY_MB
+        value: "512"
+      # Legacy Northflank credentials. New sessions never route to Northflank;
+      # these stay only so any session created before the Fly-paid cutover can
+      # still be reaped and destroyed. Safe to leave unset.
       - key: NORTHFLANK_API_KEY
         sync: false
       - key: NORTHFLANK_PROJECT_ID
@@ -104,11 +127,30 @@ services:
         value: nf-compute-20
       - key: NORTHFLANK_LAB_INSTANCES
         value: "1"
-      # Paid sessions are hard-capped at 2h in code (config.NorthflankLabTTL),
-      # not from the environment. The fair-use ceiling is 50h per calendar
-      # month, metered from actual container uptime.
+      # Fair-use ceiling for paid lab time: 40h per calendar month, metered
+      # from actual paid machine uptime (plan v7). Free sessions are not
+      # metered; they are bounded by the 3-slot queue and 35-minute TTL.
       - key: MONTHLY_LAB_QUOTA_SECONDS
-        value: "180000"
+        value: "144000"
+      # Aggregate safety ceiling on machine time billed to the SkelerSecurity
+      # org per calendar month across every paid session. New paid launches
+      # and queue promotions pause at the cap even if a per-user quota remains.
+      # 200h is for the first 50-user event (50 x 2h = 100h fits); use 400-500h
+      # for 8 events x 23 users x 2h = 368h, or ~4800h for 200 paying users x
+      # 20h = 4000h. The 40h per-account quota still applies on top.
+      - key: FLY_PAID_MONTHLY_POOL_HOURS
+        value: "200"
+      # Maximum admin-enabled event window that routes free accounts to the
+      # paid org for a demo; the override is stored in Postgres and expires.
+      - key: EVENT_PAID_OVERRIDE_MAX_MINUTES
+        value: "480"
+      # Shared WireGuard VPN hub in the SkelerSecurity org (plan v7). Required
+      # for every hosted lab; set both to enable them. Paste the same control
+      # token in the hub's Fly secrets and this Render service.
+      - key: VPN_HUB_URL
+        sync: false
+      - key: VPN_HUB_CONTROL_TOKEN
+        sync: false
       - key: NORTHFLANK_START_TIMEOUT_SECONDS
         value: "120"
       - key: APP_ENV

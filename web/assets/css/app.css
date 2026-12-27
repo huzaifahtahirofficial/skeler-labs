@@ -7908,20 +7908,25 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .ladder-grades { white-space: normal; }
 }
 
-/* Admin event-mode switch (System Controls) */
-.system-switch { display: flex; align-items: flex-start; gap: 14px; margin: 4px 0 10px; cursor: pointer; }
-.switch { position: relative; flex: 0 0 auto; width: 44px; height: 24px; margin-top: 2px; }
-.switch input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.switch-track { position: absolute; inset: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-3); transition: background .18s ease, border-color .18s ease; }
-.switch-thumb { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted-2); transition: transform .18s ease, background .18s ease; }
-.switch input:checked + .switch-track { border-color: var(--red-bright); background: rgba(255, 59, 65, 0.18); }
-.switch input:checked + .switch-track .switch-thumb { transform: translateX(20px); background: var(--red-bright); }
-.switch input:focus-visible + .switch-track { outline: 2px solid var(--red-bright); outline-offset: 2px; }
-.switch input:disabled { cursor: not-allowed; }
-.switch input:disabled + .switch-track { opacity: 0.45; }
-.system-switch-copy { display: flex; flex-direction: column; gap: 3px; }
-.system-switch-copy strong { color: var(--white); font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }
-.system-switch-copy span { max-width: 70ch; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+/* Admin lab hosting pools (System Controls) */
+.system-pools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 10px; }
+.system-pool { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.system-pool-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.system-pool-head strong { color: var(--white); font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }
+.system-pool-badge { flex: 0 0 auto; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+.system-pool-badge.live { border-color: var(--red-line); background: var(--red-soft); color: var(--red-bright); }
+.system-pool .admin-note { margin: 0; }
+.system-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 10px; }
+.system-control { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.system-control .admin-note { margin: 0; }
+.system-control-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 2px 0 0; }
+.system-control-form .input { width: 88px; padding: 6px 9px; font-family: var(--font-mono); font-size: 12px; }
+.system-control-unit { color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; }
+.system-control .form-msg { margin: 0; }
+@media (max-width: 720px) {
+  .system-pools,
+  .system-controls { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* Start-lab provisioning state */
 .runtime-provision { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin: 12px 0 0; }

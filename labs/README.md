@@ -14,9 +14,11 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `memoryleak` | ttyd + redis-server | unauthenticated Redis, root attack shell |
 | `lightsaber` | ttyd + PJL printer + gRPC feed engine + Solr mock | PJL job crypto, gRPC SSRF/gopher to Solr Velocity RCE, nested container escape |
 
-Free sessions run the HTTP labs in Fly slot apps. The terminal labs hold a real
-attack shell, so they are Pro-tier and only ever run on the paid Northflank
-path; see [Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak-lightsaber).
+Free sessions run the HTTP labs in Fly slot apps, and paid sessions run on the
+SkelerSecurity paid Fly pool (legacy Northflank is drain-only). Every hosted lab
+now plays HackTheBox-style over the shared WireGuard hub, including the web labs;
+see [Universal WireGuard play](#universal-wireguard-play) and
+[Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak-lightsaber).
 
 ## Why a web lab first, not SSH
 
@@ -92,14 +94,12 @@ These labs publish an interactive terminal instead of a web page. `ttyd` binds
 vulnerable services sit behind it on loopback. There is no token gate and no
 `?token=` in the URL.
 
-Each session gets a clean sslip.io target host derived from its internal
-address. The API derives `internalIp` (`10.20.x.y` from the session id) and
-`prettyHost` (`<dashed>.sslip.io`, e.g. `10-20-1-15.sslip.io`), returns both on
-the session payload, and passes them to the container as `LAB_INTERNAL_IP` and
-`LAB_PRETTY_HOST`. `entrypoint.sh` maps the pretty host to `127.0.0.1` in
-`/etc/hosts`, so the student can use either name inside the shell. The session
-URL itself remains the provider edge URL, because an RFC1918 address is not
-browser-routable without a gateway or VPN, and Web/Linux labs need no VPN.
+Each session gets a WireGuard lab address derived from its Fly slot: `internalIp`
+is `10.20.<slot>.10`, and `prettyHost` is the dashed sslip form of that address
+(e.g. `10-20-1-10.sslip.io`). The API returns both on the session payload (only
+the lab IP is the attack target) along with the player's WireGuard `.conf`. The
+student connects with WireGuard and attacks `10.20.<slot>.10` directly, exactly
+like a HackTheBox target.
 
 `lab-shell` runs as root, prints the lab banner and Target, drops to the
 unprivileged backing account (`analyst` 10002 for openline and lightsaber,
@@ -159,6 +159,33 @@ Runtime behaviour:
 All four are `access_tier = 'premium'` on purpose: a shell in a free Fly slot
 could be used as a pivot or spam source from the shared free-tier IPs. Do not
 move them to the free queue without egress controls.
+
+### Universal WireGuard play
+
+Every hosted lab joins the shared hub (`skeler-vpn-hub`) as a WireGuard client
+on `10.20.<slot>.10`. The four labs above use their specialized bootstraps
+(`init.sh`, `init_labs.sh`); every other lab uses the generic
+`api/internal/openlinevpn/init_web.sh`, which:
+
+- supports both Alpine (`apk`) and Debian (`apt-get`) images;
+- installs `wireguard-tools`, `nftables`, `iproute2`, `iputils`, `socat`;
+- brings up `wg0`, waits for the hub handshake, then starts
+  `/app/entrypoint.sh` or `/usr/local/bin/lab-entrypoint.sh` with a sanitized
+  environment (WireGuard keys never reach the app);
+- drops the app to the `lab` user when the image defines it, while keeping root
+  for `wg0`/nftables;
+- allows only TCP 8080 over `wg0` and blocks egress except to the session's
+  player peer and the hub UDP port.
+
+Because the bootstrap needs root, lab Dockerfiles must **not** end with
+`USER lab` (the Node Alpine labs let `init_web.sh` drop to `lab` instead).
+Rebuild lab images through `.github/workflows/deploy-labs.yml` after changing a
+bootstrap or Dockerfile.
+
+The player's WireGuard `.conf` sets `AllowedIPs = 10.20.0.0/16`, so only lab
+traffic uses the tunnel while normal internet stays direct. The hub forward
+chain still only forwards each player to their paired lab IP, so students
+cannot reach other students, the hub itself, or the internet.
 
 Local run:
 

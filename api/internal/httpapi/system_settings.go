@@ -3,152 +3,124 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
-	"sync"
 	"time"
-
-	"github.com/skelersecurity/skeler-labs/internal/store"
 )
 
-// settingsCacheTTL bounds how long an instance may serve a stale event-mode
-// value after another instance flips it. Five seconds is short enough that a
-// switch flipped right before a demo reaches every instance, while keeping the
-// per-launch read off the database in the common case.
-const settingsCacheTTL = 5 * time.Second
-
-// systemSettingsCache holds the force_northflank_labs value in memory. Reads
-// take only the read lock; refreshMu makes sure an expired cache triggers one
-// database read instead of one per waiting launch.
-type systemSettingsCache struct {
-	mu        sync.RWMutex
-	forced    bool
-	loadedAt  time.Time
-	refreshMu sync.Mutex
-}
-
-// read returns the cached value and whether it is still fresh.
-func (c *systemSettingsCache) read(now time.Time) (bool, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.loadedAt.IsZero() || now.Sub(c.loadedAt) > settingsCacheTTL {
-		return c.forced, false
-	}
-	return c.forced, true
-}
-
-// value returns the last known value without checking freshness.
-func (c *systemSettingsCache) value() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.forced
-}
-
-// store records a value and restarts the freshness window.
-func (c *systemSettingsCache) store(forced bool) {
-	c.mu.Lock()
-	c.forced = forced
-	c.loadedAt = time.Now()
-	c.mu.Unlock()
-}
-
-// forceNorthflankLabs reports the admin portal's event-mode switch. A database
-// failure keeps the last known value so a transient outage cannot silently drop
-// event routing in the middle of a launch window.
-func (a *API) forceNorthflankLabs(ctx context.Context) bool {
-	if forced, fresh := a.settings.read(time.Now()); fresh {
-		return forced
-	}
-	a.settings.refreshMu.Lock()
-	defer a.settings.refreshMu.Unlock()
-	// Another request may have refreshed while this one waited.
-	if forced, fresh := a.settings.read(time.Now()); fresh {
-		return forced
-	}
-
-	raw, err := a.store.SystemSetting(ctx, store.SettingForceNorthflankLabs)
-	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			slog.Error("read event mode setting", "err", err)
-		}
-		return a.settings.value()
-	}
-	forced := strings.EqualFold(strings.TrimSpace(raw), "true")
-	a.settings.store(forced)
-	return forced
-}
-
 type adminSettingsPayload struct {
-	Settings             map[string]bool `json:"settings"`
-	NorthflankConfigured bool            `json:"northflankConfigured"`
-	FlyConfigured        bool            `json:"flyConfigured"`
+	FlyConfigured           bool   `json:"flyConfigured"`
+	FlyPaidConfigured       bool   `json:"flyPaidConfigured"`
+	FreePoolSlots           int    `json:"freePoolSlots"`
+	PaidPoolSlots           int    `json:"paidPoolSlots"`
+	PaidPoolUsedSeconds     int    `json:"paidPoolUsedSeconds"`
+	PaidPoolMonthlySeconds  int    `json:"paidPoolMonthlySeconds"`
+	PaidPoolBudgetReached   bool   `json:"paidPoolBudgetReached"`
+	EventOverrideActive     bool   `json:"eventOverrideActive"`
+	EventOverrideUntil      string `json:"eventOverrideUntil,omitempty"`
+	EventOverrideMaxMinutes int    `json:"eventOverrideMaxMinutes"`
+	ServerTime              string `json:"serverTime"`
 }
 
-func (a *API) settingsPayload(values map[string]string) adminSettingsPayload {
+type eventOverrideRequest struct {
+	Minutes int `json:"minutes"`
+}
+
+// settingsPayload reports which Fly pools are live and the configured guards.
+// Routing itself is premium-gated; the only exception is the auto-expiring
+// event override stored in Postgres and set from the admin portal.
+func (a *API) settingsPayload() adminSettingsPayload {
 	return adminSettingsPayload{
-		Settings: map[string]bool{
-			store.SettingForceNorthflankLabs: strings.EqualFold(values[store.SettingForceNorthflankLabs], "true"),
-		},
-		NorthflankConfigured: a.cfg.NorthflankLabsEnabled(),
-		FlyConfigured:        a.cfg.FlyLabsEnabled(),
+		FlyConfigured:           a.cfg.FlyLabsEnabled(),
+		FlyPaidConfigured:       a.cfg.FlyPaidLabsEnabled(),
+		FreePoolSlots:           len(a.cfg.FlyLabSlots),
+		PaidPoolSlots:           len(a.cfg.FlyPaidLabSlots),
+		PaidPoolMonthlySeconds:  a.cfg.PaidPoolMonthlyPoolSeconds(),
+		EventOverrideMaxMinutes: int(a.cfg.EventOverrideMaxDuration() / time.Minute),
 	}
 }
 
-// handleAdminSettings returns the runtime switches the portal can toggle.
+func (a *API) adminSettings(ctx context.Context) adminSettingsPayload {
+	payload := a.settingsPayload()
+	now := time.Now().UTC()
+	payload.ServerTime = now.Format(time.RFC3339)
+	if a.store == nil {
+		return payload
+	}
+	used, err := a.store.PaidPoolMonthSeconds(ctx)
+	if err != nil {
+		slog.Error("read paid pool monthly usage", "err", err)
+	} else {
+		payload.PaidPoolUsedSeconds = used
+		payload.PaidPoolBudgetReached = used >= payload.PaidPoolMonthlySeconds
+	}
+	until, err := a.store.EventPaidOverrideUntil(ctx)
+	if err != nil {
+		slog.Error("read event paid override", "err", err)
+	} else if until.After(now) {
+		payload.EventOverrideActive = true
+		payload.EventOverrideUntil = until.Format(time.RFC3339)
+	}
+	return payload
+}
+
+// handleAdminSettings returns the lab hosting status, paid-pool budget usage
+// and any active event override.
 func (a *API) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := a.requestContext(r)
-	defer cancel()
-
-	values, err := a.store.SystemSettings(ctx)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, a.settingsPayload(values))
+	writeJSON(w, http.StatusOK, a.adminSettings(r.Context()))
 }
 
-// handleAdminUpdateSettings flips one switch. The key is allowlisted so this
-// endpoint cannot be used to write arbitrary settings.
-func (a *API) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Key   string `json:"key"`
-		Value bool   `json:"value"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON object with key and value.")
+// handleAdminEventOverride starts or clears the temporary event window that
+// routes free accounts to the paid Fly pool. Body: {"minutes": N}; N=0 clears
+// the override immediately. The override always carries an expiry so a demo
+// cannot silently leave free usage on SkelerSecurity billing.
+func (a *API) handleAdminEventOverride(w http.ResponseWriter, r *http.Request) {
+	if !a.cfg.FlyPaidLabsEnabled() {
+		writeError(w, http.StatusConflict, "paid_pool_unavailable",
+			"Paid lab hosting is not configured, so an event override would have no effect.")
 		return
 	}
-	key := strings.TrimSpace(body.Key)
-	if key != store.SettingForceNorthflankLabs {
-		writeError(w, http.StatusBadRequest, "unknown_setting", "That setting cannot be changed here.")
+	if a.store == nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "Hosting settings are unavailable.")
 		return
 	}
-	if body.Value && !a.cfg.NorthflankLabsEnabled() {
-		writeError(w, http.StatusConflict, "northflank_unconfigured",
-			"Northflank is not configured on this API, so event mode cannot route labs there.")
+	var body eventOverrideRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Send {\"minutes\": N} to set the event override.")
 		return
 	}
-
-	ctx, cancel := a.requestContext(r)
-	defer cancel()
-
-	value := "false"
-	if body.Value {
-		value = "true"
-	}
-	if err := a.store.SetSystemSetting(ctx, key, value); err != nil {
-		a.fail(w, err)
+	if body.Minutes < 0 {
+		writeError(w, http.StatusBadRequest, "invalid_minutes", "Event override minutes cannot be negative.")
 		return
 	}
-	a.settings.store(body.Value)
-	slog.Warn("system setting changed", "key", key, "value", value)
-
-	values, err := a.store.SystemSettings(ctx)
-	if err != nil {
-		a.fail(w, err)
+	now := time.Now().UTC()
+	until := time.Time{}
+	if body.Minutes > 0 {
+		maxDuration := a.cfg.EventOverrideMaxDuration()
+		if time.Duration(body.Minutes)*time.Minute > maxDuration {
+			writeError(w, http.StatusBadRequest, "override_too_long", fmt.Sprintf(
+				"Event override can run for at most %d minutes.", int(maxDuration/time.Minute)))
+			return
+		}
+		until = now.Add(time.Duration(body.Minutes) * time.Minute)
+	}
+	if err := a.store.SetEventPaidOverrideUntil(r.Context(), until); err != nil {
+		slog.Error("set event paid override", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Could not update the event override.")
 		return
 	}
-	writeJSON(w, http.StatusOK, a.settingsPayload(values))
+	actor := "admin-token"
+	if user := userFrom(r); user != nil {
+		actor = user.ID
+	}
+	if until.IsZero() {
+		slog.Warn("event paid override cleared", "actor", actor)
+	} else {
+		slog.Warn("event paid override enabled", "actor", actor,
+			"until", until.Format(time.RFC3339), "minutes", body.Minutes)
+	}
+	writeJSON(w, http.StatusOK, a.adminSettings(r.Context()))
 }

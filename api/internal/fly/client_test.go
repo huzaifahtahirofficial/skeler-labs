@@ -69,6 +69,35 @@ func TestCreateMachinePayload(t *testing.T) {
 	}
 }
 
+func TestCreateMachinePayloadIncludesInit(t *testing.T) {
+	var got createMachineRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"m1","state":"created"}`))
+	}))
+	defer srv.Close()
+
+	c := New(Options{Token: "test-token", BaseURL: srv.URL})
+	_, err := c.CreateMachine(context.Background(), MachineSpec{
+		App:   "slot-1",
+		Name:  "lab-abc",
+		Image: "node:24-bookworm-slim",
+		Env:   map[string]string{"VPN_TOKEN": "token"},
+		Init:  &MachineInit{Entrypoint: []string{"/bin/sh"}, Cmd: []string{"-c", "echo hi"}},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if got.Config.Init == nil ||
+		len(got.Config.Init.Entrypoint) != 1 || got.Config.Init.Entrypoint[0] != "/bin/sh" ||
+		len(got.Config.Init.Cmd) != 2 || got.Config.Init.Cmd[1] != "echo hi" {
+		t.Fatalf("init = %+v", got.Config.Init)
+	}
+}
+
 func TestDestroyMachineNotFound(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"machine not found"}`, http.StatusNotFound)

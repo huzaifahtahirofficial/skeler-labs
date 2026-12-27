@@ -87,8 +87,16 @@ type MachineSpec struct {
 	MemoryMB     int
 	CPUs         int
 	Env          map[string]string
+	Init         *MachineInit
 	InternalPort int
 	TTL          time.Duration
+}
+
+// MachineInit overrides the image entrypoint for a single machine. The
+// OpenLine VPN lab uses it to run its bootstrap script without baking an image.
+type MachineInit struct {
+	Entrypoint []string `json:"entrypoint,omitempty"`
+	Cmd        []string `json:"cmd,omitempty"`
 }
 
 // Machine is the response shape used by the orchestrator. PrivateIP is
@@ -147,6 +155,7 @@ func (c *Client) CreateMachine(ctx context.Context, spec MachineSpec) (Machine, 
 			Image:       spec.Image,
 			Guest:       guest{CPUKind: "shared", CPUs: cpus, MemoryMB: memory},
 			Env:         spec.Env,
+			Init:        spec.Init,
 			AutoDestroy: true,
 			Restart:     restartPolicy{Policy: "no"},
 			Services: []service{{
@@ -307,6 +316,7 @@ type machineConfig struct {
 	Image       string            `json:"image"`
 	Guest       guest             `json:"guest"`
 	Env         map[string]string `json:"env,omitempty"`
+	Init        *MachineInit      `json:"init,omitempty"`
 	AutoDestroy bool              `json:"auto_destroy"`
 	Restart     restartPolicy     `json:"restart"`
 	Services    []service         `json:"services,omitempty"`

@@ -23,6 +23,7 @@ import (
 	"github.com/skelersecurity/skeler-labs/internal/pingram"
 	"github.com/skelersecurity/skeler-labs/internal/storage"
 	"github.com/skelersecurity/skeler-labs/internal/store"
+	"github.com/skelersecurity/skeler-labs/internal/vpnhub"
 )
 
 // API wires the store and configuration into HTTP handlers.
@@ -35,12 +36,19 @@ type API struct {
 	// storage is nil when the R2 credentials are absent. Downloads then fall
 	// back to download_url entries only.
 	storage *storage.R2
-	// fly is the Machines API client. It may be disabled even when the image
-	// is configured; FlyLabsEnabled is the authoritative gate.
+	// fly is the free-pool Machines API client on the personal org. It may be
+	// disabled even when the image is configured; FlyLabsEnabled is the
+	// authoritative gate for the free pool.
 	fly *fly.Client
-	// northflank is the paid deployment-service client. It may be disabled even
-	// when an image is configured; NorthflankLabsEnabled is the gate.
+	// flyPaid is the Machines API client for the SkelerSecurity org. Only
+	// paying accounts are launched through it; FlyPaidLabsEnabled is the gate.
+	flyPaid *fly.Client
+	// northflank is the legacy paid deployment-service client. New sessions
+	// never route here; it stays so pre-cutover sessions can be torn down.
 	northflank *northflank.Client
+	// vpnHub is the control client for the shared WireGuard hub in the
+	// SkelerSecurity org. Lab launches fail closed when it is disabled.
+	vpnHub *vpnhub.Client
 	// pingram delivers phone one-time codes. It is disabled without an API key.
 	pingram *pingram.Client
 
@@ -50,9 +58,6 @@ type API struct {
 	mailDrain      atomic.Bool
 	mailDrainAgain atomic.Bool
 
-	// settings caches the admin portal's runtime switches so a launch does not
-	// read the database on every request.
-	settings systemSettingsCache
 	// labWake nudges the lab worker when a queued session may be promoted.
 	labWake chan struct{}
 }
@@ -81,10 +86,15 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 		storage:   payloads,
 		labWake:   make(chan struct{}, 1),
 		fly:       fly.New(fly.Options{Token: cfg.FlyAPIToken, BaseURL: cfg.FlyAPIBaseURL}),
+		flyPaid:   fly.New(fly.Options{Token: cfg.FlyPaidAPIToken, BaseURL: cfg.FlyPaidAPIBaseURL}),
 		northflank: northflank.New(northflank.Options{
 			APIKey:    cfg.NorthflankAPIKey,
 			BaseURL:   cfg.NorthflankAPIBaseURL,
 			ProjectID: cfg.NorthflankProjectID,
+		}),
+		vpnHub: vpnhub.New(vpnhub.Options{
+			BaseURL: cfg.VPNHubURL,
+			Token:   cfg.VPNHubControlToken,
 		}),
 		pingram: pingram.New(pingram.Options{
 			APIKey:           cfg.PingramAPIKey,
@@ -164,7 +174,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 
 	mux.HandleFunc("GET /api/admin/session", a.requireAdmin(a.handleAdminSession))
 	mux.HandleFunc("GET /api/admin/settings", a.requireAdmin(a.handleAdminSettings))
-	mux.HandleFunc("POST /api/admin/settings", a.requireAdmin(a.handleAdminUpdateSettings))
+	mux.HandleFunc("POST /api/admin/settings/event-override", a.requireAdmin(a.handleAdminEventOverride))
 	mux.HandleFunc("GET /api/admin/labs", a.requireAdmin(a.handleAdminLabs))
 	mux.HandleFunc("POST /api/admin/labs", a.requireAdmin(a.handleAdminCreateLab))
 	mux.HandleFunc("PUT /api/admin/labs/{id}", a.requireAdmin(a.handleAdminUpdateLab))
@@ -251,21 +261,24 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	go a.drainMailQueue(context.Background())
 
 	flyLabs := cfg.FlyLabsEnabled() && a.fly.Enabled()
+	flyPaidLabs := cfg.FlyPaidLabsEnabled() && a.flyPaid.Enabled()
 	northflankLabs := cfg.NorthflankLabsEnabled() && a.northflank.Enabled()
-	if flyLabs || northflankLabs {
+	if flyLabs || flyPaidLabs || northflankLabs {
 		slog.Info("lab hosting enabled",
 			"tier", cfg.AppTier,
 			"fly_slots", cfg.FlyLabSlots, "fly_region", cfg.FlyLabRegion,
 			"fly_ttl", cfg.FlyLabTTL.String(), "fly_image", cfg.FlyLabImage,
-			"northflank_project", cfg.NorthflankProjectID,
-			"northflank_plan", cfg.NorthflankDeploymentPlan,
-			"northflank_ttl", config.NorthflankLabTTL.String(),
-			"northflank_image", cfg.NorthflankLabImage,
+			"fly_paid_slots", cfg.FlyPaidLabSlots, "fly_paid_region", cfg.FlyPaidLabRegion,
+			"fly_paid_ttl", cfg.FlyPaidLabTTL.String(), "fly_paid_image", cfg.FlyPaidImage(),
+			"fly_paid_memory_mb", cfg.FlyPaidLabMemoryMB,
+			"northflank_legacy", cfg.NorthflankProjectID,
+			"vpn_hub", cfg.VPNHubEnabled() && a.vpnHub.Enabled(),
 			"monthly_lab_quota", time.Duration(cfg.MonthlyLabQuotaSeconds)*time.Second)
 		go a.runLabWorkers(context.Background())
 	} else if cfg.FlyAPIToken != "" || cfg.FlyLabImage != "" || len(cfg.FlyLabSlots) > 0 ||
+		cfg.FlyPaidAPIToken != "" || cfg.FlyPaidLabImage != "" || len(cfg.FlyPaidLabSlots) > 0 ||
 		cfg.NorthflankAPIKey != "" || cfg.NorthflankProjectID != "" {
-		slog.Warn("lab hosting disabled: configure Fly (FLY_API_TOKEN, FLY_LAB_IMAGE, FLY_LAB_SLOTS) or Northflank (NORTHFLANK_API_KEY, NORTHFLANK_PROJECT_ID, NORTHFLANK_LAB_IMAGE)")
+		slog.Warn("lab hosting disabled: configure the free Fly pool (FLY_API_TOKEN, FLY_LAB_IMAGE, FLY_LAB_SLOTS) or the paid pool (FLY_PAID_API_TOKEN, FLY_PAID_LAB_IMAGE, FLY_PAID_LAB_SLOTS)")
 	}
 
 	return a.recoverer(a.logger(cors(cfg.AllowedOrigins, a.withAuth(mux))))

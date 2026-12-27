@@ -4,64 +4,71 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// SettingForceNorthflankLabs routes every lab session to Northflank. It is
-// flipped from the admin portal for events, where the Fly queue would be too
-// slow for a room full of users.
-const SettingForceNorthflankLabs = "force_northflank_labs"
+// SettingEventPaidOverrideUntil stores the RFC3339 expiry of the temporary
+// event override. An empty value (or a past timestamp) means premium-only
+// routing on the paid Fly pool.
+const SettingEventPaidOverrideUntil = "event_paid_override_until"
 
-// SystemSetting is one runtime switch.
-type SystemSetting struct {
-	Key       string    `json:"key"`
-	Value     string    `json:"value"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// SystemSettings returns every setting as a key/value map.
-func (s *Store) SystemSettings(ctx context.Context) (map[string]string, error) {
-	rows, err := s.pool.Query(ctx, `select key, value from system_settings`)
-	if err != nil {
-		return nil, fmt.Errorf("list system settings: %w", err)
-	}
-	defer rows.Close()
-
-	out := map[string]string{}
-	for rows.Next() {
-		var key, value string
-		if err := rows.Scan(&key, &value); err != nil {
-			return nil, fmt.Errorf("scan system setting: %w", err)
-		}
-		out[key] = value
-	}
-	return out, rows.Err()
-}
-
-// SystemSetting reads one setting. An absent row maps to ErrNotFound.
-func (s *Store) SystemSetting(ctx context.Context, key string) (string, error) {
+// GetSystemSetting returns the stored value for key, or an empty string when
+// the key has no row yet.
+func (s *Store) GetSystemSetting(ctx context.Context, key string) (string, error) {
 	var value string
-	err := s.pool.QueryRow(ctx,
-		`select value from system_settings where key = $1`, key).Scan(&value)
+	err := s.pool.QueryRow(ctx, `
+		select value from system_settings where key = $1`, key).Scan(&value)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNotFound
+		return "", nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("read system setting %q: %w", key, err)
+		return "", fmt.Errorf("get system setting %q: %w", key, err)
 	}
 	return value, nil
 }
 
-// SetSystemSetting upserts one setting.
+// SetSystemSetting upserts one runtime setting. An empty value is stored as an
+// empty string rather than deleting the row.
 func (s *Store) SetSystemSetting(ctx context.Context, key, value string) error {
-	if _, err := s.pool.Exec(ctx, `
-		insert into system_settings (key, value)
-		values ($1, $2)
+	_, err := s.pool.Exec(ctx, `
+		insert into system_settings (key, value, updated_at)
+		values ($1, $2, now())
 		on conflict (key) do update
-		   set value = excluded.value, updated_at = now()`, key, value); err != nil {
-		return fmt.Errorf("write system setting %q: %w", key, err)
+		   set value = excluded.value, updated_at = now()`, key, value)
+	if err != nil {
+		return fmt.Errorf("set system setting %q: %w", key, err)
 	}
 	return nil
+}
+
+// EventPaidOverrideUntil returns the stored override expiry. A missing or
+// malformed value reads as the zero time, which callers treat as inactive so a
+// bad row can never open the paid pool by accident.
+func (s *Store) EventPaidOverrideUntil(ctx context.Context) (time.Time, error) {
+	raw, err := s.GetSystemSetting(ctx, SettingEventPaidOverrideUntil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	until, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return time.Time{}, nil
+	}
+	return until.UTC(), nil
+}
+
+// SetEventPaidOverrideUntil stores the override expiry, or clears it when until
+// is the zero time.
+func (s *Store) SetEventPaidOverrideUntil(ctx context.Context, until time.Time) error {
+	value := ""
+	if !until.IsZero() {
+		value = until.UTC().Format(time.RFC3339Nano)
+	}
+	return s.SetSystemSetting(ctx, SettingEventPaidOverrideUntil, value)
 }

@@ -26,6 +26,7 @@
   let lab = null;
   let runtimeTimer = 0;
   let provisionTimer = 0;
+  let runtimeVPNConf = "";
 
   function renderDescription(text) {
     const blocks = String(text || "").trim().split(/\n\s*\n/);
@@ -542,7 +543,7 @@
           '<span class="gate-icon">' + S.icon("terminal") + "</span>" +
           "<div><strong>Disposable environment</strong><span data-runtime-state>Not started</span></div>" +
         "</div>" +
-        "<p>One isolated container per operator with a root attack shell, network-isolated by namespace. The proof is rebuilt for every session, and the machine shuts down automatically when the timer ends.</p>" +
+        "<p>One isolated target per operator, reachable over your own WireGuard tunnel like a HackTheBox machine. Only the 10.20.0.0/16 lab network routes through the tunnel, and the proof is rebuilt for every session. The machine shuts down automatically when the timer ends.</p>" +
         '<div class="access-rows" data-runtime-rows hidden></div>' +
         '<div data-runtime-actions>' + runtimeStartButton() + "</div>" +
         '<div class="form-msg" data-runtime-msg role="status"></div>' +
@@ -590,6 +591,7 @@
     // Every render starts without the counter; only the starting state below
     // restarts it, so running/failed panels never keep ticking.
     stopProvisionClock();
+    runtimeVPNConf = "";
 
     const status = String(session.status || "");
     const cancel = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Cancel</button>';
@@ -603,7 +605,9 @@
 
     if (status === "queued") {
       rows = row("State", "Queued");
-      if (session.prettyHost) rows += row("Target", S.escape(session.prettyHost));
+      if (session.internalIp || session.prettyHost) {
+        rows += row("Target", S.escape(session.internalIp || session.prettyHost));
+      }
       if (session.queuePosition) rows += row("Position", S.escape(session.queuePosition));
       if (hint && hint.estimatedWaitSeconds) {
         rows += row("Estimate", S.escape(Math.max(1, Math.ceil(hint.estimatedWaitSeconds / 60))) + " min");
@@ -613,7 +617,9 @@
       message = "All slots are busy. This page checks again every few seconds; leave it open.";
     } else if (status === "starting") {
       rows = row("State", "Provisioning");
-      if (session.prettyHost) rows += row("Target", S.escape(session.prettyHost));
+      if (session.internalIp || session.prettyHost) {
+        rows += row("Target", S.escape(session.internalIp || session.prettyHost));
+      }
       rows +=
         '<div class="runtime-provision">' +
           '<span class="runtime-provision-label">Provisioning your target machine…</span>' +
@@ -627,15 +633,37 @@
       provisionStart = (session.createdAt && Date.parse(session.createdAt)) || Date.now();
     } else if (status === "running") {
       rows = row("State", "Running");
-      if (session.prettyHost) rows += row("Target", S.escape(session.prettyHost));
+      const targetIp = session.internalIp || session.prettyHost;
+      if (targetIp) rows += row("Target", S.escape(targetIp));
+      if (session.internalIp && session.prettyHost) rows += row("Host", S.escape(session.prettyHost));
       if (session.expiresAt) rows += row("Expires", S.escape(runtimeClock(session.expiresAt)));
-      actions =
-        '<a class="btn btn-primary btn-block" href="' + S.escape(session.url) + '" target="_blank" rel="noopener noreferrer">' +
-          S.icon("terminal") + "Open Terminal</a>" +
-        '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
-      message = "The machine is ready. Open the root attack shell in a new tab, work against " +
-        (session.prettyHost ? session.prettyHost : "the target") + ", then submit its flag below.";
-      kind = "ok";
+      if (session.vpnConf) {
+        runtimeVPNConf = session.vpnConf;
+        const target = targetIp || "the target";
+        let nextStep = "start with http://" + target + ":8080 and scan the host with nmap -sT -p- " + target;
+        if (session.labSlug === "openline") {
+          nextStep = "run telnet " + target + " 2323 and sign in as operator / operator";
+        } else if (session.labSlug === "anondrop") {
+          nextStep = "run ftp " + target + " 2121 (anonymous) or open http://" + target + ":8080";
+        } else if (session.labSlug === "memoryleak") {
+          nextStep = "run redis-cli -h " + target + " -p 6379 or open http://" + target + ":8080";
+        }
+        actions =
+          '<button class="btn btn-primary btn-block" type="button" data-download-vpn>' +
+            S.icon("download") + "Download WireGuard config</button>" +
+          '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
+        message = "Import the WireGuard config, connect, then attack " + target + " (" + nextStep +
+          "). Only 10.20.0.0/16 routes through the lab tunnel. Submit the flag below.";
+        kind = "ok";
+      } else {
+        actions =
+          '<a class="btn btn-primary btn-block" href="' + S.escape(session.url) + '" target="_blank" rel="noopener noreferrer">' +
+            S.icon("terminal") + "Open Terminal</a>" +
+          '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
+        message = "The machine is ready. Open the root attack shell in a new tab, work against " +
+          (session.prettyHost ? session.prettyHost : "the target") + ", then submit its flag below.";
+        kind = "ok";
+      }
     } else if (status === "failed") {
       rows = row("State", "Failed");
       if (session.error) rows += row("Reason", S.escape(session.error));
@@ -684,7 +712,7 @@
     let view = session;
     if (session.status === "queued" || session.status === "starting" || session.status === "running") {
       if (runtimeExpired(session)) {
-        view = Object.assign({}, session, { status: "expired", url: "" });
+        view = Object.assign({}, session, { status: "expired", url: "", vpnConf: "" });
       }
       if (view.status === "expired") forgetRuntime(lab.slug);
       else rememberRuntime(lab.slug, session.id);
@@ -773,6 +801,23 @@
     }
   }
 
+  function downloadVPNConf(labSlug) {
+    if (!runtimeVPNConf) {
+      S.toast("The WireGuard config is no longer available.", "warn");
+      return;
+    }
+    const blob = new Blob([runtimeVPNConf], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "skeler-" + labSlug + ".conf";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    S.toast("WireGuard config downloaded.", "ok");
+  }
+
   function bindRuntime(lab) {
     const panel = asideEl.querySelector("[data-runtime-panel]");
     if (!panel) return;
@@ -786,6 +831,12 @@
       if (start && !start.disabled) {
         event.preventDefault();
         startRuntime(lab, panel);
+        return;
+      }
+      const vpn = event.target.closest("[data-download-vpn]");
+      if (vpn) {
+        event.preventDefault();
+        downloadVPNConf(lab.slug);
         return;
       }
       const stop = event.target.closest("[data-stop-lab]");
