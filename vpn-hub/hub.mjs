@@ -259,7 +259,9 @@ function applyState() {
   for (const rule of inputRules()) script.push(`add rule inet vpnhub input ${rule}`);
   for (const rule of forwardRules()) script.push(`add rule inet vpnhub forward ${rule}`);
   writeFileAtomic(WG_SYNC_PATH, renderWireguard(), 0o600);
-  run('wg', ['setconf', WG_INTERFACE, WG_SYNC_PATH]);
+  // syncconf applies only the peer diff; setconf tears down every established
+  // session and zeros counters whenever a session is added or revoked.
+  run('wg', ['syncconf', WG_INTERFACE, WG_SYNC_PATH]);
   writeFileAtomic(NFT_RULES_PATH, `${script.join('\n')}\n`, 0o600);
   run('nft', ['-f', NFT_RULES_PATH]);
   quotaObjects = desired;
