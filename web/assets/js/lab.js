@@ -690,8 +690,8 @@
           ? '<div class="runtime-relay">' +
               '<span class="runtime-relay-label">' +
                 (degraded
-                  ? "TCP relay fallback: " + helperHow + ", then import the relay config."
-                  : "UDP not flowing on your network? Switch to the TCP relay:") +
+                  ? "TCP relay fallback: deactivate the plain tunnel, " + helperHow + ", then import the relay config."
+                  : "UDP not flowing on your network? Deactivate the plain tunnel, " + helperHow + ", then import the relay config.") +
               "</span>" +
               '<button class="btn ' + (degraded ? "btn-primary" : "btn-ghost") + ' btn-block" type="button" data-download-relay-helper>' +
                 S.icon("download") + "1. Relay helper (" + relayExt + ")</button>" +
@@ -706,7 +706,7 @@
             relayButtons +
             '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
           message = relay
-            ? "Your WireGuard handshake reached the hub but lab traffic stopped — UDP looks blocked on this network. Switch to the TCP relay: " +
+            ? "Your WireGuard handshake reached the hub but lab traffic stopped — UDP looks blocked on this network. Switch to the TCP relay: deactivate the plain tunnel, " +
               helperHow + ", then import the TCP relay config."
             : "Your WireGuard handshake reached the hub but lab traffic stopped — UDP looks blocked on this network. The TCP relay is not available for this session; stop it and start a fresh one.";
           kind = "warn";
@@ -905,7 +905,7 @@
         return;
       }
       saveTextFile("skeler-" + labSlug + "-relay.conf", runtimeVPNRelay.config);
-      S.toast("TCP relay WireGuard config downloaded.", "ok");
+      S.toast("TCP relay config downloaded. Deactivate the plain tunnel, then activate this tunnel.", "ok");
       return;
     }
     if (!runtimeVPNConf) {

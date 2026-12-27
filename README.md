@@ -926,7 +926,8 @@ downloaded `.ps1` carries Mark-of-the-Web and is blocked by the default `RemoteS
 execution policy; the `.cmd` runs it through `ScriptBlock.Create` with `-ExecutionPolicy
 Bypass` and pauses on errors. Running the helper (keep its window open) binds UDP
 `127.0.0.1:51920`, tunnels datagrams over TCP to the hub, and the relay config imports
-unchanged into WireGuard.
+unchanged into WireGuard. Deactivate the plain `skeler-<slug>` tunnel before activating the
+relay tunnel, since both configs use the same lab address and `10.20.0.0/16` route.
 
 Both the hub and the API sample peer liveness (`wg show wg0 transfer`) to catch a client whose
 handshake succeeded but whose data-plane stalled. The API exposes `vpnHealth.state`:
