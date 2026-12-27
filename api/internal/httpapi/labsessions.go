@@ -254,6 +254,9 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Every leased session needs the worker on the five-minute sweep cadence,
+	// including a direct launch right after a restart while the worker was idle.
+	a.wakeLabWorkers()
 	if session.Status == "starting" && !session.Launched() {
 		// Provision in the background and answer immediately. A Northflank
 		// deployment can take up to two minutes, which is longer than the
@@ -262,8 +265,6 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		// until it is running. The launch claim is atomic, so a double-click or
 		// a second API instance cannot create two services.
 		a.launchSessionAsync(session, a.labImage(provider, lab))
-	} else if session.Status == "queued" {
-		a.wakeLabWorkers()
 	}
 
 	a.writeLabSession(w, session)
