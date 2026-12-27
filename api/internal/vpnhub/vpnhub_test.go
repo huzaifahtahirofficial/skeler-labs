@@ -175,3 +175,39 @@ func TestDisabledClientRejectsCalls(t *testing.T) {
 		t.Fatal("non-empty URL and token should enable the client")
 	}
 }
+
+func TestRelayPlayerConfigRewritesEndpoint(t *testing.T) {
+	conf := "[Interface]\nPrivateKey = player\nAddress = 10.20.0.2/32\nMTU = 1200\n\n[Peer]\nPublicKey = hub\nAllowedIPs = 10.20.0.0/16\nEndpoint = 66.51.126.58:51820\nPersistentKeepalive = 25\n"
+	got := RelayPlayerConfig(conf)
+	if !strings.Contains(got, "Endpoint = 127.0.0.1:51920\n") {
+		t.Fatalf("relay config = %q", got)
+	}
+	if strings.Contains(got, "66.51.126.58") {
+		t.Fatalf("relay config kept the UDP endpoint: %q", got)
+	}
+	if !strings.Contains(got, "PrivateKey = player") || !strings.Contains(got, "AllowedIPs = 10.20.0.0/16") {
+		t.Fatalf("relay config lost fields: %q", got)
+	}
+	if got := RelayPlayerConfig("[Interface]\nPrivateKey = x\n"); got != "" {
+		t.Fatalf("config without an Endpoint should not be rewritten, got %q", got)
+	}
+}
+
+func TestSessionStatusDecodesPeerLiveness(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"sessionId":"session-1234","active":true,"labHandshake":true,"peerHandshake":true,"peerSeen":true,"peerAlive":false,"peerLastRxSeconds":95,"quotaBytes":1048576,"bytesUsed":536,"quotaExceeded":false}`))
+	}))
+	defer srv.Close()
+
+	client := New(Options{BaseURL: srv.URL, Token: "control-token-123456"})
+	status, err := client.SessionStatus(context.Background(), "session-1234")
+	if err != nil {
+		t.Fatalf("SessionStatus: %v", err)
+	}
+	if !status.PeerSeen || status.PeerAlive || status.PeerLastRxSeconds != 95 {
+		t.Fatalf("liveness = %+v", status)
+	}
+	if status.QuotaBytes != 1048576 || status.BytesUsed != 536 {
+		t.Fatalf("quota = %+v", status)
+	}
+}

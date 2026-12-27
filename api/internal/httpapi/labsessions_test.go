@@ -487,7 +487,9 @@ func newFakeVPNServer(t *testing.T, statusFn func(poll int) vpnhub.Status) *fake
 				HubPublicKey:       "hub-public-key",
 				Endpoint:           "66.51.126.58:51820",
 				LabPrivateEndpoint: "[fdaa:0:1::2]:51820",
-				PlayerConfig:       "[Interface]\nPrivateKey = player\n",
+				RelayEndpoint:      "66.51.126.58:8443",
+				RelayToken:         "0123456789abcdef0123456789abcdef0123456789abcdef",
+				PlayerConfig:       "[Interface]\nPrivateKey = player\nAddress = " + req.PeerIP + "/32\nMTU = 1200\n\n[Peer]\nPublicKey = hub-public-key\nAllowedIPs = 10.20.0.0/16\nEndpoint = 66.51.126.58:51820\nPersistentKeepalive = 25\n",
 				ExpiresAt:          time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 			})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/sessions/"):
@@ -662,6 +664,12 @@ func TestLaunchMarksRunningOnlyAfterLabHandshake(t *testing.T) {
 	if st.runningRun.VPNConf == "" {
 		t.Fatal("running session lost its WireGuard config")
 	}
+	if !strings.Contains(st.runningRun.VPNRelayConf, "Endpoint = 127.0.0.1:51920") {
+		t.Fatalf("relay config = %q", st.runningRun.VPNRelayConf)
+	}
+	if st.runningRun.VPNRelayEndpoint != "66.51.126.58:8443" || st.runningRun.VPNRelayToken == "" {
+		t.Fatalf("relay identity = %q token=%q", st.runningRun.VPNRelayEndpoint, st.runningRun.VPNRelayToken)
+	}
 	if got := hub.pollCount(); got < 2 {
 		t.Fatalf("launch marked running after %d hub polls, want handshake wait", got)
 	}
@@ -729,5 +737,162 @@ func TestLaunchFailsCleanlyWhenLabNeverBecomesReady(t *testing.T) {
 	}
 	if got := hub.pollCount(); got < 2 {
 		t.Fatalf("readiness polled %d times, want repeated polling before timeout", got)
+	}
+}
+
+func TestVPNHealthFromStatusMapping(t *testing.T) {
+	health, degraded := vpnHealthFromStatus(vpnhub.Status{Active: true, PeerSeen: true, PeerAlive: true}, nil)
+	if degraded || health.State != "connected" || !health.PeerAlive {
+		t.Fatalf("connected mapping = %+v degraded=%v", health, degraded)
+	}
+	health, degraded = vpnHealthFromStatus(vpnhub.Status{Active: true, PeerHandshake: true, PeerSeen: true, PeerAlive: false, PeerLastRxSeconds: 95}, nil)
+	if !degraded || health.State != "degraded" || !health.PeerSeen {
+		t.Fatalf("degraded mapping = %+v degraded=%v", health, degraded)
+	}
+	health, degraded = vpnHealthFromStatus(vpnhub.Status{Active: true}, nil)
+	if degraded || health.State != "waiting" || health.PeerSeen {
+		t.Fatalf("waiting mapping = %+v degraded=%v", health, degraded)
+	}
+	health, degraded = vpnHealthFromStatus(vpnhub.Status{}, context.DeadlineExceeded)
+	if degraded || health.State != "unknown" {
+		t.Fatalf("error mapping = %+v degraded=%v", health, degraded)
+	}
+	health, degraded = vpnHealthFromStatus(vpnhub.Status{Active: false}, nil)
+	if degraded || health.State != "unknown" {
+		t.Fatalf("inactive mapping = %+v degraded=%v", health, degraded)
+	}
+}
+
+func TestWriteLabSessionAddsTransportAndRelayPayload(t *testing.T) {
+	api := &API{cfg: config.Config{FlyPaidLabSlots: []string{"skeler-paid-slot-1"}}}
+	id := "11111111-2222-3333-4444-555555555555"
+	relayConfig := "[Interface]\nPrivateKey = player\n\n[Peer]\nPublicKey = hub\nEndpoint = 127.0.0.1:51920\n"
+
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:               id,
+		Slug:             "anondrop",
+		Provider:         config.ProviderFlyPaid,
+		SlotApp:          "skeler-paid-slot-1",
+		Status:           "running",
+		VPNConf:          "[Interface]\nPrivateKey = player\n",
+		VPNRelayConf:     relayConfig,
+		VPNRelayEndpoint: "66.51.126.58:8443",
+		VPNRelayToken:    "0123456789abcdef0123456789abcdef0123456789abcdef",
+	})
+	var live labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&live); err != nil {
+		t.Fatalf("decode running payload: %v", err)
+	}
+	if live.Session.Transport != "udp" {
+		t.Fatalf("transport = %q, want udp", live.Session.Transport)
+	}
+	relay := live.Session.VPNRelay
+	if relay == nil || relay.Endpoint != "66.51.126.58:8443" || relay.LocalPort != vpnhub.RelayLocalPort ||
+		relay.Config != relayConfig || relay.Token == "" || relay.SessionID != id {
+		t.Fatalf("relay payload = %+v", relay)
+	}
+
+	rec = httptest.NewRecorder()
+	api.writeLabSession(rec, store.LabSession{
+		ID:               id,
+		Slug:             "anondrop",
+		Provider:         config.ProviderFlyPaid,
+		SlotApp:          "skeler-paid-slot-1",
+		Status:           "stopped",
+		VPNConf:          "[Interface]\nPrivateKey = player\n",
+		VPNRelayConf:     relayConfig,
+		VPNRelayEndpoint: "66.51.126.58:8443",
+		VPNRelayToken:    "0123456789abcdef0123456789abcdef0123456789abcdef",
+	})
+	var ended labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&ended); err != nil {
+		t.Fatalf("decode stopped payload: %v", err)
+	}
+	if ended.Session.VPNConf != "" || ended.Session.VPNRelay != nil || ended.Session.Transport != "" {
+		t.Fatalf("stopped session leaked VPN details: %+v", ended.Session)
+	}
+}
+
+func TestAttachVPNHealthSwitchesDegradedSessionToRelay(t *testing.T) {
+	hub := newFakeVPNServer(t, func(int) vpnhub.Status {
+		return vpnhub.Status{
+			SessionID:         "11111111-2222-3333-4444-555555555555",
+			Active:            true,
+			LabHandshake:      true,
+			PeerHandshake:     true,
+			PeerSeen:          true,
+			PeerAlive:         false,
+			PeerLastRxSeconds: 95,
+			BytesUsed:         536,
+			QuotaBytes:        1048576,
+		}
+	})
+	api := &API{
+		cfg: config.Config{FlyPaidLabSlots: []string{"skeler-paid-slot-1"}},
+		vpnHub: vpnhub.New(vpnhub.Options{
+			BaseURL: hub.server.URL,
+			Token:   "0123456789abcdef0123456789abcdef",
+		}),
+	}
+	session := store.LabSession{
+		ID:               "11111111-2222-3333-4444-555555555555",
+		Slug:             "anondrop",
+		Provider:         config.ProviderFlyPaid,
+		SlotApp:          "skeler-paid-slot-1",
+		Status:           "running",
+		VPNConf:          "[Interface]\nPrivateKey = player\n",
+		VPNRelayConf:     "[Interface]\nPrivateKey = player\n\n[Peer]\nEndpoint = 127.0.0.1:51920\n",
+		VPNRelayEndpoint: "66.51.126.58:8443",
+		VPNRelayToken:    "0123456789abcdef0123456789abcdef0123456789abcdef",
+	}
+	api.attachVPNHealth(context.Background(), &session, "127.0.0.1")
+
+	rec := httptest.NewRecorder()
+	api.writeLabSession(rec, session)
+	var payload labSessionPayload
+	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	if payload.Session.Transport != "tcp_relay" {
+		t.Fatalf("transport = %q, want tcp_relay", payload.Session.Transport)
+	}
+	if payload.Session.VPNHealth == nil || payload.Session.VPNHealth.State != "degraded" {
+		t.Fatalf("health = %+v", payload.Session.VPNHealth)
+	}
+	if payload.Session.VPNRelay == nil {
+		t.Fatal("relay payload missing on degraded session")
+	}
+}
+
+func TestLookupNetworkIdentityParsesCymruTXT(t *testing.T) {
+	prev := lookupTXT
+	defer func() { lookupTXT = prev }()
+	var queries []string
+	lookupTXT = func(_ context.Context, name string) ([]string, error) {
+		queries = append(queries, name)
+		switch name {
+		case "5.16.114.203.origin.asn.cymru.com":
+			return []string{"150750 | 203.114.16.0/24 | PK | apnic | 2019-01-01"}, nil
+		case "AS150750.asn.cymru.com":
+			return []string{"150750 | PK | apnic | 2019-01-01 | IN CABLE INTERNET (PRIVATE) LIMITED"}, nil
+		default:
+			return nil, nil
+		}
+	}
+	asn, org, country := lookupNetworkIdentity(context.Background(), "203.114.16.5")
+	if asn != "150750" || country != "PK" || org != "IN CABLE INTERNET (PRIVATE) LIMITED" {
+		t.Fatalf("identity = asn=%q org=%q country=%q", asn, org, country)
+	}
+	if len(queries) != 2 {
+		t.Fatalf("TXT queries = %v", queries)
+	}
+
+	queries = nil
+	if asn, org, country := lookupNetworkIdentity(context.Background(), "10.20.1.10"); asn != "" || org != "" || country != "" {
+		t.Fatalf("private IP should skip lookup: %q %q %q", asn, org, country)
+	}
+	if len(queries) != 0 {
+		t.Fatalf("private IP issued queries: %v", queries)
 	}
 }

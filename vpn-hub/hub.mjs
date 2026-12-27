@@ -398,6 +398,56 @@ function latestHandshakes() {
   return map;
 }
 
+// WireGuard only exposes cumulative per-peer counters, so the hub samples
+// them to notice when a player's keepalives stop arriving. A client can report
+// a completed handshake while its follow-up packets never reach the hub (some
+// upstream networks drop UDP after the first datagram of a flow), which shows
+// up here as "seen" but not "alive".
+const PEER_SILENCE_MS = 60 * 1000;
+const peerActivity = new Map(); // sessionId -> { rx, lastRxAt }
+
+function peerTransfer() {
+  const map = {};
+  try {
+    const out = run('wg', ['show', WG_INTERFACE, 'transfer']);
+    for (const line of out.split('\n')) {
+      const [pub, rx, tx] = line.trim().split(/\s+/);
+      if (!pub) continue;
+      map[pub] = { rx: Number(rx) || 0, tx: Number(tx) || 0 };
+    }
+  } catch {}
+  return map;
+}
+
+function samplePeerActivity(now = Date.now()) {
+  const transfer = peerTransfer();
+  for (const [id, s] of Object.entries(sessions)) {
+    const entry = transfer[s.peerPub];
+    if (!entry) continue;
+    const prev = peerActivity.get(id);
+    if (!prev) {
+      peerActivity.set(id, { rx: entry.rx, lastRxAt: entry.rx > 0 ? now : 0 });
+      continue;
+    }
+    if (entry.rx > prev.rx) {
+      prev.rx = entry.rx;
+      prev.lastRxAt = now;
+    }
+  }
+  for (const id of Array.from(peerActivity.keys())) {
+    if (!sessions[id]) peerActivity.delete(id);
+  }
+}
+
+function peerLiveness(sessionId, now = Date.now()) {
+  const entry = peerActivity.get(sessionId);
+  if (!entry) return { seen: false, alive: false, lastRxSeconds: -1 };
+  const seen = entry.rx > 0;
+  const alive = seen && entry.lastRxAt > 0 && now - entry.lastRxAt <= PEER_SILENCE_MS;
+  const lastRxSeconds = entry.lastRxAt > 0 ? Math.floor((now - entry.lastRxAt) / 1000) : -1;
+  return { seen, alive, lastRxSeconds };
+}
+
 // ---------------------------------------------------------------------------
 // HTTP
 
@@ -548,19 +598,33 @@ async function handleCreate(req, res) {
 async function handleStatus(res, sessionId) {
   await locked(() => {
     purgeExpired();
+    samplePeerActivity();
     const s = sessions[sessionId];
     if (!s) {
-      sendJSON(res, 200, { sessionId, active: false, labHandshake: false, peerHandshake: false });
+      sendJSON(res, 200, {
+        sessionId,
+        active: false,
+        labHandshake: false,
+        peerHandshake: false,
+        peerSeen: false,
+        peerAlive: false,
+        peerLastRxSeconds: -1,
+      });
       return;
     }
     const handshakes = latestHandshakes();
     const quota = readQuotas().get(quotaName(sessionId));
     const bytesUsed = quota ? quota.used : 0;
+    const liveness = peerLiveness(sessionId);
+    const peerHandshake = (handshakes[s.peerPub] || 0) > 0;
     sendJSON(res, 200, {
       sessionId,
       active: true,
       labHandshake: (handshakes[s.labPub] || 0) > 0,
-      peerHandshake: (handshakes[s.peerPub] || 0) > 0,
+      peerHandshake,
+      peerSeen: liveness.seen || peerHandshake,
+      peerAlive: liveness.alive,
+      peerLastRxSeconds: liveness.lastRxSeconds,
       expiresAt: s.expiresAt,
       quotaBytes: PEER_BYTE_QUOTA,
       bytesUsed,
@@ -761,6 +825,7 @@ try {
 setInterval(() => {
   locked(() => {
     if (purgeExpired()) stateDirty = true;
+    samplePeerActivity();
     if (!stateDirty) return;
     try {
       applyState();

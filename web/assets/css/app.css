@@ -1071,6 +1071,7 @@ kbd {
 
 .form-msg.show { display: block; }
 .form-msg.bad { border-color: var(--red-line); background: var(--red-soft); color: var(--red-bright); }
+.form-msg.warn { border-color: rgba(245, 158, 11, 0.42); background: rgba(245, 158, 11, 0.1); color: #fbbf24; }
 .form-msg.ok { border-color: var(--line); background: rgba(255, 255, 255, 0.04); color: var(--white); }
 .form-hint { color: var(--muted-2); font-size: 10.5px; line-height: 1.55; }
 
@@ -2062,6 +2063,7 @@ kbd {
 
 .chip svg { width: 11px; height: 11px; }
 .chip.hot { border-color: var(--red-line); background: var(--red-soft); color: var(--red-bright); }
+.chip.good { border-color: rgba(154, 209, 163, 0.35); background: rgba(154, 209, 163, 0.08); color: #9ad1a3; }
 
 .table-wrap {
   border: 1px solid var(--line-soft);
@@ -7930,6 +7932,8 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 /* Start-lab provisioning state */
 .runtime-provision { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin: 12px 0 0; }
+.runtime-relay { display: grid; gap: 7px; margin: 4px 0 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.runtime-relay-label { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .runtime-provision-label { color: var(--muted); font-size: 12px; }
 .runtime-provision-clock { color: var(--white); font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.02em; }
 .runtime-provision-bar { position: relative; grid-column: 1 / -1; height: 3px; overflow: hidden; border-radius: 999px; background: var(--surface-3); }

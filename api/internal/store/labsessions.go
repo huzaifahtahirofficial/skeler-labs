@@ -30,6 +30,23 @@ type LabSession struct {
 	// a per-session private key, so it is only returned while the session is
 	// live and is cleared when the session ends.
 	VPNConf string `json:"vpnConf,omitempty"`
+	// VPNRelayConf, VPNRelayEndpoint and VPNRelayToken carry the hub's
+	// WireGuard-over-TCP relay fallback. They hold the same key material as
+	// VPNConf, so they are never serialized directly; the HTTP layer exposes
+	// a derived relay payload only while the session runs.
+	VPNRelayConf     string `json:"-"`
+	VPNRelayEndpoint string `json:"-"`
+	VPNRelayToken    string `json:"-"`
+	// Transport is the player transport the API currently recommends: "udp"
+	// by default, "tcp_relay" when the hub reports the player's UDP path has
+	// stalled and relay details are available.
+	Transport string `json:"transport,omitempty"`
+	// VPNRelay is the player-facing relay config rendered by the HTTP layer
+	// for running sessions. It is never stored in Postgres.
+	VPNRelay *VPNRelayPayload `json:"vpnRelay,omitempty"`
+	// VPNHealth is the hub's view of the player's tunnel, filled on session
+	// reads.
+	VPNHealth *VPNHealthPayload `json:"vpnHealth,omitempty"`
 	// InternalIP and PrettyHost are derived from the session id by the HTTP
 	// layer. They are not stored in Postgres; the container receives the same
 	// values as LAB_INTERNAL_IP and LAB_PRETTY_HOST.
@@ -44,6 +61,29 @@ type LabSession struct {
 	ExpiresAt       time.Time  `json:"expiresAt"`
 	EndedAt         *time.Time `json:"endedAt,omitempty"`
 	LaunchClaimedAt *time.Time `json:"-"`
+}
+
+// VPNRelayPayload is the player-facing WireGuard-over-TCP relay fallback for a
+// running session. Token and Config are key material and are only returned
+// while the session is live.
+type VPNRelayPayload struct {
+	SessionID string `json:"sessionId"`
+	Endpoint  string `json:"endpoint"`
+	Token     string `json:"token"`
+	LocalPort int    `json:"localPort"`
+	Config    string `json:"config"`
+}
+
+// VPNHealthPayload summarizes whether the player's WireGuard path is moving
+// data through the hub.
+type VPNHealthPayload struct {
+	State             string `json:"state"`
+	PeerSeen          bool   `json:"peerSeen"`
+	PeerAlive         bool   `json:"peerAlive"`
+	PeerLastRxSeconds int    `json:"peerLastRxSeconds"`
+	BytesUsed         int64  `json:"bytesUsed"`
+	QuotaBytes        int64  `json:"quotaBytes"`
+	QuotaExceeded     bool   `json:"quotaExceeded"`
 }
 
 // Live reports whether the session still holds a slot or is waiting for one.
@@ -80,7 +120,9 @@ const labSessionColumns = `
     s.id::text, s.user_id::text, s.lab_id::text, s.slug, s.status,
     coalesce(s.provider, 'fly'), coalesce(s.slot_app, ''), coalesce(s.machine_id, ''),
     coalesce(s.northflank_service_id, ''), coalesce(s.northflank_project_id, ''),
-    s.public_url, coalesce(s.vpn_conf, ''), coalesce(s.flag_sha256, ''), s.region, s.queue_position, coalesce(s.error, ''),
+    s.public_url, coalesce(s.vpn_conf, ''),
+    coalesce(s.vpn_relay_conf, ''), coalesce(s.vpn_relay_endpoint, ''), coalesce(s.vpn_relay_token, ''),
+    coalesce(s.flag_sha256, ''), s.region, s.queue_position, coalesce(s.error, ''),
     s.created_at, s.started_at, s.expires_at, s.ended_at, s.launch_claimed_at`
 
 func scanLabSession(row scanner) (LabSession, error) {
@@ -89,7 +131,9 @@ func scanLabSession(row scanner) (LabSession, error) {
 		&s.ID, &s.UserID, &s.LabID, &s.Slug, &s.Status,
 		&s.Provider, &s.SlotApp, &s.MachineID,
 		&s.NorthflankServiceID, &s.NorthflankProjectID,
-		&s.PublicURL, &s.VPNConf, &s.FlagSHA256, &s.Region, &s.QueuePosition, &s.Error,
+		&s.PublicURL, &s.VPNConf,
+		&s.VPNRelayConf, &s.VPNRelayEndpoint, &s.VPNRelayToken,
+		&s.FlagSHA256, &s.Region, &s.QueuePosition, &s.Error,
 		&s.CreatedAt, &s.StartedAt, &s.ExpiresAt, &s.EndedAt, &s.LaunchClaimedAt,
 	)
 	if err != nil {
@@ -144,7 +188,8 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		with closed as (
 			update lab_sessions as s
 			   set status = 'expired', ended_at = coalesce(s.ended_at, now()),
-			       vpn_conf = '', launch_claimed_at = null, updated_at = now(), usage_recorded = true
+			       vpn_conf = '', vpn_relay_conf = '', vpn_relay_endpoint = '', vpn_relay_token = '',
+			       launch_claimed_at = null, updated_at = now(), usage_recorded = true
 			 where s.user_id = $1::uuid
 			   and s.status in ('queued', 'starting', 'running')
 			   and s.expires_at <= now()
@@ -348,12 +393,15 @@ func (s *Store) SetLabSessionFlag(ctx context.Context, id, flagSHA256 string) er
 // RunningLabSession is the provider-specific identity recorded once a
 // container is reachable.
 type RunningLabSession struct {
-	Provider  string
-	MachineID string
-	ServiceID string
-	ProjectID string
-	PublicURL string
-	VPNConf   string
+	Provider         string
+	MachineID        string
+	ServiceID        string
+	ProjectID        string
+	PublicURL        string
+	VPNConf          string
+	VPNRelayConf     string
+	VPNRelayEndpoint string
+	VPNRelayToken    string
 }
 
 // MarkLabSessionRunning attaches the provider identity to the session and
@@ -372,12 +420,16 @@ func (s *Store) MarkLabSessionRunning(ctx context.Context, id string, run Runnin
 		       northflank_project_id = nullif($5, ''),
 		       public_url = $6,
 		       vpn_conf = $8,
+		       vpn_relay_conf = $9,
+		       vpn_relay_endpoint = $10,
+		       vpn_relay_token = $11,
 		       started_at = coalesce(started_at, now()),
 		       expires_at = now() + make_interval(secs => $7),
 		       launch_claimed_at = null, error = '', updated_at = now()
 		 where id = $1::uuid and status in ('starting', 'running')
 		returning `+labSessionColumns,
-		id, run.Provider, run.MachineID, run.ServiceID, run.ProjectID, run.PublicURL, int(ttl/time.Second), run.VPNConf))
+		id, run.Provider, run.MachineID, run.ServiceID, run.ProjectID, run.PublicURL,
+		int(ttl/time.Second), run.VPNConf, run.VPNRelayConf, run.VPNRelayEndpoint, run.VPNRelayToken))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LabSession{}, ErrNotFound
 	}
@@ -424,7 +476,8 @@ func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) 
 			update lab_sessions as s
 			   set status = $2, error = coalesce($3::text, s.error),
 			       ended_at = coalesce(s.ended_at, now()),
-			       vpn_conf = '', launch_claimed_at = null, updated_at = now(), usage_recorded = true
+			       vpn_conf = '', vpn_relay_conf = '', vpn_relay_endpoint = '', vpn_relay_token = '',
+			       launch_claimed_at = null, updated_at = now(), usage_recorded = true
 			 where s.id = $1::uuid and s.status in ('queued', 'starting', 'running')
 			   and not s.usage_recorded
 			returning s.user_id, s.provider, s.started_at, s.expires_at,
@@ -624,7 +677,9 @@ func (s *Store) ExpireStaleQueuedSessions(ctx context.Context, olderThan time.Du
 	}
 	tag, err := s.pool.Exec(ctx, `
 		update lab_sessions
-		   set status = 'expired', ended_at = now(), vpn_conf = '', updated_at = now(), usage_recorded = true
+		   set status = 'expired', ended_at = now(),
+		       vpn_conf = '', vpn_relay_conf = '', vpn_relay_endpoint = '', vpn_relay_token = '',
+		       updated_at = now(), usage_recorded = true
 		 where status = 'queued'
 		   and created_at < now() - make_interval(secs => $1)`,
 		int(olderThan/time.Second))

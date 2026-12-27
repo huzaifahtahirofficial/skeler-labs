@@ -96,13 +96,52 @@ type Session struct {
 	ExpiresAt     string `json:"expiresAt"`
 }
 
-// Status is the hub's view of one session.
+// Status is the hub's view of one session. PeerSeen reports that any packet
+// from the player reached the hub (a handshake or received data); PeerAlive
+// reports that the hub still sees the player's packets inside its liveness
+// window. A handshake followed by PeerAlive=false is the signature of UDP that
+// starts then gets dropped upstream.
 type Status struct {
-	SessionID     string `json:"sessionId"`
-	Active        bool   `json:"active"`
-	LabHandshake  bool   `json:"labHandshake"`
-	PeerHandshake bool   `json:"peerHandshake"`
-	ExpiresAt     string `json:"expiresAt"`
+	SessionID         string `json:"sessionId"`
+	Active            bool   `json:"active"`
+	LabHandshake      bool   `json:"labHandshake"`
+	PeerHandshake     bool   `json:"peerHandshake"`
+	PeerSeen          bool   `json:"peerSeen"`
+	PeerAlive         bool   `json:"peerAlive"`
+	PeerLastRxSeconds int    `json:"peerLastRxSeconds"`
+	ExpiresAt         string `json:"expiresAt"`
+	QuotaBytes        int64  `json:"quotaBytes"`
+	BytesUsed         int64  `json:"bytesUsed"`
+	QuotaExceeded     bool   `json:"quotaExceeded"`
+}
+
+// RelayLocalPort is the loopback port the player relay helper listens on. The
+// relay player config dials this port, so importing it while the helper runs
+// sends WireGuard over the hub's TCP relay.
+const RelayLocalPort = 51920
+
+// RelayPlayerConfig rewrites a hub player config to point at the local relay
+// helper instead of the hub's UDP endpoint. It returns "" when the config has
+// no Endpoint line to replace.
+func RelayPlayerConfig(playerConfig string) string {
+	lines := strings.Split(playerConfig, "\n")
+	found := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.Contains(trimmed, "=") {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(trimmed[:strings.Index(trimmed, "=")]))
+		if key != "endpoint" {
+			continue
+		}
+		lines[i] = fmt.Sprintf("Endpoint = 127.0.0.1:%d", RelayLocalPort)
+		found = true
+	}
+	if !found {
+		return ""
+	}
+	return strings.Join(lines, "\n")
 }
 
 // APIError is a structured hub failure. Message is the hub's short error code,

@@ -58,6 +58,11 @@ type API struct {
 	labWake chan struct{}
 	// labStore overrides the store used by the Fly launch path in tests.
 	labStore labLaunchStore
+
+	// vpnDiagMu guards vpnDiagAt, the per-session rate limit for network
+	// identity diagnostics.
+	vpnDiagMu sync.Mutex
+	vpnDiagAt map[string]time.Time
 }
 
 // New builds the full middleware chain around the router.

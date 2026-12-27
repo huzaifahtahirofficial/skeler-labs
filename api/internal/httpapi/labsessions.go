@@ -270,6 +270,10 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Record the requesting network operator (ASN/org only, never the IP) so
+	// we can eventually choose UDP or TCP relay per network.
+	a.logVPNNetwork("vpn_launch", session.ID, clientIP(r))
+
 	// Every leased session needs the worker on the five-minute sweep cadence,
 	// including a direct launch right after a restart while the worker was idle.
 	a.wakeLabWorkers()
@@ -340,6 +344,9 @@ func (a *API) handleGetLabSession(w http.ResponseWriter, r *http.Request) {
 		}
 		cleanupCancel()
 	}
+	if session.Status == "running" && session.Provider != config.ProviderNorthflank && session.VPNConf != "" {
+		a.attachVPNHealth(ctx, &session, clientIP(r))
+	}
 	a.writeLabSession(w, session)
 }
 
@@ -369,6 +376,9 @@ func (a *API) handleStopLabSession(w http.ResponseWriter, r *http.Request) {
 	if !session.Live() {
 		session.PublicURL = ""
 		session.VPNConf = ""
+		session.Transport = ""
+		session.VPNRelay = nil
+		session.VPNHealth = nil
 		session.InternalIP = ""
 		session.PrettyHost = ""
 		writeJSON(w, http.StatusOK, labSessionPayload{Session: session})
@@ -389,6 +399,9 @@ func (a *API) handleStopLabSession(w http.ResponseWriter, r *http.Request) {
 	session.Status = "stopped"
 	session.PublicURL = ""
 	session.VPNConf = ""
+	session.Transport = ""
+	session.VPNRelay = nil
+	session.VPNHealth = nil
 	session.InternalIP = ""
 	session.PrettyHost = ""
 	a.wakeLabWorkers()
@@ -408,14 +421,25 @@ func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
 			if ip, _, ok := openlinevpn.Addresses(a.cfg.AllFlySlots(), session.SlotApp); ok {
 				session.InternalIP = ip
 			}
-			if session.Status != "running" {
+			if session.Status == "running" {
+				a.decorateVPNTransport(&session)
+			} else {
 				session.VPNConf = ""
+				session.Transport = ""
+				session.VPNRelay = nil
+				session.VPNHealth = nil
 			}
 		}
 		session.PrettyHost = sslipHost(session.InternalIP)
 	} else {
 		session.PublicURL = ""
 		session.VPNConf = ""
+		session.VPNRelayConf = ""
+		session.VPNRelayEndpoint = ""
+		session.VPNRelayToken = ""
+		session.Transport = ""
+		session.VPNRelay = nil
+		session.VPNHealth = nil
 		session.InternalIP = ""
 		session.PrettyHost = ""
 	}
@@ -435,6 +459,85 @@ func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
 		status = http.StatusOK
 	}
 	writeJSON(w, status, payload)
+}
+
+// decorateVPNTransport renders the player-facing relay payload for a running
+// VPN session and defaults the recommended transport to UDP. A health check
+// run before this may already have switched the transport to tcp_relay.
+func (a *API) decorateVPNTransport(session *store.LabSession) {
+	if session.VPNConf == "" {
+		session.Transport = ""
+		session.VPNRelay = nil
+		return
+	}
+	if session.Transport == "" {
+		session.Transport = "udp"
+	}
+	if session.VPNRelayConf != "" && session.VPNRelayEndpoint != "" && session.VPNRelayToken != "" {
+		session.VPNRelay = &store.VPNRelayPayload{
+			SessionID: session.ID,
+			Endpoint:  session.VPNRelayEndpoint,
+			Token:     session.VPNRelayToken,
+			LocalPort: vpnhub.RelayLocalPort,
+			Config:    session.VPNRelayConf,
+		}
+		return
+	}
+	session.VPNRelay = nil
+	if session.Transport == "tcp_relay" {
+		session.Transport = "udp"
+	}
+}
+
+const vpnStatusTimeout = 3 * time.Second
+
+// attachVPNHealth fills the player-visible tunnel health from the hub and
+// recommends the TCP relay when the player's UDP path has stalled.
+func (a *API) attachVPNHealth(ctx context.Context, session *store.LabSession, clientIP string) {
+	if a.vpnHub == nil || !a.vpnHub.Enabled() {
+		return
+	}
+	statusCtx, cancel := context.WithTimeout(ctx, vpnStatusTimeout)
+	defer cancel()
+	status, err := a.vpnHub.SessionStatus(statusCtx, session.ID)
+	health, degraded := vpnHealthFromStatus(status, err)
+	session.VPNHealth = health
+	if !degraded {
+		return
+	}
+	if session.VPNRelayConf != "" && session.VPNRelayEndpoint != "" && session.VPNRelayToken != "" {
+		session.Transport = "tcp_relay"
+	}
+	a.logVPNNetwork("vpn_degraded", session.ID, clientIP)
+}
+
+// vpnHealthFromStatus maps hub status into the health payload the player UI
+// renders. "connected" means packets from the player reached the hub inside
+// the liveness window; "degraded" means a handshake or early packet was seen
+// but nothing is flowing now (the signature of UDP dropped upstream after the
+// first datagram); "waiting" means the player has not connected yet; "unknown"
+// means the hub could not be reached.
+func vpnHealthFromStatus(status vpnhub.Status, err error) (*store.VPNHealthPayload, bool) {
+	if err != nil || !status.Active {
+		return &store.VPNHealthPayload{State: "unknown", PeerLastRxSeconds: -1}, false
+	}
+	health := &store.VPNHealthPayload{
+		State:             "waiting",
+		PeerSeen:          status.PeerSeen || status.PeerHandshake,
+		PeerAlive:         status.PeerAlive,
+		PeerLastRxSeconds: status.PeerLastRxSeconds,
+		BytesUsed:         status.BytesUsed,
+		QuotaBytes:        status.QuotaBytes,
+		QuotaExceeded:     status.QuotaExceeded,
+	}
+	switch {
+	case status.PeerAlive:
+		health.State = "connected"
+	case health.PeerSeen:
+		health.State = "degraded"
+		return health, true
+	}
+	return health, false
 }
 
 // hoursLabel renders a duration in seconds as whole or one-decimal hours for
@@ -611,6 +714,14 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, errors.New("vpn hub returned addresses that do not match the slot")
 	}
 	vpnConf = hubSession.PlayerConfig
+	// The relay fallback rewrites the config's Endpoint to the local helper on
+	// 127.0.0.1. Without all three hub fields the UDP path still works, but the
+	// player cannot switch to the TCP relay for this session.
+	relayConf := vpnhub.RelayPlayerConfig(vpnConf)
+	if relayConf == "" || hubSession.RelayEndpoint == "" || hubSession.RelayToken == "" {
+		slog.Warn("vpn relay fallback unavailable", "session", claimed.ID, "slug", claimed.Slug)
+		relayConf = ""
+	}
 	env["LAB_WG_IP"] = labIP
 	env["LAB_WG_PEER"] = peerIP
 	env["LAB_WG_PRIVATE_KEY"] = hubSession.LabPrivateKey
@@ -653,12 +764,18 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, fmt.Errorf("wait for vpn tunnel: %w", err)
 	}
 
-	running, err := a.launchStore().MarkLabSessionRunning(ctx, claimed.ID, store.RunningLabSession{
+	run := store.RunningLabSession{
 		Provider:  provider,
 		MachineID: machine.ID,
 		PublicURL: "",
 		VPNConf:   vpnConf,
-	}, pool.TTL)
+	}
+	if relayConf != "" {
+		run.VPNRelayConf = relayConf
+		run.VPNRelayEndpoint = hubSession.RelayEndpoint
+		run.VPNRelayToken = hubSession.RelayToken
+	}
+	running, err := a.launchStore().MarkLabSessionRunning(ctx, claimed.ID, run, pool.TTL)
 	if err != nil {
 		a.destroyFlyMachine(context.WithoutCancel(ctx), provider, claimed.SlotApp, machine.ID)
 		a.failLaunch(ctx, claimed, "could not record the running machine")

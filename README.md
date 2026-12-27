@@ -907,6 +907,37 @@ that session once exceeded. The lab firewall only accepts its service ports from
 and only allows egress to that peer plus hub UDP, so lab-to-internet and student-to-student are
 denied. Session status reports `quotaBytes`, `bytesUsed` and `quotaExceeded`.
 
+Some upstream networks drop UDP toward the hub after the first datagram of a flow (measured on a
+Pakistani ISP path: TCP 443 stable, every UDP destination port to the hub IP affected in the same
+windows), so the hub also exposes a WireGuard-over-TCP relay on TCP 8443. The relay authenticates
+each connection with `${sessionId} ${relayToken}` on its first line and then carries 2-byte
+big-endian length-prefixed datagrams to the hub's local `wg0` socket; WireGuard roams the session's
+peer to the relay's ephemeral port automatically. No lab image or hub firewall rule changes are
+involved — the relay is a player-side transport for the same hub session.
+
+The session payload carries `transport` (`udp` by default, `tcp_relay` once the UDP data-plane is
+degraded and relay details exist) and `vpnRelay` (`sessionId`, `endpoint`, `token`, `localPort`
+51920 and the relay `config`, whose `Endpoint` is `127.0.0.1:51920`). The lab page always offers the
+plain `skeler-<slug>.conf` and, next to it, **1. Relay helper** (a generated
+`skeler-relay-windows.ps1` with embedded C# or `skeler-relay-unix.py`; templates live in
+`web/assets/downloads/`) plus **2. TCP relay config** (`skeler-<slug>-relay.conf`). Running the
+helper binds UDP `127.0.0.1:51920`, tunnels datagrams over TCP to the hub, and the relay config
+imports unchanged into WireGuard.
+
+Both the hub and the API sample peer liveness (`wg show wg0 transfer`) to catch a client whose
+handshake succeeded but whose data-plane stalled. The API exposes `vpnHealth.state`:
+`connected` (peer packets flowing), `degraded` (peer seen, no packets recently), `waiting` (no peer
+packets yet) or `unknown` (hub unreachable / session inactive). A degraded session flips
+`transport` to `tcp_relay` and the lab page shows a **UDP stalled** chip and a "Switch to TCP
+relay" prompt. The page polls the session every 15 seconds while it is running. When present,
+`peerLastRxSeconds`, `bytesUsed` and `quotaBytes` are included for the player.
+
+The API logs privacy-safe network diagnostics (`vpn network diagnostic` with `event`, `session`,
+`asn`, `network` and `country`) by resolving the client IP against Team Cymru's DNS origin/ASN
+records. It skips private/loopback addresses, runs asynchronously with a 3-second timeout and is
+rate-limited to one lookup per session and event every 5 minutes, so the raw client IP is never
+logged. This is groundwork for auto-selecting UDP vs TCP relay per network later.
+
 The lab page offers **Download WireGuard config** for a plain `skeler-<slug>.conf` — no chisel
 client — and shows a single target IP. The player `.conf` routes only `10.20.0.0/16` (split tunnel,
 like HackTheBox) and the player attacks the target IP directly: `telnet 10.20.<slot>.10 2323`
