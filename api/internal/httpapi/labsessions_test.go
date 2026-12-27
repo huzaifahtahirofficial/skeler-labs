@@ -896,3 +896,28 @@ func TestLookupNetworkIdentityParsesCymruTXT(t *testing.T) {
 		t.Fatalf("private IP issued queries: %v", queries)
 	}
 }
+
+func TestDiagnosticClientIPSkipsProxyHops(t *testing.T) {
+	cases := []struct {
+		name string
+		xff  string
+		want string
+	}{
+		{"render proxy hop last", "203.0.113.9, 10.24.8.2", "203.0.113.9"},
+		{"spoofed first entry ignored", "198.51.100.1, 203.0.113.9, 10.24.8.2", "203.0.113.9"},
+		{"no public entry falls back", "10.24.8.2", "10.24.8.2"},
+		{"absent header falls back to remote addr", "", "192.0.2.10"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/api/lab-sessions/x", nil)
+			r.RemoteAddr = "192.0.2.10:5555"
+			if tc.xff != "" {
+				r.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if got := diagnosticClientIP(r); got != tc.want {
+				t.Fatalf("diagnosticClientIP(%q) = %q, want %q", tc.xff, got, tc.want)
+			}
+		})
+	}
+}

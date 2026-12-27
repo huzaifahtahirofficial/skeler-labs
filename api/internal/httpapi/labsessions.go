@@ -272,7 +272,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 
 	// Record the requesting network operator (ASN/org only, never the IP) so
 	// we can eventually choose UDP or TCP relay per network.
-	a.logVPNNetwork("vpn_launch", session.ID, clientIP(r))
+	a.logVPNNetwork("vpn_launch", session.ID, diagnosticClientIP(r))
 
 	// Every leased session needs the worker on the five-minute sweep cadence,
 	// including a direct launch right after a restart while the worker was idle.
@@ -345,7 +345,7 @@ func (a *API) handleGetLabSession(w http.ResponseWriter, r *http.Request) {
 		cleanupCancel()
 	}
 	if session.Status == "running" && session.Provider != config.ProviderNorthflank && session.VPNConf != "" {
-		a.attachVPNHealth(ctx, &session, clientIP(r))
+		a.attachVPNHealth(ctx, &session, diagnosticClientIP(r))
 	}
 	a.writeLabSession(w, session)
 }

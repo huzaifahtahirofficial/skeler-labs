@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"strings"
 	"time"
@@ -62,6 +63,29 @@ func (a *API) logVPNNetwork(event, sessionID, clientIP string) {
 			"event", event, "session", sessionID,
 			"asn", asn, "network", org, "country", country)
 	}()
+}
+
+// diagnosticClientIP picks the address used for network-identity lookups.
+// Render's edge appends an internal 10.x proxy hop to X-Forwarded-For after
+// the client address, so clientIP's last hop is not routable. Diagnostics
+// never authorize anything with the IP, so the last public address in the
+// chain is the best match for the player's network.
+func diagnosticClientIP(r *http.Request) string {
+	best := ""
+	for _, part := range strings.Split(r.Header.Get("X-Forwarded-For"), ",") {
+		addr, err := netip.ParseAddr(strings.TrimSpace(part))
+		if err != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		if addr.IsGlobalUnicast() && !addr.IsPrivate() {
+			best = addr.String()
+		}
+	}
+	if best != "" {
+		return best
+	}
+	return clientIP(r)
 }
 
 // lookupNetworkIdentity returns the ASN, organisation name and country code
