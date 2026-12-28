@@ -128,6 +128,50 @@
           S.icon("alert") + "<span>Verify email</span>" +
         "</a>"
       : "";
+    const vpnRows = !guest
+      ? '<button class="connect-row" type="button" data-connect-vpn="udp" role="menuitem">' +
+          '<span class="connect-row-icon">' + S.icon("shield") + "</span>" +
+          '<span class="connect-row-copy"><strong>VPN profile · UDP</strong>' +
+            "<span>OpenVPN · port 1194</span></span>" +
+          '<span class="connect-row-tag">Download</span>' +
+        "</button>" +
+        '<button class="connect-row" type="button" data-connect-vpn="tcp" role="menuitem">' +
+          '<span class="connect-row-icon">' + S.icon("shield") + "</span>" +
+          '<span class="connect-row-copy"><strong>VPN profile · TCP</strong>' +
+            "<span>OpenVPN · port 443</span></span>" +
+          '<span class="connect-row-tag">Download</span>' +
+        "</button>"
+      : '<a class="connect-row" href="/login?next=' + guestNext + '" role="menuitem">' +
+          '<span class="connect-row-icon">' + S.icon("shield") + "</span>" +
+          '<span class="connect-row-copy"><strong>VPN profile</strong>' +
+            "<span>Sign in to download OpenVPN profiles</span></span>" +
+          '<span class="connect-row-tag is-muted">Sign in</span>' +
+        "</a>";
+    const connect =
+      '<div class="connect-menu" data-connect-menu>' +
+        '<button class="connect-btn" type="button" data-connect-toggle ' +
+          'aria-haspopup="menu" aria-expanded="false" aria-label="Connection options" title="Connection options">' +
+          '<span class="dot" data-connect-dot></span>' +
+          "<span>Connect</span>" +
+          S.icon("chevronDown") +
+        "</button>" +
+        '<div class="menu-pop connect-pop" data-connect-pop hidden role="menu">' +
+          '<div class="connect-status">' +
+            '<span class="dot" data-connect-dot></span>' +
+            '<span class="connect-status-copy">' +
+              '<strong data-connect-state>Checking uplink</strong>' +
+              "<span>API status</span>" +
+            "</span>" +
+          "</div>" +
+          '<a class="connect-row" href="/labs?type=hosted" role="menuitem">' +
+            '<span class="connect-row-icon">' + S.icon("globe") + "</span>" +
+            '<span class="connect-row-copy"><strong>Hosted labs</strong>' +
+              "<span>Browser web labs and VPN targets</span></span>" +
+            '<span class="connect-row-tag">Ready</span>' +
+          "</a>" +
+          vpnRows +
+        "</div>" +
+      "</div>";
     const submitFlag = !guest
       ? '<button class="btn btn-sm top-flag" type="button" data-submit-flag>' +
           S.icon("flag") + '<span class="top-flag-label">Submit flag</span>' +
@@ -165,6 +209,7 @@
         "<kbd>Ctrl /</kbd>" +
       "</form>" +
       '<div class="top-meta">' +
+        connect +
         verifyChip +
         submitFlag +
         '<a class="upgrade-chip" data-upgrade-cta href="/upgrade">' +
@@ -256,6 +301,18 @@
     });
   }
 
+  function applyHealth(health) {
+    S.state.health = health;
+    const ok = health && health.database === "up";
+    document.querySelectorAll("[data-connect-dot]").forEach(function (el) {
+      el.classList.toggle("ok", !!ok);
+      el.classList.toggle("bad", !ok);
+    });
+    setText("[data-connect-state]", ok ? "Uplink online" : "Uplink degraded");
+    const menu = document.querySelector("[data-connect-menu]");
+    if (menu) menu.classList.toggle("is-bad", !ok);
+  }
+
   let inFlight = null;
 
   async function hydrate() {
@@ -264,15 +321,18 @@
       const signedIn = Boolean(S.session());
       const requests = [
         S.api("/api/stats"),
+        S.api("/api/health"),
         S.api("/api/plans"),
       ];
       if (signedIn) requests.push(S.api("/api/profile"));
       const results = await Promise.allSettled(requests);
 
       if (results[0].status === "fulfilled") applyStats(results[0].value);
-      if (results[1].status === "fulfilled") applyPlans(results[1].value);
-      if (signedIn && results[2] && results[2].status === "fulfilled") {
-        applyProfile(results[2].value);
+      if (results[1].status === "fulfilled") applyHealth(results[1].value);
+      else applyHealth({ database: "down" });
+      if (results[2].status === "fulfilled") applyPlans(results[2].value);
+      if (signedIn && results[3] && results[3].status === "fulfilled") {
+        applyProfile(results[3].value);
       }
       if (signedIn) {
         try {
@@ -375,6 +435,72 @@
         S.logout();
       });
     }
+  }
+
+  function saveTextFile(name, text) {
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  async function downloadConnectProfile(button, transport) {
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.textContent = "Preparing…";
+    try {
+      const profile = await S.api("/api/vpn/profiles");
+      const config = transport === "tcp" ? profile.tcpConfig : profile.udpConfig;
+      if (!config) throw new Error("The VPN profile is not available yet.");
+      saveTextFile("skeler-vpn-" + transport + ".ovpn", config);
+      S.toast("Skeler VPN " + transport.toUpperCase() + " profile downloaded. Import it into OpenVPN Connect and connect.", "ok");
+    } catch (err) {
+      S.toast((err && err.message) || "Could not download the VPN profile.", "warn");
+    } finally {
+      button.disabled = false;
+      button.innerHTML = original;
+      S.icons(button);
+    }
+  }
+
+  function wireConnect() {
+    const wrap = document.querySelector("[data-connect-menu]");
+    if (!wrap) return;
+    const toggle = wrap.querySelector("[data-connect-toggle]");
+    const pop = wrap.querySelector("[data-connect-pop]");
+    if (!toggle || !pop) return;
+    const close = function () {
+      if (pop.hidden) return;
+      pop.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+    };
+    toggle.addEventListener("click", function (event) {
+      event.stopPropagation();
+      const open = pop.hidden;
+      pop.hidden = !open;
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        const first = pop.querySelector("a,button");
+        if (first) first.focus();
+      }
+    });
+    pop.addEventListener("click", function (event) {
+      const vpn = event.target.closest("[data-connect-vpn]");
+      if (!vpn || vpn.disabled) return;
+      event.preventDefault();
+      downloadConnectProfile(vpn, vpn.getAttribute("data-connect-vpn"));
+    });
+    document.addEventListener("click", function (event) {
+      if (!wrap.contains(event.target)) close();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") close();
+    });
   }
 
   /* ------------------------------------------------------------ submit flag */
@@ -655,6 +781,7 @@
     wireSearch();
     wireNav();
     wireAccountMenu();
+    wireConnect();
     wireFlagSubmit();
     applyPlanChrome(user);
     applyVerifyChrome(guest ? null : user);
