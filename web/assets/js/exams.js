@@ -1477,6 +1477,31 @@
     schedulePoll();
   }
 
+  function armStopButton(button, confirmLabel, onConfirm) {
+    if (button.getAttribute("data-stop-armed") === "1") {
+      if (button._stopArmTimer) {
+        window.clearTimeout(button._stopArmTimer);
+        button._stopArmTimer = null;
+      }
+      button.removeAttribute("data-stop-armed");
+      button.classList.remove("is-confirming");
+      onConfirm();
+      return;
+    }
+    const original = button.innerHTML;
+    button.setAttribute("data-stop-armed", "1");
+    button.classList.add("is-confirming");
+    button.textContent = confirmLabel;
+    if (button._stopArmTimer) window.clearTimeout(button._stopArmTimer);
+    button._stopArmTimer = window.setTimeout(function () {
+      if (!button.isConnected) return;
+      button.removeAttribute("data-stop-armed");
+      button.classList.remove("is-confirming");
+      button.innerHTML = original;
+      button._stopArmTimer = null;
+    }, 4000);
+  }
+
   async function stopMachine(enrollmentId, machineId, button) {
     if (button) {
       button.disabled = true;
@@ -1940,19 +1965,21 @@
     const stopBtn = event.target.closest("[data-exam-stop-machine]");
     if (stopBtn && !stopBtn.disabled) {
       event.preventDefault();
-      if (!window.confirm("Stop this machine? The exam clock keeps running and you can start it again until time runs out.")) return;
-      stopMachine(
-        stopBtn.getAttribute("data-enroll") || "",
-        stopBtn.getAttribute("data-machine") || "",
-        stopBtn
-      );
+      armStopButton(stopBtn, "Confirm stop", function () {
+        stopMachine(
+          stopBtn.getAttribute("data-enroll") || "",
+          stopBtn.getAttribute("data-machine") || "",
+          stopBtn
+        );
+      });
       return;
     }
     const stopAll = event.target.closest("[data-exam-stop-all]");
     if (stopAll && !stopAll.disabled) {
       event.preventDefault();
-      if (!window.confirm("Stop all running machines? The exam clock keeps running and you can start them again until time runs out.")) return;
-      stopAllMachines(stopAll.getAttribute("data-enroll") || "", stopAll);
+      armStopButton(stopAll, "Confirm stop all", function () {
+        stopAllMachines(stopAll.getAttribute("data-enroll") || "", stopAll);
+      });
       return;
     }
     const vpnBtn = event.target.closest("[data-exam-vpn]");

@@ -938,6 +938,7 @@ kbd {
 
 .btn-danger { border-color: var(--red-line); color: var(--red-bright); }
 .btn-danger:hover { border-color: var(--red); background: var(--red); color: var(--white); }
+.btn-danger.is-confirming { border-color: var(--red); background: var(--red); color: var(--white); }
 
 .btn-sm { min-height: 32px; padding: 0 11px; font-size: 11.5px; }
 .btn-block { width: 100%; }
@@ -8548,6 +8549,8 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .exam-machine-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .exam-machine-actions .btn-danger,
 .exam-machines-actions .btn-danger { background: var(--red-soft); }
+.exam-machine-actions .btn-danger.is-confirming,
+.exam-machines-actions .btn-danger.is-confirming { border-color: var(--red); background: var(--red); color: var(--white); }
 
 .exam-panel {
   display: flex;
