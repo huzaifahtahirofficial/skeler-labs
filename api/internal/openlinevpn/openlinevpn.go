@@ -57,6 +57,12 @@ func Spec(slug string) (LabSpec, bool) {
 			MemoryMB:     512,
 			InitScript:   LabInitScript,
 		}, true
+	case "scjpt-range":
+		return LabSpec{
+			InternalPort: 8081,
+			MemoryMB:     1024,
+			InitScript:   LabInitScript,
+		}, true
 	case "":
 		return LabSpec{}, false
 	default:

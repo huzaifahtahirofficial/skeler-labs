@@ -222,6 +222,7 @@
   /* ----------------------------------------------------------------- target */
 
   function targetCard(targetIp, expiresAt) {
+    const openUrl = "http://" + targetIp + ":8080/";
     return (
       '<div class="runtime-target">' +
         '<div class="runtime-target-head">' +
@@ -233,9 +234,14 @@
         "</div>" +
         '<div class="runtime-target-body">' +
           '<span class="runtime-target-ip">' + S.escape(targetIp) + "</span>" +
-          '<button class="runtime-copy" type="button" data-exam-copy-target="' + S.escape(targetIp) +
-            '" aria-label="Copy target IP ' + S.escape(targetIp) + '">' +
-            S.icon("copy") + "<span>Copy</span></button>" +
+          '<div class="runtime-target-actions">' +
+            '<a class="runtime-open" href="' + S.escape(openUrl) + '" target="_blank" rel="noopener noreferrer" ' +
+              'title="Open ' + S.escape(openUrl) + ' in a new tab">' +
+              S.icon("external") + "<span>Open target</span></a>" +
+            '<button class="runtime-copy" type="button" data-exam-copy-target="' + S.escape(targetIp) +
+              '" aria-label="Copy target IP ' + S.escape(targetIp) + '">' +
+              S.icon("copy") + "<span>Copy</span></button>" +
+          "</div>" +
         "</div>" +
       "</div>"
     );
@@ -311,7 +317,7 @@
       }
       if (tags) stateHtml += '<div class="exam-machine-tags">' + tags + "</div>";
       stateHtml += '<p class="exam-machine-state">Connect Skeler VPN, attack <strong class="mono">' +
-        S.escape(targetIp || "the target") + "</strong> and collect this machine's flag.</p>";
+        S.escape(targetIp || "the target") + "</strong> from your terminal, or open the in-browser target on port 8080.</p>";
     } else if (st === "failed") {
       stateHtml = '<p class="exam-machine-state is-bad">' +
         S.escape((session && session.error) || "The machine failed to start.") + "</p>";
@@ -385,8 +391,57 @@
     );
   }
 
+  function reportSectionsFor(exam) {
+    if (!exam || !Array.isArray(exam.reportSections)) return [];
+    return exam.reportSections.filter(function (section) {
+      return section && (section.title || section.body);
+    });
+  }
+
+  function reportBriefHTML(exam) {
+    if (!exam) return "";
+    const url = exam.reportTemplateUrl || "";
+    const name = exam.reportTemplateName || (url ? "Report template" : "");
+    const sections = reportSectionsFor(exam);
+    if (!url && !sections.length) return "";
+    let html = '<div class="exam-report-brief">';
+    if (url) {
+      html +=
+        '<div class="exam-report-template">' +
+          '<div class="exam-report-template-copy">' +
+            '<span class="eyebrow">Report template</span>' +
+            "<strong>" + S.escape(name || "Report template") + "</strong>" +
+            "<span>Fill in the official template and export it as PDF or DOCX for upload.</span>" +
+          "</div>" +
+          '<a class="btn btn-sm" href="' + S.escape(url) + '" download>' +
+            S.icon("download") + "Download template</a>" +
+        "</div>";
+    }
+    if (sections.length) {
+      html +=
+        '<div class="exam-report-sections">' +
+          '<span class="eyebrow">Required report sections · exact order</span>' +
+          '<ol class="exam-report-section-list">' +
+            sections.map(function (section, index) {
+              return (
+                "<li>" +
+                  '<span class="exam-report-section-n">' + String(index + 1).padStart(2, "0") + "</span>" +
+                  "<div><strong>" + S.escape(section.title || "") + "</strong>" +
+                    (section.body ? "<span>" + S.escape(section.body) + "</span>" : "") +
+                  "</div>" +
+                "</li>"
+              );
+            }).join("") +
+          "</ol>" +
+        "</div>";
+    }
+    return html + "</div>";
+  }
+
   function renderReportPanel(en) {
     const pending = state.reportFiles[en.id];
+    const exam = state.exams.filter(function (item) { return item.slug === en.examSlug; })[0] || null;
+    const brief = reportBriefHTML(exam);
     return (
       '<form class="exam-panel exam-report-panel" data-exam-report-form data-enroll="' + S.escape(en.id) + '" novalidate>' +
         '<div class="exam-panel-head">' +
@@ -395,6 +450,7 @@
         "</div>" +
         '<p class="exam-panel-note">Attach a PDF or DOCX file up to 20 MB. Submitting the report completes the exam and destroys every machine. ' +
           "The file is deleted " + S.escape(String(state.reportRetentionDays)) + " days after submission.</p>" +
+        brief +
         '<label class="exam-file-pick">' +
           S.icon("receipt") +
           '<span data-exam-report-picked>' +
@@ -765,6 +821,7 @@
     const pill = examStatusPill(exam);
     const fee = examFeeLabel(exam);
     const loginHref = examsLoginPath("/exam/" + exam.slug);
+    const reportBrief = reportBriefHTML(exam);
 
     let primaryCta;
     if (!user) {
@@ -829,6 +886,7 @@
         '<a href="#exam-differentiators">Key differentiators</a>' +
         '<a href="#exam-format">The exam</a>' +
         '<a href="#exam-steps">Steps</a>' +
+        (reportBrief ? '<a href="#exam-report">Report</a>' : "") +
         '<a href="#exam-history">History</a>' +
       "</nav>";
 
@@ -902,8 +960,9 @@
       ["Registration", "Manual approval"],
       ["Fee", fee],
       ["Machines", machineCount + " " + S.plural(machineCount, "machine")],
-      ["Report", "PDF or DOCX · " + String(state.reportRetentionDays) + "-day retention"],
     ];
+    if (exam.reportTemplateName) facts.push(["Template", exam.reportTemplateName]);
+    facts.push(["Report", "PDF or DOCX · " + String(state.reportRetentionDays) + "-day retention"]);
     const factsHtml =
       '<aside class="cert-facts" aria-label="Certification facts">' +
         '<div class="cert-facts-card">' +
@@ -971,6 +1030,15 @@
             "<h2>How the exam runs</h2>" +
             stepsHtml +
           "</section>" +
+          (reportBrief
+            ? '<section class="cert-section" id="exam-report">' +
+                '<span class="eyebrow">Report</span>' +
+                "<h2>Report template &amp; required sections</h2>" +
+                '<p class="cert-section-lead">Write your report in the official template and keep the sections in the exact order below. ' +
+                  "The uploaded PDF or DOCX is the final deliverable of the exam.</p>" +
+                reportBrief +
+              "</section>"
+            : "") +
           '<section class="cert-section" id="exam-history">' +
             '<span class="eyebrow">History</span>' +
             "<h2>Your attempts</h2>" +

@@ -52,6 +52,12 @@ type ExamDifferentiator struct {
 	Body  string `json:"body"`
 }
 
+// ExamReportSection is one ordered chapter of the required exam report.
+type ExamReportSection struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
 // ExamPrerequisite is the viewer's progress through the learning path that must
 // be completed before an exam voucher can be requested.
 type ExamPrerequisite struct {
@@ -76,6 +82,9 @@ type Exam struct {
 	PrerequisitePath string               `json:"prerequisitePath,omitempty"`
 	Audience         string               `json:"audience,omitempty"`
 	Differentiators  []ExamDifferentiator `json:"differentiators"`
+	ReportTemplateURL  string               `json:"reportTemplateUrl,omitempty"`
+	ReportTemplateName string               `json:"reportTemplateName,omitempty"`
+	ReportSections     []ExamReportSection  `json:"reportSections"`
 	Prerequisite     *ExamPrerequisite    `json:"prerequisite,omitempty"`
 	PricePKR         int                  `json:"pricePkr"`
 	DurationMinutes  int                  `json:"durationMinutes"`
@@ -170,6 +179,9 @@ type ExamInput struct {
 	PrerequisitePath string
 	Audience         string
 	Differentiators  []ExamDifferentiator
+	ReportTemplateURL  string
+	ReportTemplateName string
+	ReportSections     []ExamReportSection
 	PricePKR         int
 	DurationMinutes  int
 	IsActive         bool
@@ -232,17 +244,19 @@ const examColumns = `
     e.id::text, e.slug, e.title, e.tagline, e.description, e.price_pkr,
     e.duration_minutes, e.is_active, e.created_at, e.updated_at,
     e.code, e.artwork_url, e.prerequisite_path, e.audience, e.differentiators,
+    e.report_template_url, e.report_template_name, e.report_sections,
     (select count(*)::int from exam_machines m where m.exam_id = e.id),
     (select count(*)::int from exam_enrollments en where en.exam_id = e.id),
     (select count(*)::int from exam_enrollments en where en.exam_id = e.id and en.status = 'pending')`
 
 func scanExam(row scanner) (Exam, error) {
 	var e Exam
-	var diffRaw []byte
+	var diffRaw, sectionsRaw []byte
 	err := row.Scan(
 		&e.ID, &e.Slug, &e.Title, &e.Tagline, &e.Description, &e.PricePKR,
 		&e.DurationMinutes, &e.IsActive, &e.CreatedAt, &e.UpdatedAt,
 		&e.Code, &e.ArtworkURL, &e.PrerequisitePath, &e.Audience, &diffRaw,
+		&e.ReportTemplateURL, &e.ReportTemplateName, &sectionsRaw,
 		&e.MachineCount, &e.EnrollmentCount, &e.PendingCount,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -253,12 +267,21 @@ func scanExam(row scanner) (Exam, error) {
 	}
 	e.Machines = []ExamMachine{}
 	e.Differentiators = []ExamDifferentiator{}
+	e.ReportSections = []ExamReportSection{}
 	if len(diffRaw) > 0 {
 		if err := json.Unmarshal(diffRaw, &e.Differentiators); err != nil {
 			return Exam{}, fmt.Errorf("decode exam differentiators: %w", err)
 		}
 		if e.Differentiators == nil {
 			e.Differentiators = []ExamDifferentiator{}
+		}
+	}
+	if len(sectionsRaw) > 0 {
+		if err := json.Unmarshal(sectionsRaw, &e.ReportSections); err != nil {
+			return Exam{}, fmt.Errorf("decode exam report sections: %w", err)
+		}
+		if e.ReportSections == nil {
+			e.ReportSections = []ExamReportSection{}
 		}
 	}
 	return e, nil
@@ -399,14 +422,20 @@ func (s *Store) CreateExam(ctx context.Context, in ExamInput) (Exam, error) {
 	if err != nil {
 		return Exam{}, err
 	}
+	sections, err := examReportSectionsJSON(in.ReportSections)
+	if err != nil {
+		return Exam{}, err
+	}
 	var id string
 	err = s.pool.QueryRow(ctx, `
 		insert into exams (slug, title, tagline, description, price_pkr, duration_minutes, is_active,
-			code, artwork_url, prerequisite_path, audience, differentiators)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
+			code, artwork_url, prerequisite_path, audience, differentiators,
+			report_template_url, report_template_name, report_sections)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15::jsonb)
 		returning id::text`,
 		in.Slug, in.Title, in.Tagline, in.Description, in.PricePKR, in.DurationMinutes, in.IsActive,
 		in.Code, in.ArtworkURL, in.PrerequisitePath, in.Audience, diff,
+		in.ReportTemplateURL, in.ReportTemplateName, sections,
 	).Scan(&id)
 	if isUniqueViolation(err) {
 		return Exam{}, ErrExamSlugTaken
@@ -426,15 +455,22 @@ func (s *Store) UpdateExam(ctx context.Context, id string, in ExamInput) (Exam, 
 	if err != nil {
 		return Exam{}, err
 	}
+	sections, err := examReportSectionsJSON(in.ReportSections)
+	if err != nil {
+		return Exam{}, err
+	}
 	tag, err := s.pool.Exec(ctx, `
 		update exams set
 			slug = $2, title = $3, tagline = $4, description = $5,
 			price_pkr = $6, duration_minutes = $7, is_active = $8,
 			code = $9, artwork_url = $10, prerequisite_path = $11, audience = $12,
-			differentiators = $13::jsonb, updated_at = now()
+			differentiators = $13::jsonb,
+			report_template_url = $14, report_template_name = $15, report_sections = $16::jsonb,
+			updated_at = now()
 		where id = $1::uuid`,
 		id, in.Slug, in.Title, in.Tagline, in.Description, in.PricePKR, in.DurationMinutes, in.IsActive,
-		in.Code, in.ArtworkURL, in.PrerequisitePath, in.Audience, diff)
+		in.Code, in.ArtworkURL, in.PrerequisitePath, in.Audience, diff,
+		in.ReportTemplateURL, in.ReportTemplateName, sections)
 	if isUniqueViolation(err) {
 		return Exam{}, ErrExamSlugTaken
 	}
@@ -470,6 +506,17 @@ func examDifferentiatorsJSON(items []ExamDifferentiator) ([]byte, error) {
 	data, err := json.Marshal(items)
 	if err != nil {
 		return nil, fmt.Errorf("encode exam differentiators: %w", err)
+	}
+	return data, nil
+}
+
+func examReportSectionsJSON(items []ExamReportSection) ([]byte, error) {
+	if items == nil {
+		items = []ExamReportSection{}
+	}
+	data, err := json.Marshal(items)
+	if err != nil {
+		return nil, fmt.Errorf("encode exam report sections: %w", err)
 	}
 	return data, nil
 }

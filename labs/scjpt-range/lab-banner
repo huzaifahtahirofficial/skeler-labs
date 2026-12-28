@@ -1,0 +1,22 @@
+Asterion Corp - Internal Segment Engagement (SCJPT Phase 1)
+--------------------------------------------------------------------------
+You are on the jump box at 10.66.10.5. The in-scope segment is 10.66.10.0/24:
+
+  WEB01  10.66.10.11   web01.corp.internal   Public web portal
+  NIX01  10.66.10.12   nix01.corp.internal   Software development server
+  NIX02  10.66.10.13   nix02.corp.internal   Email server
+  WIN01  10.66.10.14   win01.corp.internal   Windows client
+  WIN02  10.66.10.15   win02.corp.internal   Windows management server
+
+Tools on this box: nmap (use -sT -Pn -n), dirb, curl, ssh, sshpass,
+python3 and evil-winrm. Example start:
+
+  nmap -sT -Pn -n 10.66.10.11-15
+  dirb http://10.66.10.11/
+
+The narrative runs WEB01 -> NIX01/NIX02 -> WIN01 -> WIN02. Collect the
+milestone proofs as you pivot (WEB01 user/root, NIX01 root, WIN01
+user/system) and submit the final proof from WIN02 to the exam portal.
+
+The jump box shell is unprivileged: it can reach the subnet and run the
+tools above, nothing on the five hosts is mounted here.

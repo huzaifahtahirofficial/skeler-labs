@@ -1510,19 +1510,27 @@ type examDifferentiatorBody struct {
 	Body  string `json:"body"`
 }
 
+type examReportSectionBody struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
 type examBody struct {
-	Slug             string                   `json:"slug"`
-	Title            string                   `json:"title"`
-	Tagline          string                   `json:"tagline"`
-	Description      string                   `json:"description"`
-	Code             string                   `json:"code"`
-	ArtworkURL       string                   `json:"artworkUrl"`
-	PrerequisitePath string                   `json:"prerequisitePath"`
-	Audience         string                   `json:"audience"`
-	PricePKR         int                      `json:"pricePkr"`
-	DurationMinutes  int                      `json:"durationMinutes"`
-	IsActive         *bool                    `json:"isActive"`
-	Differentiators  []examDifferentiatorBody `json:"differentiators"`
+	Slug               string                   `json:"slug"`
+	Title              string                   `json:"title"`
+	Tagline            string                   `json:"tagline"`
+	Description        string                   `json:"description"`
+	Code               string                   `json:"code"`
+	ArtworkURL         string                   `json:"artworkUrl"`
+	PrerequisitePath   string                   `json:"prerequisitePath"`
+	Audience           string                   `json:"audience"`
+	PricePKR           int                      `json:"pricePkr"`
+	DurationMinutes    int                      `json:"durationMinutes"`
+	IsActive           *bool                    `json:"isActive"`
+	Differentiators    []examDifferentiatorBody `json:"differentiators"`
+	ReportTemplateName string                   `json:"reportTemplateName"`
+	ReportTemplateURL  string                   `json:"reportTemplateUrl"`
+	ReportSections     []examReportSectionBody  `json:"reportSections"`
 }
 
 func decodeExamBody(w http.ResponseWriter, r *http.Request, dst *examBody) error {
@@ -1549,6 +1557,8 @@ func validateExamInput(body examBody, defaultActive bool) (store.ExamInput, stri
 		ArtworkURL:       strings.TrimSpace(body.ArtworkURL),
 		PrerequisitePath: strings.ToLower(strings.TrimSpace(body.PrerequisitePath)),
 		Audience:         strings.TrimSpace(body.Audience),
+		ReportTemplateName: strings.TrimSpace(body.ReportTemplateName),
+		ReportTemplateURL:  strings.TrimSpace(body.ReportTemplateURL),
 		PricePKR:         body.PricePKR,
 		DurationMinutes:  body.DurationMinutes,
 		IsActive:         defaultActive,
@@ -1575,6 +1585,14 @@ func validateExamInput(body examBody, defaultActive bool) (store.ExamInput, stri
 		return store.ExamInput{}, "Prerequisite path must be a lowercase path slug."
 	case len([]rune(in.Audience)) > 2000:
 		return store.ExamInput{}, "Audience must be 2000 characters or fewer."
+	case len([]rune(in.ReportTemplateName)) > 120:
+		return store.ExamInput{}, "Report template name must be 120 characters or fewer."
+	case len([]rune(in.ReportTemplateURL)) > 500:
+		return store.ExamInput{}, "Report template URL must be 500 characters or fewer."
+	case in.ReportTemplateURL != "" && !validExamArtworkURL(in.ReportTemplateURL):
+		return store.ExamInput{}, "Report template must be a full http(s) URL or a root-relative path like /assets/downloads/template.docx."
+	case len(body.ReportSections) > 8:
+		return store.ExamInput{}, "List at most 8 report sections."
 	case in.PricePKR < 0 || in.PricePKR > 1000000:
 		return store.ExamInput{}, "Price must be between 0 and 1,000,000 PKR."
 	case in.DurationMinutes < 15 || in.DurationMinutes > 720:
@@ -1596,6 +1614,21 @@ func validateExamInput(body examBody, defaultActive bool) (store.ExamInput, stri
 			return store.ExamInput{}, "Each differentiator needs body text of 400 characters or fewer."
 		}
 		in.Differentiators = append(in.Differentiators, store.ExamDifferentiator{Title: title, Body: text})
+	}
+	in.ReportSections = make([]store.ExamReportSection, 0, len(body.ReportSections))
+	for _, s := range body.ReportSections {
+		title := strings.TrimSpace(s.Title)
+		text := strings.TrimSpace(s.Body)
+		if title == "" && text == "" {
+			continue
+		}
+		if title == "" || len([]rune(title)) > 80 {
+			return store.ExamInput{}, "Each report section needs a title of 80 characters or fewer."
+		}
+		if text == "" || len([]rune(text)) > 400 {
+			return store.ExamInput{}, "Each report section needs a description of 400 characters or fewer."
+		}
+		in.ReportSections = append(in.ReportSections, store.ExamReportSection{Title: title, Body: text})
 	}
 	return in, ""
 }

@@ -1,0 +1,14 @@
+Port 22
+ListenAddress 10.66.10.12
+HostKey /etc/ssh/ssh_host_ed25519_key
+PidFile /run/sshd-nix01.pid
+UsePAM no
+PasswordAuthentication yes
+PermitRootLogin no
+AllowUsers devops
+StrictModes no
+UseDNS no
+PrintMotd no
+ChrootDirectory /srv/nix01/fs
+Subsystem sftp internal-sftp
+LogLevel VERBOSE

@@ -6211,6 +6211,23 @@
     });
   }
 
+  function formatReportSections(list) {
+    return (Array.isArray(list) ? list : []).map(function (item) {
+      return (item.title || "") + " | " + (item.body || "");
+    }).join("\n");
+  }
+
+  function parseReportSections(raw) {
+    return String(raw || "").split(/\r?\n/).map(function (line) {
+      return line.trim();
+    }).filter(Boolean).map(function (line) {
+      const pivot = line.indexOf("|");
+      return pivot === -1
+        ? { title: line.trim(), body: "" }
+        : { title: line.slice(0, pivot).trim(), body: line.slice(pivot + 1).trim() };
+    });
+  }
+
   function openExamForm(exam) {
     if (!examFormEl) return;
     state.examEditId = exam ? exam.id : "";
@@ -6232,6 +6249,12 @@
     if (audienceField) audienceField.value = exam ? (exam.audience || "") : "";
     const diffField = examFormEl.querySelector('[name="differentiators"]');
     if (diffField) diffField.value = exam ? formatDifferentiators(exam.differentiators) : "";
+    const tplNameField = examFormEl.querySelector('[name="reportTemplateName"]');
+    if (tplNameField) tplNameField.value = exam ? (exam.reportTemplateName || "") : "";
+    const tplUrlField = examFormEl.querySelector('[name="reportTemplateUrl"]');
+    if (tplUrlField) tplUrlField.value = exam ? (exam.reportTemplateUrl || "") : "";
+    const sectionsField = examFormEl.querySelector('[name="reportSections"]');
+    if (sectionsField) sectionsField.value = exam ? formatReportSections(exam.reportSections) : "";
     populateExamPathSelect(exam ? (exam.prerequisitePath || "") : "");
     if (examSaveBtn) examSaveBtn.textContent = exam ? "Save changes" : "Create exam";
     setMsg(examFormMsgEl, "", "");
@@ -6453,6 +6476,9 @@
         prerequisitePath: fieldValue(examFormEl, "prerequisitePath").trim(),
         audience: fieldValue(examFormEl, "audience").trim(),
         differentiators: parseDifferentiators(fieldValue(examFormEl, "differentiators")),
+        reportTemplateName: fieldValue(examFormEl, "reportTemplateName").trim(),
+        reportTemplateUrl: fieldValue(examFormEl, "reportTemplateUrl").trim(),
+        reportSections: parseReportSections(fieldValue(examFormEl, "reportSections")),
       };
       if (!payload.slug || !payload.title) {
         setMsg(examFormMsgEl, "Slug and title are required.", "bad");
@@ -6466,6 +6492,16 @@
         return !item.title || !item.body || item.title.length > 80 || item.body.length > 400;
       })) {
         setMsg(examFormMsgEl, "Each differentiator needs a title (80 chars max) and body (400 chars max), separated by |.", "bad");
+        return;
+      }
+      if (payload.reportSections.length > 8) {
+        setMsg(examFormMsgEl, "Add at most 8 report sections.", "bad");
+        return;
+      }
+      if (payload.reportSections.some(function (item) {
+        return !item.title || !item.body || item.title.length > 80 || item.body.length > 400;
+      })) {
+        setMsg(examFormMsgEl, "Each report section needs a title (80 chars max) and description (400 chars max), separated by |.", "bad");
         return;
       }
       if (!Number.isFinite(payload.pricePkr) || payload.pricePkr < 0) {

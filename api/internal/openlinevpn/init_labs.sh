@@ -1,5 +1,5 @@
 #!/bin/sh
-# Skeler Labs - VPN bootstrap for anondrop, memoryleak and lightsaber.
+# Skeler Labs - VPN bootstrap for anondrop, memoryleak, lightsaber and scjpt-range.
 #
 # One Fly Machine per session and a WireGuard client of the shared hub at
 # 10.20.<slot>.10/32. The lab's real service ports listen on that address, and
@@ -10,7 +10,7 @@ umask 077
 
 LAB_SLUG="${LAB_SLUG:-}"
 case "$LAB_SLUG" in
-  anondrop|memoryleak|lightsaber) ;;
+  anondrop|memoryleak|lightsaber|scjpt-range) ;;
   *) echo "bad LAB_SLUG"; exit 1 ;;
 esac
 
@@ -249,6 +249,10 @@ case "$LAB_SLUG" in
     wait_listen "$LAB_WG_IP" 9000
     wait_listen "$LAB_WG_IP" 9100
     WG_PORT_SET="{ 8080, 22, 2222, 9000, 9100 }"
+    ;;
+  scjpt-range)
+    wait_port 127.0.0.1 8080
+    WG_PORT_SET="{ 8080 }"
     ;;
 esac
 

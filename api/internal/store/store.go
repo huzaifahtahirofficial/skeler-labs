@@ -78,7 +78,8 @@ const labColumns = `
     coalesce(l.runtime_image, ''),
     (l.flag_sha256 is not null),
     (l.user_flag_sha256 is not null and l.root_flag_sha256 is not null),
-    (select count(*)::int from lab_hints h where h.lab_id = l.id)`
+    (select count(*)::int from lab_hints h where h.lab_id = l.id),
+    l.exam_exclusive`
 
 func scanLab(row scanner, extra ...any) (Lab, error) {
 	var l Lab
@@ -90,7 +91,7 @@ func scanLab(row scanner, extra ...any) (Lab, error) {
 		&l.AccessTier,
 		&l.dlURL, &l.dlFormat, &l.dlSizeMB, &l.dlSHA,
 		&l.dlKey,
-		&l.hostedURL, &l.hostedProvider, &l.runtimeImage, &l.hasFlag, &l.flagsReady, &l.hintCount,
+		&l.hostedURL, &l.hostedProvider, &l.runtimeImage, &l.hasFlag, &l.flagsReady, &l.hintCount, &l.examExclusive,
 	}
 	dest = append(dest, extra...)
 	err := row.Scan(dest...)
@@ -125,7 +126,7 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 	if f.Admin {
 		where = append(where, "(l.admin_only or l.release_at <= now() or l.public_open)")
 	} else {
-		where = append(where, "not l.admin_only", "(l.release_at <= now() or l.public_open)")
+		where = append(where, "not l.admin_only", "not l.exam_exclusive", "(l.release_at <= now() or l.public_open)")
 	}
 	args := make([]any, 0, 8)
 
@@ -226,7 +227,7 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 // admin widens the visibility filter for the operator: an admin can open an
 // admin-only lab that ordinary viewers never see.
 func (s *Store) GetLab(ctx context.Context, slug, clientID string, admin bool) (Lab, error) {
-	visibility := "l.is_active and not l.admin_only and (l.release_at <= now() or l.public_open)"
+	visibility := "l.is_active and not l.admin_only and not l.exam_exclusive and (l.release_at <= now() or l.public_open)"
 	if admin {
 		visibility = "l.is_active and (l.admin_only or l.release_at <= now() or l.public_open)"
 	}
@@ -277,7 +278,7 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string, admin bool) (
 // Stats counts the catalogue with the same visibility rules as ListLabs, so
 // an admin's tab totals and result totals never disagree.
 func (s *Store) Stats(ctx context.Context, admin bool) (Stats, error) {
-	visibility := "not admin_only and (release_at <= now() or public_open)"
+	visibility := "not admin_only and not exam_exclusive and (release_at <= now() or public_open)"
 	if admin {
 		visibility = "(admin_only or release_at <= now() or public_open)"
 	}
@@ -335,7 +336,7 @@ func (s *Store) Tracks(ctx context.Context, clientID string) ([]Track, error) {
 		from track_labs tl
 		join tracks t on t.id = tl.track_id
 		join labs l on l.id = tl.lab_id
-		where l.is_active and not l.admin_only and (l.release_at <= now() or l.public_open)
+		where l.is_active and not l.admin_only and not l.exam_exclusive and (l.release_at <= now() or l.public_open)
 		order by t.sort_order, tl.position`)
 	if err != nil {
 		return nil, fmt.Errorf("track labs: %w", err)
@@ -414,7 +415,7 @@ func (s *Store) Paths(ctx context.Context, clientID string) ([]LabPath, error) {
 		from lab_path_labs pl
 		join lab_paths p on p.id = pl.path_id
 		join labs l on l.id = pl.lab_id
-		where l.is_active and not l.admin_only and (l.release_at <= now() or l.public_open)
+		where l.is_active and not l.admin_only and not l.exam_exclusive and (l.release_at <= now() or l.public_open)
 		order by p.sort_order, pl.position`)
 	if err != nil {
 		return nil, fmt.Errorf("path labs: %w", err)
@@ -622,7 +623,7 @@ func (s *Store) SubmitFlag(ctx context.Context, slug, clientID, flag, stage stri
 		       coalesce(flag_sha256, ''), coalesce(user_flag_sha256, ''), coalesce(root_flag_sha256, ''),
 		       coalesce(hosted_provider, ''), coalesce(runtime_image, '')
 		from labs
-		where slug = $1 and is_active`, slug,
+		where slug = $1 and is_active and not exam_exclusive`, slug,
 	).Scan(&labID, &labType, &points, &challengeHash, &userHash, &rootHash, &hostedProvider, &runtimeImage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SubmitResult{}, ErrNotFound

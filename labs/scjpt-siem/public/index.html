@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Asterion Corp SOC - Alert Validation</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">SOC</span>
+      <div class="brand-text">
+        <strong id="lab-title">Asterion Corp SOC</strong>
+        <span id="lab-host" class="mono">siem.corp.internal</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Console views">
+      <a href="#/alerts" class="tab active" data-tab="alerts" id="tab-alerts">Alert Queue <span class="tab-badge" id="alert-count">0</span></a>
+      <a href="#/discover" class="tab" data-tab="discover" id="tab-discover">Discover</a>
+    </nav>
+    <div class="topbar-right">
+      <div class="progress" title="Alerts classified">
+        <div class="progress-label"><span id="triage-count">0</span>/<span id="triage-total">0</span> classified</div>
+        <div class="progress-bar"><span id="triage-bar"></span></div>
+      </div>
+      <button id="submit-btn" class="btn btn-primary" type="button">Submit triage</button>
+    </div>
+  </header>
+
+  <div id="closure-banner" class="closure-banner hidden"></div>
+
+  <main id="app">
+    <section id="view-alerts" class="view view-alerts" aria-label="Alert queue">
+      <aside class="alert-queue">
+        <div class="pane-head">
+          <h2>Alert Queue</h2>
+          <span class="muted small" id="queue-meta"></span>
+        </div>
+        <div class="filter-row" id="filter-row">
+          <button type="button" class="chip active" data-filter="all">All</button>
+          <button type="button" class="chip" data-filter="unreviewed">Unreviewed</button>
+          <button type="button" class="chip" data-filter="tp">TP</button>
+          <button type="button" class="chip" data-filter="fp">FP</button>
+        </div>
+        <div id="alert-list" class="alert-list" role="list"></div>
+      </aside>
+      <section id="alert-detail" class="alert-detail" aria-live="polite">
+        <div class="empty-detail">Select an alert from the queue to investigate.</div>
+      </section>
+    </section>
+
+    <section id="view-discover" class="view view-discover" aria-label="Discover" hidden>
+      <div class="search-bar">
+        <form id="search-form" class="search-form">
+          <label class="sr-only" for="search-input">Search query</label>
+          <input id="search-input" name="q" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+                 placeholder="e.g. host:WEB01 and event.action:process_exec">
+          <button class="btn btn-primary" type="submit">Search</button>
+          <button class="btn" type="button" id="copy-url-btn">Copy URL</button>
+        </form>
+        <div class="query-hints">
+          Fields: <span class="mono">host</span> <span class="mono">user</span> <span class="mono">process</span>
+          <span class="mono">cmd</span> <span class="mono">parent</span> <span class="mono">event.code</span>
+          <span class="mono">event.action</span> <span class="mono">source.ip</span>
+          <span class="mono">destination.ip</span> <span class="mono">url</span> <span class="mono">file.name</span>
+          <span class="mono">port</span> &middot; operators: <span class="mono">and</span> <span class="mono">or</span>
+          <span class="mono">not</span> <span class="mono">( )</span> <span class="mono">*</span> &middot; free text matches any field
+        </div>
+      </div>
+      <div class="results-head">
+        <div id="results-summary" class="results-summary">Enter a query to search the log corpus.</div>
+        <div id="query-url" class="query-url mono"></div>
+      </div>
+      <div class="results-wrap" id="results-wrap">
+        <table class="results-table" id="results-table">
+          <thead>
+            <tr>
+              <th style="width:148px">Time (UTC)</th>
+              <th style="width:74px">Host</th>
+              <th style="width:118px">Event</th>
+              <th style="width:158px">User</th>
+              <th>Process</th>
+              <th style="width:214px">Network</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="modal-title"></h3>
+        <button type="button" class="icon-btn" data-action="close-modal" aria-label="Close dialog">&times;</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=61">
+  <link rel="stylesheet" href="assets/css/app.css?v=62">
 </head>
 <body>
   <main class="page" id="page">
@@ -837,6 +837,20 @@
                 <textarea name="differentiators" rows="3" maxlength="4000" placeholder="One clock for every machine | Approval starts a single countdown that covers every allocated machine."></textarea>
                 <span class="field-help">One per line as Title | Body. Leave empty to use the default five.</span>
               </label>
+              <div class="field-row">
+                <label class="field"><span class="field-label">Report template name <span class="field-opt">optional</span></span>
+                  <input type="text" name="reportTemplateName" maxlength="120" placeholder="SysReptor CJCA Report Template" autocomplete="off">
+                  <span class="field-help">Label shown beside the template download in the candidate portal.</span>
+                </label>
+                <label class="field"><span class="field-label">Report template URL <span class="field-opt">optional</span></span>
+                  <input type="text" name="reportTemplateUrl" maxlength="500" placeholder="/assets/downloads/template.docx" autocomplete="off" spellcheck="false">
+                  <span class="field-help">Root-relative path or https:// URL to a downloadable template.</span>
+                </label>
+              </div>
+              <label class="field"><span class="field-label">Required report sections <span class="field-opt">optional</span></span>
+                <textarea name="reportSections" rows="4" maxlength="4000" placeholder="Executive Summary | High-level business risk overview.&#10;Detailed Findings | Individual vulnerability cards with CVSS scores."></textarea>
+                <span class="field-help">One per line as Title | Description, in the exact order the candidate must follow (up to 8).</span>
+              </label>
             </div>
             <div class="exam-admin-form-foot">
               <p class="form-msg" data-exam-form-msg role="status"></p>
@@ -934,6 +948,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=35"></script>
   <script src="assets/js/shell.js?v=29"></script>
-  <script src="assets/js/admin.js?v=41"></script>
+  <script src="assets/js/admin.js?v=42"></script>
 </body>
 </html>

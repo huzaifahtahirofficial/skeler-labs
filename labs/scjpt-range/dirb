@@ -1,0 +1,36 @@
+#!/bin/sh
+# Minimal directory brute-forcer for the SCJPT range. Usage: dirb <url> [wordlist]
+set -u
+URL="${1:-}"
+WORDLIST="${2:-/usr/share/wordlists/common.txt}"
+if [ -z "$URL" ]; then
+  echo "usage: dirb <url> [wordlist]"
+  exit 1
+fi
+if [ ! -r "$WORDLIST" ]; then
+  echo "dirb: wordlist $WORDLIST not readable"
+  exit 1
+fi
+case "$URL" in
+  */) ;;
+  *) URL="$URL/" ;;
+esac
+echo "-----------------"
+echo "DIRB v2.22"
+echo "-----------------"
+echo "URL_BASE: ${URL}"
+echo "WORDLIST: ${WORDLIST}"
+echo ""
+found=0
+while IFS= read -r word; do
+  case "$word" in ''|\#*) continue ;; esac
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "${URL}${word}" 2>/dev/null || true)"
+  case "$code" in
+    200|201|204|301|302|307|401|403)
+      echo "+ ${URL}${word} (CODE:${code})"
+      found=$((found + 1))
+      ;;
+  esac
+done < "$WORDLIST"
+echo ""
+echo "==> DIRECTORY: found ${found} entries"

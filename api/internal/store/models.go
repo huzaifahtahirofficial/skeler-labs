@@ -127,6 +127,9 @@ type Lab struct {
 	hintCount      int
 	hasFlag        bool
 	flagsReady     bool
+	// examExclusive labs only ever launch through an approved exam machine and
+	// are hidden from every public catalogue surface.
+	examExclusive bool
 }
 
 // isAdvanceCategory reports whether a category belongs to the separate

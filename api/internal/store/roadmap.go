@@ -24,7 +24,7 @@ func (s *Store) Months(ctx context.Context) ([]Month, error) {
 		       to_char(date_trunc('month', l.release_at at time zone 'UTC'), 'FMMonth YYYY'),
 		       count(*)::int, coalesce(sum(l.points), 0)::int
 		from labs l
-		where l.is_active and not l.admin_only and (l.release_at <= now() or l.public_open)
+		where l.is_active and not l.admin_only and not l.exam_exclusive and (l.release_at <= now() or l.public_open)
 		group by 1, 2
 		order by 1 desc`)
 	if err != nil {
@@ -47,7 +47,7 @@ func (s *Store) Months(ctx context.Context) ([]Month, error) {
 // whose release time is still in the future so the roadmap can show what is
 // coming next. Drafts never appear; admin-only machines appear only to admins.
 func (s *Store) Roadmap(ctx context.Context, clientID, plan string, admin bool) ([]Lab, error) {
-	visibility := "l.is_active and not l.admin_only"
+	visibility := "l.is_active and not l.admin_only and not l.exam_exclusive"
 	if admin {
 		visibility = "l.is_active"
 	}

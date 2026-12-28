@@ -45,7 +45,7 @@ func TestLabInitScriptIsParameterized(t *testing.T) {
 	if LabInitScript == "" {
 		t.Fatal("embedded lab init script is empty")
 	}
-	for _, want := range []string{"LAB_WG_IP", "LAB_WG_PEER", "LAB_WG_PRIVATE_KEY", "VPN_HUB_PUBLIC_KEY", "VPN_HUB_ENDPOINT", "anondrop", "memoryleak", "lightsaber"} {
+	for _, want := range []string{"LAB_WG_IP", "LAB_WG_PEER", "LAB_WG_PRIVATE_KEY", "VPN_HUB_PUBLIC_KEY", "VPN_HUB_ENDPOINT", "anondrop", "memoryleak", "lightsaber", "scjpt-range"} {
 		if !strings.Contains(LabInitScript, want) {
 			t.Fatalf("lab init script missing %q", want)
 		}
@@ -83,7 +83,7 @@ func TestSpecCoversVPNLabs(t *testing.T) {
 	if !ok || openline.Image != MachineImage || openline.InternalPort != 8080 || openline.InitScript != InitScript {
 		t.Fatalf("openline spec = %+v, ok = %v", openline, ok)
 	}
-	for _, slug := range []string{"anondrop", "memoryleak", "lightsaber"} {
+	for _, slug := range []string{"anondrop", "memoryleak", "lightsaber", "scjpt-range"} {
 		spec, ok := Spec(slug)
 		if !ok || spec.Image != "" || spec.InternalPort != 8081 || spec.InitScript != LabInitScript {
 			t.Fatalf("%s spec = %+v, ok = %v", slug, spec, ok)
@@ -94,6 +94,9 @@ func TestSpecCoversVPNLabs(t *testing.T) {
 	}
 	if lightsaber, _ := Spec("lightsaber"); lightsaber.MemoryMB != 512 {
 		t.Fatalf("lightsaber memory = %d, want 512", lightsaber.MemoryMB)
+	}
+	if rangeSpec, _ := Spec("scjpt-range"); rangeSpec.MemoryMB != 1024 {
+		t.Fatalf("scjpt-range memory = %d, want 1024", rangeSpec.MemoryMB)
 	}
 	// Every hosted lab plays over WireGuard through the generic bootstrap.
 	for _, slug := range []string{
