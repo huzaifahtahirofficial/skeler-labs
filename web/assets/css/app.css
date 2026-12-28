@@ -514,7 +514,7 @@ kbd {
 .connect-btn:active { transform: translateY(1px); }
 .connect-btn:focus-visible { outline: 2px solid var(--red-bright); outline-offset: 2px; }
 
-.connect-pop { width: 300px; }
+.menu-pop.connect-pop { width: 300px; }
 
 .connect-status {
   display: flex;
@@ -4372,7 +4372,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .status-chip { display: none; }
   .connect-btn span:not(.dot) { display: none; }
   .connect-btn { padding: 0 8px; }
-  .connect-pop {
+  .menu-pop.connect-pop {
     position: fixed;
     top: calc(var(--topbar-h) + 6px);
     right: 12px;
