@@ -26,6 +26,11 @@ func formatDatePKT(t time.Time) string {
 	return t.In(pkt).Format("02 Jan 2006")
 }
 
+const pkrPerUSD = 280
+
+// Stripe-style display rounding: PKR is the source amount, the USD figure is
+// floored to a whole dollar so a receipt never advertises a price we do not
+// charge.
 func formatPKR(amount int) string {
 	digits := strconv.Itoa(amount)
 	var out []byte
@@ -35,7 +40,15 @@ func formatPKR(amount int) string {
 		}
 		out = append(out, c)
 	}
-	return "Rs " + string(out)
+	label := "PKR " + string(out)
+	if amount > 0 {
+		usd := amount / pkrPerUSD
+		if usd < 1 {
+			usd = 1
+		}
+		label += " (US$" + strconv.Itoa(usd) + ")"
+	}
+	return label
 }
 
 func planLabel(slug string) string {

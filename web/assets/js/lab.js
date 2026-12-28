@@ -325,7 +325,7 @@
       '<div class="membership-price"><strong>' + S.escape(price.price) + "</strong><span>" +
         S.escape(price.period) + " · " + S.escape(plan.name) + "</span></div>";
     const number =
-      '<p class="form-hint">Redeem a voucher instantly, or pay by QR / till and attach the ' +
+      '<p class="form-hint">Redeem a voucher instantly, or pay in USD by bank transfer or PKR by QR / till and attach the ' +
       "receipt screenshot on the upgrade page.</p>";
 
     if (access.state === "locked") {

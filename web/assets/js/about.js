@@ -30,7 +30,7 @@
       targets.forEach(function (el) {
         const plan = bySlug[el.getAttribute("data-plan-price")];
         if (!plan || !plan.pricePkr) return;
-        el.textContent = S.formatCount(plan.pricePkr) + " PKR";
+        el.textContent = S.dualPrice(plan.pricePkr);
       });
     } catch (err) {
       // Static prices stay in place when the API is unreachable.

@@ -11,8 +11,8 @@ const vpnProfileTimeout = 20 * time.Second
 
 // handleVPNProfiles returns the signed-in account's persistent OpenVPN profiles.
 // They are allocated once per account and stay valid across lab sessions, so a
-// player imports them into OpenVPN Connect once and then starts any lab like on
-// HackTheBox. The response carries private key material and is never logged.
+// player imports them into OpenVPN Connect once and can then start any lab.
+// The response carries private key material and is never logged.
 func (a *API) handleVPNProfiles(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	if user == nil {

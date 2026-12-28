@@ -138,7 +138,7 @@
         '<ul class="gate-list">' + features + "</ul>" +
         '<a class="btn btn-primary btn-block" href="upgrade.html">' + S.icon("key") +
           "Upgrade — " + S.escape(price.price) + " / " + S.escape(price.period) + "</a>" +
-        '<p class="form-hint">Redeem a voucher instantly, or pay by QR / till and upload the receipt. ' +
+        '<p class="form-hint">Redeem a voucher instantly, or pay in USD by bank transfer or PKR by QR / till and upload the receipt. ' +
           '<a class="link-btn" target="_blank" rel="noopener noreferrer" href="' +
           S.whatsappUrl(memberMessage) + '">Prefer WhatsApp?</a></p>';
     }

@@ -38,7 +38,7 @@
   }
 
   function money(amount) {
-    return "PKR " + S.formatCount(amount);
+    return S.dualPrice(amount);
   }
 
   function stateOf(account) {
@@ -142,7 +142,7 @@
     if (current) classes.push("is-current");
 
     let name = "Free";
-    let price = '<span class="tier-price">PKR 0<small> / month</small></span>';
+    let price = '<span class="tier-price">$0<small> / month</small></span>';
     let desc = "The public lab archive, on the weekly Monday drop.";
     let features = FREE_FEATURES;
     let badge = '<span class="tier-badge">Entry</span>';
@@ -153,7 +153,9 @@
       name = plan.name;
       const cost = Number(plan.pricePkr) || 0;
       const period = Number(plan.periodDays) === 30 ? "month" : (Number(plan.periodDays) || 30) + " days";
-      price = '<span class="tier-price">' + money(cost) + "<small> / " + period + "</small></span>";
+      price =
+        '<span class="tier-price">' + S.usdPrice(cost) + "<small> / " + period + "</small></span>" +
+        '<span class="tier-pkr">' + S.pkrPrice(cost) + " / " + period + "</span>";
       desc = plan.tagline || "Every lab on drop day.";
       features = plan.features || [];
       badge = tier === "squad"
@@ -243,11 +245,11 @@
       el.textContent = till;
     });
     const methodEl = document.querySelector("[data-payment-method]");
-    if (methodEl) methodEl.textContent = plan.name + " · QR · Till · Transfer";
+    if (methodEl) methodEl.textContent = plan.name + " · QR · Till · Bank transfer";
     const noteEl = document.querySelector("[data-payment-note]");
     if (noteEl) {
       noteEl.textContent = plan.paymentNote ||
-        "Only the payment screenshot is collected. Card and bank credentials never reach Skeler Labs.";
+        "Only the payment screenshot is collected. Card numbers, PINs and banking passwords never reach Skeler Labs.";
     }
     updateQuote();
   }
@@ -457,9 +459,9 @@
             '<select name="months" data-proof-months>' + months + "</select></label>" +
           '<label class="field"><span class="field-label">Paid with</span>' +
             '<select name="method" data-proof-method>' +
-              '<option value="qr">QR scan</option>' +
-              '<option value="till">Till / counter</option>' +
-              '<option value="transfer">Bank transfer</option>' +
+              '<option value="qr">QR scan (PKR)</option>' +
+              '<option value="till">Till / counter (PKR)</option>' +
+              '<option value="transfer">Bank transfer (USD)</option>' +
               '<option value="other">Other</option>' +
             "</select></label>" +
           '<label class="field"><span class="field-label">Reference <span class="field-opt">optional</span></span>' +
@@ -847,6 +849,12 @@
       });
     });
   }
+
+  const bank = S.bankTransfer();
+  document.querySelectorAll("[data-bank-account]").forEach(function (el) { el.textContent = bank.accountNumber; });
+  document.querySelectorAll("[data-bank-iban]").forEach(function (el) { el.textContent = bank.iban; });
+  document.querySelectorAll("[data-bank-swift]").forEach(function (el) { el.textContent = bank.swift; });
+  S.wireBankCopy(document);
 
   boot();
 })();

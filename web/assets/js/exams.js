@@ -192,7 +192,7 @@
   }
 
   function examFeeLabel(exam) {
-    return exam.pricePkr > 0 ? "PKR " + S.formatCount(exam.pricePkr) : "Fee TBA";
+    return exam.pricePkr > 0 ? S.dualPrice(exam.pricePkr) : "Fee TBA";
   }
 
   function examsLoginPath(nextPath) {
@@ -493,7 +493,7 @@
         : "";
       facts.push(["Deadline", countdown + (countdown ? " · " : "") + S.escape(S.shortDateTime(en.expiresAt))]);
     }
-    facts.push(["Fee", S.escape("PKR " + S.formatCount(en.amountPkr))]);
+    facts.push(["Fee", S.escape(S.dualPrice(en.amountPkr))]);
 
     let body = "";
     if (en.status === "approved") {
@@ -1038,7 +1038,9 @@
     const payNote = plan.paymentNote || "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.";
     const verified = Boolean(user.emailVerifiedAt);
     const machines = examMachinesCount(exam);
-    const fee = "PKR " + S.formatCount(exam.pricePkr);
+    const fee = S.dualPrice(exam.pricePkr);
+    const feeUsd = S.usdPrice(exam.pricePkr);
+    const feePkr = S.pkrPrice(exam.pricePkr);
 
     const html =
       '<div class="modal-head">' +
@@ -1049,12 +1051,17 @@
       '<p class="modal-lead">' + S.escape(exam.tagline || "Pay the exam fee, attach the receipt and wait for manual approval.") + "</p>" +
       '<div class="exam-enroll-grid">' +
         '<div class="exam-pay">' +
-          '<div class="exam-pay-head"><span class="eyebrow">Voucher fee</span><strong class="exam-pay-amount">' + S.escape(fee) + "</strong></div>" +
+          '<div class="exam-pay-head"><span class="eyebrow">Voucher fee</span><strong class="exam-pay-amount">' +
+            S.escape(feeUsd) + "<small>" + S.escape(feePkr) + "</small></strong></div>" +
           '<img class="exam-pay-qr" src="' + S.escape(qr) + '" alt="Payment QR code" loading="lazy">' +
           '<div class="exam-pay-till">' +
-            "<span>Till / account</span>" +
+            "<span>PKR till ID</span>" +
             "<code>" + S.escape(till) + "</code>" +
             '<button class="btn btn-sm btn-ghost" type="button" data-exam-copy-till="' + S.escape(till) + '">' + S.icon("copy") + "Copy</button>" +
+          "</div>" +
+          '<div class="exam-pay-bank">' +
+            "<span>Or send USD by bank transfer</span>" +
+            S.bankTransferHTML() +
           "</div>" +
           '<p class="form-hint">' + S.escape(payNote) + "</p>" +
           '<ul class="exam-pay-facts">' +
@@ -1071,9 +1078,9 @@
           '<div class="field-row">' +
             '<label class="field"><span class="field-label">Paid with</span>' +
               '<select name="method">' +
-                '<option value="qr">QR scan</option>' +
-                '<option value="till">Till / counter</option>' +
-                '<option value="transfer">Bank transfer</option>' +
+                '<option value="qr">QR scan (PKR)</option>' +
+                '<option value="till">Till / counter (PKR)</option>' +
+                '<option value="transfer">Bank transfer (USD)</option>' +
                 '<option value="other">Other</option>' +
               "</select></label>" +
             '<label class="field"><span class="field-label">Reference <span class="field-opt">optional</span></span>' +
@@ -1109,6 +1116,7 @@
       },
     });
     const card = dialog.card;
+    S.wireBankCopy(card);
     const form = card.querySelector("[data-exam-enroll-form]");
     const fileInput = card.querySelector("[data-exam-receipt-file]");
     const preview = card.querySelector("[data-exam-receipt-preview]");

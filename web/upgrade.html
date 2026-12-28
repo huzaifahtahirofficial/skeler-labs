@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Upgrade · Skeler Labs</title>
-  <meta name="description" content="Redeem a voucher or pay by QR / till ID to unlock Pro, Squad or Advance Labs on Skeler Labs.">
+  <meta name="description" content="Redeem a voucher or pay in USD by bank transfer or PKR by QR / till ID to unlock Pro, Squad or Advance Labs on Skeler Labs.">
   <meta name="theme-color" content="#08080b">
   <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=60">
+  <link rel="stylesheet" href="assets/css/app.css?v=61">
 </head>
 <body>
   <main class="page" id="page">
@@ -25,8 +25,8 @@
         <p class="page-sub">
           Free covers the public archive. Pro opens new labs on drop day, Squad adds two
           friend codes, and Advance Labs is a separate subscription for advanced Linux
-          environments. Pay by QR or till and upload the receipt — an operator activates the
-          months on this account.
+          environments. Pay in USD by bank transfer or in PKR by QR / till, upload the
+          receipt, and an operator activates the months on this account.
         </p>
       </div>
       <div class="head-actions">
@@ -48,7 +48,7 @@
         <section class="card payment-card" aria-labelledby="pay-title">
           <div class="card-head">
             <h2 id="pay-title">Pay without a voucher</h2>
-            <span data-payment-method>QR · Till · Transfer</span>
+            <span data-payment-method>QR · Till · Bank transfer</span>
           </div>
           <div class="pay-grid">
             <figure class="payment-qr">
@@ -61,11 +61,11 @@
                 <li>
                   <span class="pay-step-num">01</span>
                   <div><strong>Send the amount</strong>
-                    <span data-payment-price-line>PKR 500 for one month of Pro</span></div>
+                    <span data-payment-price-line>$3 (PKR 1,000) for 1 month of Pro Access</span></div>
                 </li>
                 <li>
                   <span class="pay-step-num">02</span>
-                  <div><strong>Scan the QR or use the till ID</strong>
+                  <div><strong>Pay in PKR — scan the QR or use the till ID</strong>
                     <span class="till-line">
                       <code data-payment-till>860008826</code>
                       <button class="btn btn-sm btn-ghost" type="button" data-till-copy>
@@ -76,13 +76,48 @@
                 </li>
                 <li>
                   <span class="pay-step-num">03</span>
+                  <div><strong>Or pay in USD by bank transfer</strong>
+                    <span>International operators send the USD amount to this account and attach the transfer receipt.</span>
+                    <dl class="bank-rows" data-bank-details>
+                      <div class="bank-row">
+                        <dt>Account number</dt>
+                        <dd>
+                          <code data-bank-account>089120241296</code>
+                          <button class="btn btn-sm btn-ghost" type="button" data-bank-copy="accountNumber" aria-label="Copy account number">
+                            <span data-icon="copy"></span>Copy
+                          </button>
+                        </dd>
+                      </div>
+                      <div class="bank-row">
+                        <dt>IBAN</dt>
+                        <dd>
+                          <code data-bank-iban>PK17MSHQ000008912</code>
+                          <button class="btn btn-sm btn-ghost" type="button" data-bank-copy="iban" aria-label="Copy IBAN">
+                            <span data-icon="copy"></span>Copy
+                          </button>
+                        </dd>
+                      </div>
+                      <div class="bank-row">
+                        <dt>SWIFT</dt>
+                        <dd>
+                          <code data-bank-swift>MSHQPKKK</code>
+                          <button class="btn btn-sm btn-ghost" type="button" data-bank-copy="swift" aria-label="Copy SWIFT code">
+                            <span data-icon="copy"></span>Copy
+                          </button>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </li>
+                <li>
+                  <span class="pay-step-num">04</span>
                   <div><strong>Upload the receipt</strong>
                     <span>Attach one screenshot below. An operator verifies it and activates the months on this account.</span></div>
                 </li>
               </ol>
               <p class="pay-note" data-payment-note>
-                Only the payment screenshot is collected. Card and bank credentials never reach
-                Skeler Labs.
+                Only the payment screenshot is collected. Card numbers, PINs and banking
+                passwords never reach Skeler Labs.
               </p>
               <ul class="pay-terms" aria-label="Payment policies">
                 <li>Receipt screenshots are kept for <strong>3 business days</strong>, then deleted.</li>
@@ -121,8 +156,8 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=34"></script>
-  <script src="assets/js/shell.js?v=28"></script>
-  <script src="assets/js/upgrade.js?v=23"></script>
+  <script src="assets/js/core.js?v=35"></script>
+  <script src="assets/js/shell.js?v=29"></script>
+  <script src="assets/js/upgrade.js?v=24"></script>
 </body>
 </html>

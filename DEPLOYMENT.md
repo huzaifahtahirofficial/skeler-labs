@@ -229,7 +229,7 @@ slot app. Then clear the override and confirm a new free Web launch returns to
 
 Every hosted lab (the four terminal labs plus all web labs such as `apileak`,
 `authbypass`, `pixelshop`, `filedrop`, `web-exposed-backup` and any future
-catalogue lab) plays HackTheBox-style over one always-on hub app,
+catalogue lab) plays over one always-on hub app,
 `skeler-vpn-hub`, in the SkelerSecurity organisation. The hub owns
 `10.20.0.0/16` (`wg0` on `10.20.0.1/32`) as the lab transport and runs two
 OpenVPN servers for players: UDP 1194 (`tun1`, `10.21.0.0/16`) and raw TCP 443
@@ -238,7 +238,7 @@ and its lab service ports listen on `10.20.<slot>.10`, where `<slot>` is the
 1-based index of the paid slot in `FLY_PAID_LAB_SLOTS`. The paired legacy player
 peer is `10.20.0.<slot+1>`, kept only for old session rows.
 
-Each account gets persistent OpenVPN profiles, like HackTheBox: the hub allocates
+Each account gets persistent OpenVPN profiles: the hub allocates
 one stable address in each OpenVPN subnet, a client certificate whose CN is the
 account's `playerId`, and CCD entries pinning the addresses. The player imports
 the UDP or TCP `.ovpn` once into OpenVPN Connect and keeps it connected; starting

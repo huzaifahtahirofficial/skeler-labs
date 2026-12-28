@@ -42,7 +42,7 @@ func TestLabFlagPrefix(t *testing.T) {
 		"auth-bypass":        "authbypass",
 		"cookiehijack":       "cookiehijack",
 		"web-exposed-backup": "webexposedba",
-		"HTB_Lab 01":         "htblab01",
+		"Example_Lab 01":     "examplelab01",
 		"":                   "lab",
 		"!!!":                "lab",
 	}

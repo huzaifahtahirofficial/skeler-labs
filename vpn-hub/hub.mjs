@@ -4,8 +4,8 @@
 // interface (10.20.0.0/16) for lab machines and two OpenVPN servers (UDP 1194
 // and TCP 443) for players. Every account gets persistent OpenVPN profiles with
 // a stable tunnel address; starting any lab simply adds firewall rules pairing
-// that account's tunnel address with the lab's 10.20.<slot>.10 address, like
-// HackTheBox. The API calls this server to register a session, poll the lab
+// that account's tunnel address with the lab's 10.20.<slot>.10 address. The API
+// calls this server to register a session, poll the lab
 // handshake, fetch player profiles and revoke the session when it stops or
 // expires.
 import crypto from 'node:crypto';
@@ -166,7 +166,7 @@ function persistSessions() {
 // OpenVPN player plane
 //
 // Players import one persistent profile per transport (UDP or TCP 443) into
-// OpenVPN Connect, exactly like HackTheBox. Each account keeps a certificate,
+// OpenVPN Connect. Each account keeps a certificate,
 // a stable tunnel address in both OpenVPN subnets, and a client-config-dir
 // entry that pins that address. The kernel forward chain pairs the player's
 // tunnel address with whichever lab session the API registers.
@@ -725,7 +725,7 @@ function validPeerIP(value) {
 const sessionIDPattern = /^[A-Za-z0-9-]{8,64}$/;
 const slugPattern = /^[a-z0-9-]{2,40}$/;
 
-// HackTheBox-style split tunnel: the player routes only the lab subnet over
+// Split tunnel: the player routes only the lab subnet over
 // WireGuard, so normal internet traffic stays on the player's own default
 // route while every lab target in 10.20.0.0/16 is reachable. The hub forward
 // chain still only forwards each player to its own paired lab address.
@@ -965,7 +965,7 @@ async function handleStatus(res, sessionId) {
     const bytesUsed = quota ? quota.used : 0;
     // Player presence is the account's OpenVPN client showing up in either
     // server's status file. The device is attached to the player's persistent
-    // tunnel, not to a single session, like HackTheBox.
+    // tunnel, not to a single session.
     const clients = s.playerId ? openvpnPlayerClients(s.playerId) : [];
     const connected = clients.length > 0;
     sendJSON(res, 200, {

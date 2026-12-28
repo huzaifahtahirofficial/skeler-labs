@@ -890,7 +890,7 @@ For a time-boxed demo, an admin can enable the **event override** from that same
 `system_settings`, and auto-expires; free accounts then launch on `fly_paid` until it ends. Clearing
 it takes effect immediately. The bulk-promote SQL alternative is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-Every hosted lab (terminal and web) plays HackTheBox-style over one always-on hub app,
+Every hosted lab (terminal and web) plays over one always-on hub app,
 `skeler-vpn-hub`, in the SkelerSecurity org. The hub owns `10.20.0.0/16` for lab Machines (`wg0` on
 `10.20.0.1/32`) and runs two OpenVPN servers for players: UDP 1194 (`tun1`, `10.21.0.0/16`) and raw
 TCP 443 (`tun2`, `10.22.0.0/16`). It needs its own dedicated IPv4 for WireGuard UDP 51820, OpenVPN
@@ -900,7 +900,7 @@ UDP 1194 and raw TCP 443, and is controlled by the API with `VPN_HUB_URL` (HTTPS
 launch and revokes it on stop, expiry and reaping (the hub TTL is a backstop). Lab Machines are in
 the same Fly org as the hub, so they dial the hub's private 6PN IPv6 endpoint directly.
 
-Players get persistent per-account OpenVPN profiles, like HackTheBox: `GET /api/vpn/profiles`
+Players get persistent per-account OpenVPN profiles: `GET /api/vpn/profiles`
 (signed in) returns a stable `playerId`, fixed tunnel addresses and `udpConfig` / `tcpConfig`
 `.ovpn` files with inline CA, client certificate/key and tls-crypt. The hub allocates the account's
 addresses on first request (`/data/openvpn/players.json`, per-player CCD entries) and the lab page's

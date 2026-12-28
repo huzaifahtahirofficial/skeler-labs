@@ -658,7 +658,7 @@
     slug: "pro",
     name: "Pro Access",
     tagline: "Every lab on drop day, plus the full retired premium archive.",
-    pricePkr: 500,
+    pricePkr: 1000,
     periodDays: 30,
     features: [
       "New labs on drop day — free accounts wait for the Monday drop",
@@ -668,14 +668,14 @@
     ],
     paymentTill: "860008826",
     paymentQr: "assets/img/payment-qr.webp",
-    paymentNote: "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.",
+    paymentNote: "Scan the QR or pay to the till ID, or send USD by bank transfer, then upload the receipt screenshot for verification.",
   };
 
   const FALLBACK_SQUAD = {
     slug: "squad",
     name: "Squad Access",
     tagline: "Pro access for you and two friends, billed together.",
-    pricePkr: 1500,
+    pricePkr: 2500,
     periodDays: 30,
     features: [
       "Everything in Pro, on this account",
@@ -685,7 +685,7 @@
     ],
     paymentTill: "860008826",
     paymentQr: "assets/img/payment-qr.webp",
-    paymentNote: "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.",
+    paymentNote: "Scan the QR or pay to the till ID, or send USD by bank transfer, then upload the receipt screenshot for verification.",
   };
 
   const FALLBACK_ADVANCE = {
@@ -702,7 +702,7 @@
     ],
     paymentTill: "860008826",
     paymentQr: "assets/img/payment-qr.webp",
-    paymentNote: "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.",
+    paymentNote: "Scan the QR or pay to the till ID, or send USD by bank transfer, then upload the receipt screenshot for verification.",
   };
 
   function planBySlug(slug) {
@@ -755,16 +755,97 @@
     );
   }
 
+  // Plan prices live in PKR. USD is a display conversion rounded down to whole
+  // dollars (floor), never up, so the dollar price is always the lower value.
+  function pkrToUsd(pkr) {
+    const rate = Number(cfg.usdRate) || 280;
+    const amount = Number(pkr) || 0;
+    if (amount <= 0) return 0;
+    return Math.max(1, Math.floor(amount / rate));
+  }
+
+  function usdPrice(pkr) {
+    return "$" + formatCount(pkrToUsd(pkr));
+  }
+
+  function pkrPrice(pkr) {
+    return "PKR " + formatCount(pkr);
+  }
+
+  function dualPrice(pkr) {
+    const amount = Number(pkr) || 0;
+    return amount > 0 ? usdPrice(amount) + " (" + pkrPrice(amount) + ")" : "$0";
+  }
+
+  function bankTransfer() {
+    const b = cfg.bankTransfer || {};
+    return {
+      accountNumber: String(b.accountNumber || "089120241296"),
+      iban: String(b.iban || "PK17MSHQ000008912"),
+      swift: String(b.swift || "MSHQPKKK"),
+    };
+  }
+
+  const BANK_ROWS = [
+    { key: "accountNumber", label: "Account number", toast: "Account number copied." },
+    { key: "iban", label: "IBAN", toast: "IBAN copied." },
+    { key: "swift", label: "SWIFT", toast: "SWIFT code copied." },
+  ];
+
+  function bankTransferHTML() {
+    const details = bankTransfer();
+    return (
+      '<dl class="bank-rows">' +
+        BANK_ROWS.map(function (row) {
+          return (
+            '<div class="bank-row">' +
+              "<dt>" + escapeHtml(row.label) + "</dt>" +
+              "<dd><code>" + escapeHtml(details[row.key]) + "</code>" +
+                '<button class="btn btn-sm btn-ghost" type="button" data-bank-copy="' + row.key +
+                  '" aria-label="Copy ' + escapeHtml(row.label) + '">' + icon("copy") + "Copy</button>" +
+              "</dd>" +
+            "</div>"
+          );
+        }).join("") +
+      "</dl>"
+    );
+  }
+
+  function wireBankCopy(root) {
+    const scope = root || document;
+    scope.querySelectorAll("[data-bank-copy]").forEach(function (button) {
+      if (button.getAttribute("data-bank-wired")) return;
+      button.setAttribute("data-bank-wired", "1");
+      button.addEventListener("click", function () {
+        const key = button.getAttribute("data-bank-copy");
+        const row = BANK_ROWS.filter(function (item) { return item.key === key; })[0];
+        const value = bankTransfer()[key] || "";
+        if (!value) return;
+        copyText(value).then(function () {
+          toast((row && row.toast) || "Copied.", "ok");
+        }).catch(function () {
+          toast("Could not copy. Select the value manually.", "warn");
+        });
+      });
+    });
+  }
+
   function planPrice(plan) {
     const subject = plan || proPlan();
     const amount = Number(subject.pricePkr) || 0;
     const days = Number(subject.periodDays) || 30;
     const period = days === 7 ? "week" : days === 365 ? "year" : days === 30 ? "month" : days + " days";
+    const usd = usdPrice(amount);
+    const pkr = pkrPrice(amount);
     return {
       amount: amount,
+      usdAmount: pkrToUsd(amount),
       period: period,
-      price: "PKR " + formatCount(amount),
-      label: "PKR " + formatCount(amount) + " / " + period,
+      price: usd,
+      pkr: pkr,
+      pkrLabel: pkr + " / " + period,
+      label: usd + " / " + period,
+      both: usd + " / " + period + " · " + pkr,
     };
   }
 
@@ -772,7 +853,7 @@
     const plan = subjectPlan || proPlan();
     const price = planPrice(plan);
     const who = subject ? " for the account " + (subject.email || subject.handle) + "." : ".";
-    return "Hi Skeler Labs — I would like " + plan.name + " (" + price.label + ")" + who;
+    return "Hi Skeler Labs — I would like " + plan.name + " (" + price.both + ")" + who;
   }
 
   function labHref(lab) {
@@ -1623,6 +1704,13 @@
     currentTier: currentTier,
     phoneVerified: phoneVerified,
     planPrice: planPrice,
+    pkrToUsd: pkrToUsd,
+    usdPrice: usdPrice,
+    pkrPrice: pkrPrice,
+    dualPrice: dualPrice,
+    bankTransfer: bankTransfer,
+    bankTransferHTML: bankTransferHTML,
+    wireBankCopy: wireBankCopy,
     openDialog: openDialog,
     verifyPhone: verifyPhone,
     shareWin: shareWin,

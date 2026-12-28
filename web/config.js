@@ -6,6 +6,17 @@ window.SKELER_CONFIG = {
      Set to false once the seeded labs have been replaced with real ones.     */
   demo: true,
 
+  /* Plan prices are stored in PKR. USD is display-only: divide by this rate
+     and round down to a whole dollar, never up.                                */
+  usdRate: 280,
+
+  /* Bank transfer details for international (USD) payments.                   */
+  bankTransfer: {
+    accountNumber: "089120241296",
+    iban: "PK17MSHQ000008912",
+    swift: "MSHQPKKK",
+  },
+
   /* Memberships are granted manually by an administrator. Purchase enquiries
      go to WhatsApp; the number is stored in international format without a
      leading plus so it can be dropped straight into a wa.me link. */

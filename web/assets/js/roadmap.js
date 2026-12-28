@@ -201,17 +201,10 @@
     }
   }
 
-  function planPrice(plan) {
-    const price = Number(plan.pricePkr) || 0;
-    const days = Number(plan.periodDays) || 30;
-    const period = days === 7 ? "week" : days === 365 ? "year" : days === 30 ? "month" : days + " days";
-    return { price: "PKR " + price, period: "per " + period };
-  }
-
   function applyPlan(plan) {
     if (!plan) return;
     S.state.proPlan = plan;
-    const money = planPrice(plan);
+    const money = S.planPrice(plan);
     const user = S.session() ? S.session().user : null;
     const premium = S.premiumActive(user);
 
@@ -230,7 +223,7 @@
       const featuresEl = stripEl.querySelector("[data-pro-features]");
       const numberEl = stripEl.querySelector("[data-whatsapp-display]");
       if (priceEl) priceEl.textContent = money.price;
-      if (periodEl) periodEl.textContent = money.period;
+      if (periodEl) periodEl.textContent = "per " + money.period + " · " + money.pkr;
       if (taglineEl && plan.tagline) taglineEl.textContent = plan.tagline;
       if (numberEl) numberEl.textContent = "Voucher · QR · Till " + (plan.paymentTill || "860008826");
       if (featuresEl) {

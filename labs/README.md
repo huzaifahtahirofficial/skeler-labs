@@ -19,7 +19,7 @@ All VPN/Network hosted sessions run on the SkelerSecurity paid Fly pool
 Free accounts play browser Web labs (category `Web`, OS `web`) on the personal
 Fly pool (`fly`) over public HTTPS `sslip.io` links with a 30-minute TTL and no
 VPN; free accounts get an upgrade prompt for Network labs (legacy Northflank is
-drain-only). Paid labs now play HackTheBox-style over the shared WireGuard hub,
+drain-only). Paid labs now play over the shared WireGuard hub,
 including the web labs; see [Universal WireGuard play](#universal-wireguard-play)
 and [Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak-lightsaber).
 
@@ -100,8 +100,7 @@ Each session gets a lab address derived from its Fly slot: `internalIp` is
 the lab IP is the attack target). Players do not download a per-session config:
 `GET /api/vpn/profiles` returns the account's persistent UDP and TCP OpenVPN
 profiles, which the student imports once into OpenVPN Connect and keeps
-connected, then attacks `10.20.<slot>.10` directly, exactly like a HackTheBox
-target.
+connected, then attacks `10.20.<slot>.10` directly as the target.
 
 `lab-shell` runs as root, prints the lab banner and Target, drops to the
 unprivileged backing account (`analyst` 10002 for openline and lightsaber,

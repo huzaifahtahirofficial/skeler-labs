@@ -23,7 +23,7 @@
       el.textContent = money.price;
     });
     document.querySelectorAll("[data-advance-period]").forEach(function (el) {
-      el.textContent = "per " + money.period;
+      el.textContent = "per " + money.period + " · " + money.pkr;
     });
     document.querySelectorAll("[data-advance-tagline]").forEach(function (el) {
       if (target.tagline) el.textContent = target.tagline;
