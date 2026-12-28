@@ -13,11 +13,21 @@
   const session = S.session();
   let user = session ? session.user : null;
 
+  function detailSlugFromLocation() {
+    const query = new URLSearchParams(window.location.search).get("slug");
+    if (query) return String(query).trim().toLowerCase();
+    const match = window.location.pathname.match(/^\/exam\/([^/]+)\/?$/);
+    if (!match) return "";
+    try {
+      return decodeURIComponent(match[1]).trim().toLowerCase();
+    } catch (err) {
+      return match[1].trim().toLowerCase();
+    }
+  }
+
   const detailRoot = document.querySelector("[data-exam-detail]");
   const detailMode = Boolean(detailRoot);
-  const detailSlug = detailMode
-    ? String(new URLSearchParams(window.location.search).get("slug") || "").trim().toLowerCase()
-    : "";
+  const detailSlug = detailMode ? detailSlugFromLocation() : "";
 
   const attemptsEl = document.querySelector("[data-exam-attempts]");
   const attemptsCountEl = document.querySelector("[data-exam-attempt-count]");
@@ -1015,7 +1025,7 @@
       return;
     }
     const plan = S.planBySlug("pro") || {};
-    const qr = plan.paymentQr || "assets/img/payment-qr.webp";
+    const qr = plan.paymentQr || "/assets/img/payment-qr.webp";
     const till = plan.paymentTill || "860008826";
     const payNote = plan.paymentNote || "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.";
     const verified = Boolean(user.emailVerifiedAt);
