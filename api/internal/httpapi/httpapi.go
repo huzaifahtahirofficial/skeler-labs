@@ -165,6 +165,14 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/leaderboard", a.handleLeaderboard)
 	mux.HandleFunc("GET /api/ranks", a.handleRanks)
 
+	mux.HandleFunc("GET /api/exams", a.handleExams)
+	mux.HandleFunc("POST /api/exams/{slug}/enroll", a.requireAuth(a.handleCreateExamEnrollment))
+	mux.HandleFunc("GET /api/exams/enrollments", a.requireAuth(a.handleMyExamEnrollments))
+	mux.HandleFunc("POST /api/exams/enrollments/{id}/machines/{machineId}/start", a.requireAuth(a.handleStartExamMachine))
+	mux.HandleFunc("POST /api/exams/enrollments/{id}/flags", a.requireAuth(a.handleSubmitExamFlags))
+	mux.HandleFunc("POST /api/exams/enrollments/{id}/report", a.requireAuth(a.handleSubmitExamReport))
+	mux.HandleFunc("GET /api/exams/enrollments/{id}/report", a.requireAuth(a.handleDownloadExamReport))
+
 	mux.HandleFunc("POST /api/auth/register", a.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", a.handleLogout)
@@ -262,6 +270,20 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/admin/recommended", a.requireAdmin(a.handleAdminCreateRecommended))
 	mux.HandleFunc("PUT /api/admin/recommended/{id}", a.requireAdmin(a.handleAdminUpdateRecommended))
 	mux.HandleFunc("DELETE /api/admin/recommended/{id}", a.requireAdmin(a.handleAdminDeleteRecommended))
+
+	mux.HandleFunc("GET /api/admin/exams", a.requireAdmin(a.handleAdminExams))
+	mux.HandleFunc("POST /api/admin/exams", a.requireAdmin(a.handleAdminCreateExam))
+	mux.HandleFunc("POST /api/admin/exams/purge", a.requireMaintenance(a.handleAdminPurgeExams))
+	mux.HandleFunc("PUT /api/admin/exams/{id}", a.requireAdmin(a.handleAdminUpdateExam))
+	mux.HandleFunc("DELETE /api/admin/exams/{id}", a.requireAdmin(a.handleAdminDeleteExam))
+	mux.HandleFunc("POST /api/admin/exams/{id}/machines", a.requireAdmin(a.handleAdminAddExamMachine))
+	mux.HandleFunc("DELETE /api/admin/exams/{id}/machines/{machineId}", a.requireAdmin(a.handleAdminRemoveExamMachine))
+	mux.HandleFunc("GET /api/admin/exam-labs", a.requireAdmin(a.handleAdminExamLabs))
+	mux.HandleFunc("GET /api/admin/exam-enrollments", a.requireAdmin(a.handleAdminExamEnrollments))
+	mux.HandleFunc("GET /api/admin/exam-enrollments/{id}/receipt", a.requireAdmin(a.handleAdminExamReceipt))
+	mux.HandleFunc("GET /api/admin/exam-enrollments/{id}/report", a.requireAdmin(a.handleAdminExamReport))
+	mux.HandleFunc("POST /api/admin/exam-enrollments/{id}/approve", a.requireAdmin(a.handleAdminApproveExamEnrollment))
+	mux.HandleFunc("POST /api/admin/exam-enrollments/{id}/reject", a.requireAdmin(a.handleAdminRejectExamEnrollment))
 
 	// Flush payment mail left over from a previous process before new requests
 	// arrive; the worker is a no-op when the outbox is empty.
@@ -376,6 +398,13 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/profile (bearer)",
 			"GET /api/leaderboard",
 			"GET /api/ranks",
+			"GET /api/exams",
+			"POST /api/exams/{slug}/enroll (bearer)",
+			"GET /api/exams/enrollments (bearer)",
+			"POST /api/exams/enrollments/{id}/machines/{machineId}/start (bearer)",
+			"POST /api/exams/enrollments/{id}/flags (bearer)",
+			"POST /api/exams/enrollments/{id}/report (bearer)",
+			"GET /api/exams/enrollments/{id}/report (bearer)",
 			"POST /api/labs/{slug}/submit (bearer)",
 			"POST /api/labs/{slug}/complete (bearer)",
 			"POST /api/labs/{slug}/rate (bearer)",
@@ -454,6 +483,19 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/recommended (bearer)",
 			"PUT /api/admin/recommended/{id} (bearer)",
 			"DELETE /api/admin/recommended/{id} (bearer)",
+			"GET /api/admin/exams (bearer)",
+			"POST /api/admin/exams (bearer)",
+			"POST /api/admin/exams/purge (maintenance)",
+			"PUT /api/admin/exams/{id} (bearer)",
+			"DELETE /api/admin/exams/{id} (bearer)",
+			"POST /api/admin/exams/{id}/machines (bearer)",
+			"DELETE /api/admin/exams/{id}/machines/{machineId} (bearer)",
+			"GET /api/admin/exam-labs (bearer)",
+			"GET /api/admin/exam-enrollments (bearer)",
+			"GET /api/admin/exam-enrollments/{id}/receipt (bearer)",
+			"GET /api/admin/exam-enrollments/{id}/report (bearer)",
+			"POST /api/admin/exam-enrollments/{id}/approve (bearer)",
+			"POST /api/admin/exam-enrollments/{id}/reject (bearer)",
 		},
 	})
 }

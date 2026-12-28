@@ -1,0 +1,1318 @@
+package httpapi
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/skelersecurity/skeler-labs/internal/config"
+	"github.com/skelersecurity/skeler-labs/internal/store"
+)
+
+const (
+	maxExamReportBytes = 20 << 20 // 20 MB
+	maxExamUploadBody  = 21 << 20
+	maxExamFlagTokens  = 50
+	maxExamFlagLength  = 200
+)
+
+var (
+	errExamHostUnavailable = errors.New("paid lab hosting is not configured")
+	errExamVPNUnavailable  = errors.New("vpn hub is not configured")
+	errExamBudgetReached   = errors.New("paid pool monthly budget reached")
+
+	examStatuses = map[string]bool{
+		"pending": true, "approved": true, "rejected": true, "completed": true, "expired": true,
+	}
+)
+
+// --------------------------------------------------------------------------
+// public catalog and candidate portal
+
+func (a *API) handleExams(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+	_, _ = a.store.PurgeExamArtifactsIfDue(ctx)
+
+	items, err := a.store.ActiveExams(ctx)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":                items,
+		"reportRetentionDays":  store.ExamReportRetentionDays,
+		"receiptRetentionDays": store.ExamReceiptRetentionBusinessDays,
+	})
+}
+
+// handleCreateExamEnrollment records a manual payment registration for an exam.
+// The amount is taken from the exam row; the candidate uploads the receipt the
+// admin reviews before the exam starts.
+func (a *API) handleCreateExamEnrollment(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to enroll in an exam.")
+		return
+	}
+	if user.EmailVerifiedAt == nil {
+		writeError(w, http.StatusForbidden, "email_unverified",
+			"Verify your email address before enrolling in an exam. Open Account → Email verification to send a confirmation link.")
+		return
+	}
+	if ok, retry := a.limiter.allow("exam-enroll:"+user.ID, 5, time.Hour); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited",
+			"Too many exam enrollment attempts. Wait before trying again.")
+		return
+	}
+
+	slug := strings.ToLower(strings.TrimSpace(r.PathValue("slug")))
+	if !slugPattern.MatchString(slug) {
+		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid exam slug.")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpgradeBody)
+	if err := r.ParseMultipartForm(maxUpgradeBody); err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "upload_too_large",
+			"Receipts must be a single image under 5 MB.")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+
+	method := strings.ToLower(strings.TrimSpace(r.FormValue("method")))
+	if method == "" {
+		method = "qr"
+	}
+	if !validPayMethods[method] {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_method", "Choose QR, till, transfer or other.")
+		return
+	}
+
+	reference := strings.TrimSpace(r.FormValue("reference"))
+	note := strings.TrimSpace(r.FormValue("note"))
+	switch {
+	case len(reference) > 120:
+		writeError(w, http.StatusUnprocessableEntity, "invalid_reference", "Reference must be 120 characters or fewer.")
+		return
+	case len(note) > 500:
+		writeError(w, http.StatusUnprocessableEntity, "invalid_note", "Note must be 500 characters or fewer.")
+		return
+	}
+
+	file, header, err := r.FormFile("screenshot")
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "missing_screenshot", "Attach a screenshot of the payment receipt.")
+		return
+	}
+	defer file.Close()
+	if header.Size > maxReceiptBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "upload_too_large", "Receipts must be 5 MB or smaller.")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxReceiptBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "upload_failed", "The receipt could not be read. Try again.")
+		return
+	}
+	if len(data) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "empty_screenshot", "The attached image is empty.")
+		return
+	}
+	if len(data) > maxReceiptBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "upload_too_large", "Receipts must be 5 MB or smaller.")
+		return
+	}
+	mime, ok := receiptMIME(data)
+	if !ok {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_image",
+			"Receipts must be a PNG, JPEG or WebP image.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	enrollment, err := a.store.CreateExamEnrollment(ctx, user.ID, slug, method, reference, note, mime, data)
+	switch {
+	case errors.Is(err, store.ErrExamNotFound):
+		writeError(w, http.StatusNotFound, "exam_not_found", "That exam is not available.")
+		return
+	case errors.Is(err, store.ErrExamClosed):
+		writeError(w, http.StatusUnprocessableEntity, "exam_closed", "This exam is not open for enrollment.")
+		return
+	case errors.Is(err, store.ErrExamEnrollmentExists):
+		writeError(w, http.StatusConflict, "already_enrolled",
+			"You already have an open enrollment for this exam. Track it under My exams.")
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"enrollment":          enrollment,
+		"message":             "Enrollment submitted. The exam starts once an administrator approves your payment.",
+		"reportRetentionDays": store.ExamReportRetentionDays,
+	})
+}
+
+// handleMyExamEnrollments lists the signed-in candidate's attempts with their
+// machines, sessions and flag/report progress.
+func (a *API) handleMyExamEnrollments(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to view your exams.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+	_, _ = a.store.PurgeExamArtifactsIfDue(ctx)
+
+	items, err := a.store.UserExamEnrollments(ctx, user.ID)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	for i := range items {
+		items[i] = a.presentEnrollment(ctx, items[i], true)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":               items,
+		"reportRetentionDays": store.ExamReportRetentionDays,
+	})
+}
+
+// handleStartExamMachine leases one machine of an approved attempt on the paid
+// pool and launches it asynchronously. Every machine shares the enrollment's
+// fixed expiry, so restarting a machine never extends the time window.
+func (a *API) handleStartExamMachine(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	machineID := strings.TrimSpace(r.PathValue("machineId"))
+	if !uuidPattern.MatchString(id) || !uuidPattern.MatchString(machineID) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam or machine identifier.")
+		return
+	}
+	if ok, retry := a.limiter.allow("exam-machine:"+user.ID, 12, 10*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited",
+			"You are starting exam machines too quickly. Wait a moment and try again.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+
+	enrollment, err := a.store.ExamEnrollmentByIDForUser(ctx, id, user.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	switch enrollment.Status {
+	case "completed":
+		writeError(w, http.StatusConflict, "exam_completed", "This exam attempt is already completed.")
+		return
+	case "expired":
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	case "approved":
+	default:
+		message := "Your enrollment is awaiting payment approval."
+		if enrollment.Status == "rejected" {
+			message = "This enrollment was not approved."
+		}
+		writeError(w, http.StatusConflict, "exam_not_approved", message)
+		return
+	}
+	if enrollment.ExpiresAt == nil || !enrollment.ExpiresAt.After(time.Now().UTC()) {
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	}
+
+	var machine *store.ExamMachineState
+	for i := range enrollment.Machines {
+		if enrollment.Machines[i].ID == machineID {
+			machine = &enrollment.Machines[i]
+			break
+		}
+	}
+	if machine == nil {
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	}
+
+	if err := a.examHostReady(ctx); err != nil {
+		a.writeExamHostError(w, err)
+		return
+	}
+	pool, _ := a.cfg.FlyPool(config.ProviderFlyPaid)
+
+	lab, err := a.store.ExamLabBySlug(ctx, machine.LabSlug)
+	if errors.Is(err, store.ErrExamLabNotFound) {
+		writeError(w, http.StatusUnprocessableEntity, "lab_not_runnable",
+			"This exam machine is not runnable right now. Contact the operator.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+
+	session, err := a.store.LeaseExamLabSession(ctx, store.ExamLeaseInput{
+		EnrollmentID:  enrollment.ID,
+		ExamMachineID: machine.ID,
+		UserID:        user.ID,
+		LabID:         lab.ID,
+		Slug:          lab.Slug,
+		Provider:      config.ProviderFlyPaid,
+		Region:        pool.Region,
+	}, pool.Slots, a.cfg.PaidConcurrencyCap())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	case errors.Is(err, store.ErrExamCompleted):
+		writeError(w, http.StatusConflict, "exam_completed", "This exam attempt is already completed.")
+		return
+	case errors.Is(err, store.ErrExamNotApproved):
+		writeError(w, http.StatusConflict, "exam_not_approved", "Your enrollment is awaiting payment approval.")
+		return
+	case errors.Is(err, store.ErrExamExpired):
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	case errors.Is(err, store.ErrExamMachineNotFound):
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	case err != nil:
+		slog.Error("lease exam machine", "enrollment", enrollment.ID, "machine", machine.ID, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Could not reserve a lab slot.")
+		return
+	}
+
+	a.wakeLabWorkers()
+	if session.Status == "starting" && !session.Launched() {
+		a.launchSessionAsync(session, a.examLabImage(lab))
+	}
+	a.writeLabSession(w, session)
+}
+
+// handleSubmitExamFlags accepts every collected flag in one field. All machine
+// flags must match for the submission to be accepted.
+func (a *API) handleSubmitExamFlags(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid enrollment identifier.")
+		return
+	}
+	if ok, retry := a.limiter.allow("exam-flags:"+user.ID, 20, 10*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited",
+			"You are submitting flags too quickly. Wait a moment and try again.")
+		return
+	}
+
+	var body struct {
+		Flags string `json:"flags"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with a flags field.")
+		return
+	}
+	tokens := splitExamFlags(body.Flags)
+	if len(tokens) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "flags_required",
+			"Paste all collected flags in the single flags field.")
+		return
+	}
+	if len(tokens) > maxExamFlagTokens {
+		writeError(w, http.StatusUnprocessableEntity, "too_many_flags",
+			fmt.Sprintf("Submit no more than %d flags at once.", maxExamFlagTokens))
+		return
+	}
+	for _, token := range tokens {
+		if len(token) > maxExamFlagLength {
+			writeError(w, http.StatusUnprocessableEntity, "invalid_flag",
+				"One of the submitted values is too long to be a flag.")
+			return
+		}
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+
+	sub, err := a.store.SubmitExamFlags(ctx, id, user.ID, tokens)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	case errors.Is(err, store.ErrExamCompleted):
+		writeError(w, http.StatusConflict, "exam_completed", "This exam attempt is already completed.")
+		return
+	case errors.Is(err, store.ErrExamNotApproved):
+		writeError(w, http.StatusConflict, "exam_not_approved", "Your enrollment is awaiting payment approval.")
+		return
+	case errors.Is(err, store.ErrExamExpired):
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	case errors.Is(err, store.ErrExamNoMachines):
+		writeError(w, http.StatusUnprocessableEntity, "no_machines", "This exam has no machines configured.")
+		return
+	case errors.Is(err, store.ErrExamMachineNotReady):
+		writeError(w, http.StatusConflict, "machines_not_ready",
+			"Every exam machine must be running before flags can be verified.")
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+
+	if !sub.FlagsAccepted {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"error": "flags_incomplete",
+			"message": fmt.Sprintf("%d of %d flags matched. Collect every machine's flag and submit all of them again.",
+				sub.FlagsMatched, sub.FlagsTotal),
+			"submission": sub,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"submission": sub,
+		"message":    "All flags accepted. Submit your written report to complete the exam.",
+	})
+}
+
+// handleSubmitExamReport stores the written report (PDF or DOCX) after all flags
+// are accepted and completes the attempt. The report stays downloadable for
+// seven days from submission.
+func (a *API) handleSubmitExamReport(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid enrollment identifier.")
+		return
+	}
+	if ok, retry := a.limiter.allow("exam-report:"+user.ID, 6, time.Hour); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited",
+			"Too many report uploads. Wait before trying again.")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxExamUploadBody)
+	if err := r.ParseMultipartForm(maxExamUploadBody); err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "upload_too_large",
+			"The report must be a PDF or DOCX file under 20 MB.")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+
+	file, header, err := r.FormFile("report")
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "missing_report", "Attach your report as a PDF or DOCX file.")
+		return
+	}
+	defer file.Close()
+	if header.Size > maxExamReportBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "upload_too_large", "The report must be 20 MB or smaller.")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxExamReportBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "upload_failed", "The report could not be read. Try again.")
+		return
+	}
+	if len(data) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "empty_report", "The attached report file is empty.")
+		return
+	}
+	if len(data) > maxExamReportBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "upload_too_large", "The report must be 20 MB or smaller.")
+		return
+	}
+	mime, ok := examReportMIME(data)
+	if !ok {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_report",
+			"Reports must be a PDF (.pdf) or Word (.docx) document.")
+		return
+	}
+	filename := sanitizeExamFilename(header.Filename, examReportExt(mime))
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+
+	sub, err := a.store.SubmitExamReport(ctx, id, user.ID, filename, mime, data)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	case errors.Is(err, store.ErrExamReportExists):
+		writeError(w, http.StatusConflict, "report_exists", "A report has already been submitted for this attempt.")
+		return
+	case errors.Is(err, store.ErrExamNotApproved):
+		writeError(w, http.StatusConflict, "exam_not_approved", "Your enrollment is awaiting payment approval.")
+		return
+	case errors.Is(err, store.ErrExamExpired):
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	case errors.Is(err, store.ErrExamFlagsRequired):
+		writeError(w, http.StatusConflict, "flags_required",
+			"All flags must be accepted before you submit the report.")
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+
+	// The attempt is complete: tear down every live exam machine so it stops
+	// billing and the seats return to the pool.
+	a.closeExamSessions(ctx, id)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"submission":    sub,
+		"message":       "Report submitted. The exam attempt is complete.",
+		"retentionDays": store.ExamReportRetentionDays,
+	})
+}
+
+// handleDownloadExamReport lets a candidate download their own report while the
+// seven-day retention window is open.
+func (a *API) handleDownloadExamReport(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid enrollment identifier.")
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+	_, _ = a.store.PurgeExamArtifactsIfDue(ctx)
+
+	filename, mime, data, err := a.store.ExamReportForUser(ctx, id, user.ID)
+	if errors.Is(err, store.ErrExamReportUnavailable) {
+		writeError(w, http.StatusNotFound, "report_unavailable",
+			"Report not found, or its 7-day retention window has passed.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeExamReportDownload(w, filename, mime, data)
+}
+
+// --------------------------------------------------------------------------
+// helpers
+
+func (a *API) examLabImage(lab store.ExamLab) string {
+	if lab.RuntimeImage != "" {
+		return lab.RuntimeImage
+	}
+	if pool, ok := a.cfg.FlyPool(config.ProviderFlyPaid); ok {
+		return pool.Image
+	}
+	return ""
+}
+
+// examHostReady fails closed when the paid pool, the shared hub or the monthly
+// pool budget cannot host exam machines.
+func (a *API) examHostReady(ctx context.Context) error {
+	if _, ok := a.cfg.FlyPool(config.ProviderFlyPaid); !ok {
+		return errExamHostUnavailable
+	}
+	client := a.flyClient(config.ProviderFlyPaid)
+	if client == nil || !client.Enabled() {
+		return errExamHostUnavailable
+	}
+	if a.vpnHub == nil || !a.vpnHub.Enabled() || !a.cfg.VPNHubEnabled() {
+		return errExamVPNUnavailable
+	}
+	used, limit, reached, err := a.paidPoolBudget(ctx)
+	if err != nil {
+		slog.Error("read paid pool monthly usage for exam", "err", err)
+		return err
+	}
+	if reached {
+		slog.Warn("paid pool monthly budget reached; exam launch blocked",
+			"used_seconds", used, "limit_seconds", limit)
+		return errExamBudgetReached
+	}
+	return nil
+}
+
+func (a *API) writeExamHostError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errExamHostUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "lab_hosting_unavailable",
+			"Paid lab hosting is not configured on this deployment yet.")
+	case errors.Is(err, errExamVPNUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "vpn_hub_unavailable",
+			"VPN lab hosting is not configured on this deployment yet.")
+	case errors.Is(err, errExamBudgetReached):
+		writeError(w, http.StatusServiceUnavailable, "paid_pool_budget_reached",
+			"Paid lab capacity has reached its monthly safety budget. Try again next month or contact the operator.")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", "Could not check exam lab capacity.")
+	}
+}
+
+// presentEnrollment renders each machine's current session for a response.
+// Admin views pass withHealth=false, which also strips VPN key material.
+func (a *API) presentEnrollment(ctx context.Context, en store.ExamEnrollment, withHealth bool) store.ExamEnrollment {
+	now := time.Now().UTC()
+	for i := range en.Machines {
+		if en.Machines[i].Session == nil {
+			continue
+		}
+		sess := *en.Machines[i].Session
+		if sess.Live() && !sess.ExpiresAt.After(now) {
+			sess.Status = "expired"
+		}
+		sess = a.presentLabSession(sess)
+		if !withHealth {
+			sess.VPNConf = ""
+			sess.VPNRelayConf = ""
+			sess.VPNRelayEndpoint = ""
+			sess.VPNRelayToken = ""
+			sess.VPNRelay = nil
+			sess.VPNHealth = nil
+			sess.Transport = ""
+		} else if sess.Status == "running" && sess.Provider == config.ProviderFlyPaid && sess.VPNConf != "" {
+			a.attachVPNHealth(ctx, &sess)
+		}
+		en.Machines[i].Session = &sess
+	}
+	return en
+}
+
+// startExamMachines leases and launches every machine that is not already
+// running for an approved attempt. It is safe to call again after a partial
+// failure: live machines are skipped and missing ones are retried.
+func (a *API) startExamMachines(ctx context.Context, en store.ExamEnrollment) {
+	pool, ok := a.cfg.FlyPool(config.ProviderFlyPaid)
+	if !ok || len(en.Machines) == 0 {
+		return
+	}
+	maxConcurrent := a.cfg.PaidConcurrencyCap()
+	now := time.Now().UTC()
+	for _, machine := range en.Machines {
+		if machine.Session != nil && machine.Session.Live() && machine.Session.ExpiresAt.After(now) {
+			if machine.Session.Status == "starting" && !machine.Session.Launched() {
+				if lab, err := a.store.ExamLabBySlug(ctx, machine.LabSlug); err == nil {
+					a.launchSessionAsync(*machine.Session, a.examLabImage(lab))
+				}
+			}
+			continue
+		}
+		lab, err := a.store.ExamLabBySlug(ctx, machine.LabSlug)
+		if err != nil {
+			slog.Error("exam machine lab lookup", "enrollment", en.ID, "lab", machine.LabSlug, "err", err)
+			continue
+		}
+		session, err := a.store.LeaseExamLabSession(ctx, store.ExamLeaseInput{
+			EnrollmentID:  en.ID,
+			ExamMachineID: machine.ID,
+			UserID:        en.UserID,
+			LabID:         lab.ID,
+			Slug:          lab.Slug,
+			Provider:      config.ProviderFlyPaid,
+			Region:        pool.Region,
+		}, pool.Slots, maxConcurrent)
+		if err != nil {
+			slog.Error("lease exam machine", "enrollment", en.ID, "machine", machine.ID, "err", err)
+			continue
+		}
+		a.wakeLabWorkers()
+		if session.Status == "starting" && !session.Launched() {
+			a.launchSessionAsync(session, a.examLabImage(lab))
+		}
+	}
+}
+
+// closeExamSessions destroys every live machine of a completed attempt. A
+// failed teardown is logged and retried by the reaper when the fixed expiry
+// passes.
+func (a *API) closeExamSessions(ctx context.Context, enrollmentID string) {
+	sessions, err := a.store.ExamEnrollmentSessions(ctx, enrollmentID)
+	if err != nil {
+		slog.Error("exam sessions lookup", "enrollment", enrollmentID, "err", err)
+		return
+	}
+	closed := false
+	for _, session := range sessions {
+		if !session.Live() {
+			continue
+		}
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+		if err := a.destroySession(closeCtx, session); err != nil {
+			slog.Error("destroy exam session", "session", session.ID, "provider", session.Provider, "err", err)
+			cancel()
+			continue
+		}
+		if err := a.store.CloseLabSession(closeCtx, session.ID, "stopped"); err != nil {
+			slog.Error("close exam session", "session", session.ID, "err", err)
+			cancel()
+			continue
+		}
+		cancel()
+		closed = true
+	}
+	if closed {
+		a.wakeLabWorkers()
+	}
+}
+
+// --------------------------------------------------------------------------
+// admin exam management
+
+func (a *API) handleAdminExams(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	items, err := a.store.AllExams(ctx)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *API) handleAdminCreateExam(w http.ResponseWriter, r *http.Request) {
+	var body examBody
+	if err := decodeExamBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with the exam fields.")
+		return
+	}
+	in, problem := validateExamInput(body, true)
+	if problem != "" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_exam", problem)
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	exam, err := a.store.CreateExam(ctx, in)
+	if errors.Is(err, store.ErrExamSlugTaken) {
+		writeError(w, http.StatusConflict, "slug_taken", "That exam slug is already in use. Pick another.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"exam": exam})
+}
+
+func (a *API) handleAdminUpdateExam(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam identifier.")
+		return
+	}
+	var body examBody
+	if err := decodeExamBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with the exam fields.")
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	existing, err := a.store.ExamByID(ctx, id)
+	if errors.Is(err, store.ErrExamNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Exam not found.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	in, problem := validateExamInput(body, existing.IsActive)
+	if problem != "" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_exam", problem)
+		return
+	}
+	exam, err := a.store.UpdateExam(ctx, id, in)
+	switch {
+	case errors.Is(err, store.ErrExamNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Exam not found.")
+		return
+	case errors.Is(err, store.ErrExamSlugTaken):
+		writeError(w, http.StatusConflict, "slug_taken", "That exam slug is already in use. Pick another.")
+		return
+	case err != nil:
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"exam": exam})
+}
+
+func (a *API) handleAdminDeleteExam(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam identifier.")
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	err := a.store.DeleteExam(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrExamNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Exam not found.")
+		return
+	case errors.Is(err, store.ErrExamInUse):
+		writeError(w, http.StatusConflict, "exam_in_use",
+			"Exams with enrollments cannot be deleted. Deactivate the exam instead.")
+		return
+	case err != nil:
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "message": "Exam deleted."})
+}
+
+func (a *API) handleAdminAddExamMachine(w http.ResponseWriter, r *http.Request) {
+	examID := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(examID) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam identifier.")
+		return
+	}
+	var body struct {
+		LabSlug     string `json:"labSlug"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Position    int    `json:"position"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with the machine fields.")
+		return
+	}
+	in := store.ExamMachineInput{
+		LabSlug:     strings.ToLower(strings.TrimSpace(body.LabSlug)),
+		Title:       strings.TrimSpace(body.Title),
+		Description: strings.TrimSpace(body.Description),
+		Position:    body.Position,
+	}
+	switch {
+	case !slugPattern.MatchString(in.LabSlug):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_lab", "Choose a runnable lab for this machine.")
+		return
+	case len([]rune(in.Title)) > 120:
+		writeError(w, http.StatusUnprocessableEntity, "invalid_title", "Machine title must be 120 characters or fewer.")
+		return
+	case len([]rune(in.Description)) > 1000:
+		writeError(w, http.StatusUnprocessableEntity, "invalid_description",
+			"Machine description must be 1000 characters or fewer.")
+		return
+	case in.Position < 0 || in.Position > 1000:
+		writeError(w, http.StatusUnprocessableEntity, "invalid_position", "Position must be between 0 and 1000.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	machine, err := a.store.AddExamMachine(ctx, examID, in)
+	switch {
+	case errors.Is(err, store.ErrExamNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Exam not found.")
+		return
+	case errors.Is(err, store.ErrExamInUse):
+		writeError(w, http.StatusConflict, "exam_in_use",
+			"Machines are locked once candidates have enrolled in this exam.")
+		return
+	case errors.Is(err, store.ErrExamLabNotFound):
+		writeError(w, http.StatusUnprocessableEntity, "lab_not_runnable",
+			"That lab is not an active runnable lab.")
+		return
+	case err != nil:
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"machine": machine})
+}
+
+func (a *API) handleAdminRemoveExamMachine(w http.ResponseWriter, r *http.Request) {
+	examID := strings.TrimSpace(r.PathValue("id"))
+	machineID := strings.TrimSpace(r.PathValue("machineId"))
+	if !uuidPattern.MatchString(examID) || !uuidPattern.MatchString(machineID) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam or machine identifier.")
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	err := a.store.DeleteExamMachine(ctx, examID, machineID)
+	switch {
+	case errors.Is(err, store.ErrExamNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Exam not found.")
+		return
+	case errors.Is(err, store.ErrExamMachineNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Machine not found.")
+		return
+	case errors.Is(err, store.ErrExamInUse):
+		writeError(w, http.StatusConflict, "exam_in_use",
+			"Machines are locked once candidates have enrolled in this exam.")
+		return
+	case err != nil:
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "message": "Machine removed."})
+}
+
+func (a *API) handleAdminExamLabs(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	items, err := a.store.ExamLabs(ctx)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// handleAdminPurgeExams expires elapsed attempts and deletes report/receipt
+// bytes past their retention windows. The scheduled maintenance job calls it.
+func (a *API) handleAdminPurgeExams(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	expired, err := a.store.ExpireExamEnrollments(ctx)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	reports, receipts, err := a.store.PurgeExamArtifacts(ctx)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enrollmentsExpired":           expired,
+		"reportsPurged":                reports,
+		"receiptsPurged":               receipts,
+		"reportRetentionDays":          store.ExamReportRetentionDays,
+		"receiptRetentionBusinessDays": store.ExamReceiptRetentionBusinessDays,
+	})
+}
+
+func (a *API) handleAdminExamEnrollments(w http.ResponseWriter, r *http.Request) {
+	examID := strings.TrimSpace(r.URL.Query().Get("exam"))
+	if examID != "" && !uuidPattern.MatchString(examID) {
+		writeError(w, http.StatusBadRequest, "invalid_exam", "Invalid exam filter.")
+		return
+	}
+	status := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
+	if status != "" && !examStatuses[status] {
+		writeError(w, http.StatusBadRequest, "invalid_status", "Unknown enrollment status filter.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+	_, _ = a.store.PurgeExamArtifactsIfDue(ctx)
+
+	items, err := a.store.AdminExamEnrollments(ctx, examID, status)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	for i := range items {
+		items[i] = a.presentEnrollment(ctx, items[i], false)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":               items,
+		"reportRetentionDays": store.ExamReportRetentionDays,
+	})
+}
+
+func (a *API) handleAdminExamReceipt(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid enrollment identifier.")
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+	_, _ = a.store.PurgeExamArtifactsIfDue(ctx)
+
+	mime, data, err := a.store.ExamEnrollmentReceipt(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found",
+			"Receipt not found, or it was deleted after the 3-business-day retention window.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", "inline")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func (a *API) handleAdminExamReport(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid enrollment identifier.")
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+	_, _ = a.store.PurgeExamArtifactsIfDue(ctx)
+
+	filename, mime, data, err := a.store.ExamReportAdmin(ctx, id)
+	if errors.Is(err, store.ErrExamReportUnavailable) {
+		writeError(w, http.StatusNotFound, "report_unavailable",
+			"Report not found, or its 7-day retention window has passed.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeExamReportDownload(w, filename, mime, data)
+}
+
+// handleAdminApproveExamEnrollment verifies payment manually, starts the exam
+// clock and provisions every exam machine.
+func (a *API) handleAdminApproveExamEnrollment(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid enrollment identifier.")
+		return
+	}
+	reviewer := ""
+	if user := userFrom(r); user != nil {
+		reviewer = user.ID
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+
+	enrollment, err := a.store.ExamEnrollmentByID(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	if enrollment.Status != "pending" && enrollment.Status != "approved" {
+		writeError(w, http.StatusConflict, "already_reviewed",
+			"This enrollment has already been reviewed.")
+		return
+	}
+	if len(enrollment.Machines) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "no_machines",
+			"Add at least one machine to this exam before approving enrollment.")
+		return
+	}
+	if enrollment.Status == "pending" {
+		if err := a.examHostReady(ctx); err != nil {
+			a.writeExamHostError(w, err)
+			return
+		}
+		for _, machine := range enrollment.Machines {
+			if _, err := a.store.ExamLabBySlug(ctx, machine.LabSlug); err != nil {
+				label := machine.Title
+				if label == "" {
+					label = machine.LabTitle
+				}
+				if label == "" {
+					label = machine.LabSlug
+				}
+				writeError(w, http.StatusUnprocessableEntity, "lab_not_runnable",
+					fmt.Sprintf("Machine %q is not runnable right now. Fix the exam machine list before approving.", label))
+				return
+			}
+		}
+	}
+
+	approved, err := a.store.ApproveExamEnrollment(ctx, id, reviewer)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	case errors.Is(err, store.ErrExamAlreadyReviewed):
+		writeError(w, http.StatusConflict, "already_reviewed",
+			"This enrollment has already been reviewed.")
+		return
+	case errors.Is(err, store.ErrExamNoMachines):
+		writeError(w, http.StatusUnprocessableEntity, "no_machines",
+			"Add at least one machine to this exam before approving enrollment.")
+		return
+	case err != nil:
+		a.adminFail(w, err)
+		return
+	}
+
+	a.startExamMachines(ctx, approved)
+
+	final, err := a.store.ExamEnrollmentByID(ctx, id)
+	if err != nil {
+		final = approved
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enrollment": a.presentEnrollment(ctx, final, false),
+		"message":    "Enrollment approved. The exam clock has started and machines are being provisioned.",
+	})
+}
+
+func (a *API) handleAdminRejectExamEnrollment(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid enrollment identifier.")
+		return
+	}
+	var body struct {
+		Note string `json:"note"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with an optional note.")
+		return
+	}
+	body.Note = strings.TrimSpace(body.Note)
+	if len(body.Note) > 500 {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_note", "Note must be 500 characters or fewer.")
+		return
+	}
+	if body.Note == "" {
+		body.Note = "The payment could not be verified."
+	}
+	reviewer := ""
+	if user := userFrom(r); user != nil {
+		reviewer = user.ID
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	enrollment, err := a.store.RejectExamEnrollment(ctx, id, reviewer, body.Note)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	case errors.Is(err, store.ErrExamAlreadyReviewed):
+		writeError(w, http.StatusConflict, "already_reviewed",
+			"This enrollment has already been reviewed.")
+		return
+	case err != nil:
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enrollment": enrollment,
+		"message":    "Enrollment rejected.",
+	})
+}
+
+// --------------------------------------------------------------------------
+// validation, parsing and report helpers
+
+type examBody struct {
+	Slug            string `json:"slug"`
+	Title           string `json:"title"`
+	Tagline         string `json:"tagline"`
+	Description     string `json:"description"`
+	PricePKR        int    `json:"pricePkr"`
+	DurationMinutes int    `json:"durationMinutes"`
+	IsActive        *bool  `json:"isActive"`
+}
+
+func decodeExamBody(w http.ResponseWriter, r *http.Request, dst *examBody) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
+}
+
+func validateExamInput(body examBody, defaultActive bool) (store.ExamInput, string) {
+	in := store.ExamInput{
+		Slug:            strings.ToLower(strings.TrimSpace(body.Slug)),
+		Title:           strings.TrimSpace(body.Title),
+		Tagline:         strings.TrimSpace(body.Tagline),
+		Description:     strings.TrimSpace(body.Description),
+		PricePKR:        body.PricePKR,
+		DurationMinutes: body.DurationMinutes,
+		IsActive:        defaultActive,
+	}
+	if body.IsActive != nil {
+		in.IsActive = *body.IsActive
+	}
+	switch {
+	case !slugPattern.MatchString(in.Slug):
+		return store.ExamInput{}, "Use a lowercase slug of letters, digits and hyphens (at least 2 characters)."
+	case in.Title == "" || len([]rune(in.Title)) > 120:
+		return store.ExamInput{}, "Title is required and must be 120 characters or fewer."
+	case len([]rune(in.Tagline)) > 160:
+		return store.ExamInput{}, "Tagline must be 160 characters or fewer."
+	case len([]rune(in.Description)) > 4000:
+		return store.ExamInput{}, "Description must be 4000 characters or fewer."
+	case in.PricePKR < 0 || in.PricePKR > 1000000:
+		return store.ExamInput{}, "Price must be between 0 and 1,000,000 PKR."
+	case in.DurationMinutes < 15 || in.DurationMinutes > 720:
+		return store.ExamInput{}, "Duration must be between 15 and 720 minutes."
+	}
+	return in, ""
+}
+
+// splitExamFlags turns the single flags field into individual tokens. Flags are
+// separated by newlines, spaces, commas, semicolons or pipes; duplicates are
+// dropped before hashing.
+func splitExamFlags(raw string) []string {
+	fields := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case ' ', '\t', '\n', '\r', ',', ';', '|':
+			return true
+		}
+		return false
+	})
+	out := make([]string, 0, len(fields))
+	seen := map[string]bool{}
+	for _, field := range fields {
+		field = strings.TrimSpace(field)
+		if field == "" || seen[field] {
+			continue
+		}
+		seen[field] = true
+		out = append(out, field)
+	}
+	return out
+}
+
+// examReportMIME detects the two accepted report formats from file content:
+// PDF by its header and DOCX by the OOXML word/document.xml entry inside the
+// ZIP container. The client-supplied filename and content type are ignored.
+func examReportMIME(data []byte) (string, bool) {
+	if len(data) >= 5 && bytes.Equal(data[:5], []byte("%PDF-")) {
+		return "application/pdf", true
+	}
+	if len(data) >= 4 && data[0] == 'P' && data[1] == 'K' &&
+		(data[2] == 3 || data[2] == 5 || data[2] == 7) &&
+		(data[3] == 4 || data[3] == 6 || data[3] == 8) {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err == nil {
+			for i, entry := range zr.File {
+				if i >= 2000 {
+					break
+				}
+				if strings.EqualFold(entry.Name, "word/document.xml") {
+					return "application/vnd.openxmlformats-officedocument.wordprocessingml.document", true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+func examReportExt(mime string) string {
+	if mime == "application/pdf" {
+		return ".pdf"
+	}
+	return ".docx"
+}
+
+// sanitizeExamFilename keeps a short ASCII basename with the extension that
+// matches the detected report format, so Content-Disposition is always safe.
+func sanitizeExamFilename(raw, ext string) string {
+	raw = strings.ReplaceAll(raw, "\\", "/")
+	raw = filepath.Base(raw)
+	var b strings.Builder
+	for _, r := range raw {
+		if b.Len() >= 100 {
+			break
+		}
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			r == '.', r == '-', r == '_', r == ' ':
+			b.WriteRune(r)
+		}
+	}
+	name := strings.Trim(strings.TrimSpace(b.String()), ".")
+	lower := strings.ToLower(name)
+	for _, known := range []string{".pdf", ".docx", ".doc"} {
+		if strings.HasSuffix(lower, known) {
+			name = strings.TrimSpace(name[:len(name)-len(known)])
+			break
+		}
+	}
+	if name == "" {
+		name = "exam-report"
+	}
+	return name + ext
+}
+
+func writeExamReportDownload(w http.ResponseWriter, filename, mime string, data []byte) {
+	if mime != "application/pdf" &&
+		mime != "application/vnd.openxmlformats-officedocument.wordprocessingml.document" {
+		mime = "application/octet-stream"
+	}
+	safe := sanitizeExamFilename(filename, examReportExt(mime))
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safe))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}

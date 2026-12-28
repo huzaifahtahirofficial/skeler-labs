@@ -121,6 +121,22 @@
   const freeBudgetDetailEl = document.querySelector("[data-free-budget-detail]");
   const concurrencyStateEl = document.querySelector("[data-concurrency-state]");
   const concurrencyDetailEl = document.querySelector("[data-concurrency-detail]");
+  const examsCountEl = document.querySelector("[data-admin-exams-count]");
+  const examsListEl = document.querySelector("[data-admin-exams]");
+  const examNewBtn = document.querySelector("[data-exam-new]");
+  const examFormEl = document.querySelector("[data-exam-form]");
+  const examFormModeEl = document.querySelector("[data-exam-form-mode]");
+  const examFormTitleEl = document.querySelector("[data-exam-form-title]");
+  const examFormMsgEl = document.querySelector("[data-exam-form-msg]");
+  const examSaveBtn = document.querySelector("[data-exam-save]");
+  const examMachinesEl = document.querySelector("[data-exam-machines]");
+  const examMachinesTitleEl = document.querySelector("[data-exam-machines-title]");
+  const examMachinesCountEl = document.querySelector("[data-exam-machines-count]");
+  const examEnrollmentsEl = document.querySelector("[data-exam-enrollments]");
+  const examEnrollCountEl = document.querySelector("[data-exam-enroll-count]");
+  const examFilterEl = document.querySelector("[data-exam-filter]");
+  const examStatusFilterEl = document.querySelector("[data-exam-status-filter]");
+  const examRefreshBtn = document.querySelector("[data-exam-refresh]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -137,6 +153,14 @@
     slides: [],
     orgs: [],
     orgApps: [],
+    exams: [],
+    examLabs: [],
+    examEnrollments: [],
+    examReceipts: {},
+    examSelectedId: "",
+    examEditId: "",
+    examLoaded: false,
+    examLabsLoaded: false,
     users: [],
     plans: [],
     subs: [],
@@ -250,13 +274,14 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "plans", "subscriptions", "billing", "users", "avatars", "ranks", "paths", "slider", "universities", "onboarding", "community"];
+  const VIEWS = ["overview", "labs", "plans", "subscriptions", "billing", "exams", "users", "avatars", "ranks", "paths", "slider", "universities", "onboarding", "community"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
     plans: "key",
     subscriptions: "trophy",
     billing: "receipt",
+    exams: "flag",
     users: "users",
     avatars: "fingerprint",
     ranks: "shield",
@@ -272,6 +297,7 @@
     plans: "Plans",
     subscriptions: "Subscriptions",
     billing: "Billing",
+    exams: "Exams",
     users: "Accounts",
     avatars: "Avatars",
     ranks: "Ranks",
@@ -314,6 +340,7 @@
     if (name === "plans" && !state.plansLoaded) loadPlans();
     if (name === "subscriptions" && !state.subsLoaded) loadSubscriptions();
     if (name === "billing" && !state.billingLoaded) loadBilling();
+    if (name === "exams" && !state.examLoaded) loadExams();
     if (name === "ranks" && !state.ranksLoaded) loadRanks();
     if (name === "paths" && !state.pathsLoaded) loadPathsAdmin();
     if (name === "slider" && !state.pathsLoaded) loadPathsAdmin();
@@ -355,7 +382,7 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";
@@ -423,6 +450,12 @@
     const pendingUpgrades = state.upgrades.filter(function (u) { return u.status === "pending"; }).length;
     const billingPending = pendingProofs + pendingUpgrades;
     setTabCount("billing", billingPending ? billingPending + " pending" : S.formatCount(state.vouchers.length));
+    const pendingExams = state.exams.reduce(function (sum, exam) { return sum + (exam.pendingCount || 0); }, 0);
+    setTabCount("exams", !state.examLoaded && !state.exams.length
+      ? "—"
+      : pendingExams
+        ? pendingExams + " pending"
+        : S.formatCount(state.exams.length));
     setTabCount("users", S.formatCount(state.users.length));
     setTabCount("avatars", S.formatCount(state.avatars.length));
     const customRanks = state.ranks.filter(function (rank) { return !!rank.iconUrl; }).length;
@@ -2409,7 +2442,7 @@
   refreshBtn.addEventListener("click", async function () {
     refreshBtn.disabled = true;
     try {
-      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams()]);
       S.toast("Admin data reloaded.", "ok");
     } finally {
       refreshBtn.disabled = false;
@@ -5412,13 +5445,866 @@
     });
   }
 
+  /* ------------------------------------------------------- certification exams */
+
+  function examById(id) {
+    return state.exams.filter(function (exam) { return exam.id === id; })[0] || null;
+  }
+
+  function examEnrollmentById(id) {
+    return state.examEnrollments.filter(function (en) { return en.id === id; })[0] || null;
+  }
+
+  function examDurationLabel(minutes) {
+    const total = Math.max(0, Number(minutes) || 0);
+    if (total < 60) return total + " min";
+    const hours = Math.floor(total / 60);
+    const rest = total % 60;
+    return rest ? hours + "h " + rest + "m" : hours + "h";
+  }
+
+  function examBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1).replace(/\.0$/, "") + " KB";
+    return (n / (1024 * 1024)).toFixed(1).replace(/\.0$/, "") + " MB";
+  }
+
+  function examStatusMeta(status) {
+    const map = {
+      pending: { label: "Pending review", admin: "is-draft" },
+      approved: { label: "In progress", admin: "is-live" },
+      completed: { label: "Completed", admin: "is-live" },
+      rejected: { label: "Rejected", admin: "is-muted" },
+      expired: { label: "Expired", admin: "is-muted" },
+    };
+    return map[status] || { label: status || "Unknown", admin: "is-muted" };
+  }
+
+  function examSessionState(session) {
+    if (!session) return { key: "idle", label: "Not started" };
+    const status = String(session.status || "");
+    const map = {
+      running: "Running",
+      starting: "Provisioning",
+      queued: "Queued",
+      failed: "Failed",
+      expired: "Expired",
+      stopped: "Stopped",
+    };
+    if (map[status]) return { key: status, label: map[status] };
+    return { key: "idle", label: status || "Not started" };
+  }
+
+  function renderAdminExams() {
+    if (!examsListEl) return;
+    const totalPending = state.exams.reduce(function (sum, exam) { return sum + (exam.pendingCount || 0); }, 0);
+    if (examsCountEl) {
+      examsCountEl.textContent = state.exams.length
+        ? state.exams.length + " " + S.plural(state.exams.length, "exam") +
+          (totalPending ? " · " + totalPending + " pending" : "")
+        : "No exams";
+    }
+    if (!state.exams.length) {
+      examsListEl.innerHTML = '<p class="admin-empty">No exams yet. Create the first one with "New exam".</p>';
+      return;
+    }
+    examsListEl.innerHTML = state.exams.map(function (exam) {
+      const machines = exam.machines || [];
+      const machineCount = Number(exam.machineCount) || machines.length;
+      const selected = exam.id === state.examSelectedId;
+      const meta = [
+        exam.slug,
+        "PKR " + S.formatCount(exam.pricePkr),
+        examDurationLabel(exam.durationMinutes),
+        machineCount + " " + S.plural(machineCount, "machine"),
+        (exam.enrollmentCount || 0) + " " + S.plural(exam.enrollmentCount || 0, "enrollment"),
+      ];
+      if (exam.pendingCount) meta.push(exam.pendingCount + " pending");
+      return (
+        '<article class="path-admin-item' + (exam.isActive ? "" : " is-retired") + '">' +
+          '<span class="path-admin-thumb">' + S.icon("flag") + "</span>" +
+          '<div class="path-admin-copy">' +
+            "<strong>" + S.escape(exam.title) + "</strong>" +
+            '<span class="path-admin-meta">' + S.escape(meta.join(" · ")) + "</span>" +
+            (exam.tagline ? '<span class="path-admin-desc">' + S.escape(exam.tagline) + "</span>" : "") +
+          "</div>" +
+          '<div class="path-admin-actions">' +
+            '<span class="admin-status ' + (exam.isActive ? "is-live" : "is-muted") + '">' +
+              (exam.isActive ? "Open" : "Closed") + "</span>" +
+            '<button class="btn btn-sm' + (selected ? " btn-primary" : "") + '" type="button" data-exam-select data-id="' +
+              S.escape(exam.id) + '"' + (selected ? " disabled" : "") + ">Machines</button>" +
+            '<button class="btn btn-sm" type="button" data-exam-edit data-id="' + S.escape(exam.id) + '">Edit</button>' +
+            '<button class="btn btn-sm btn-danger" type="button" data-exam-delete data-id="' +
+              S.escape(exam.id) + '">Delete</button>' +
+          "</div>" +
+        "</article>"
+      );
+    }).join("");
+  }
+
+  function renderExamMachines() {
+    if (!examMachinesEl) return;
+    const exam = examById(state.examSelectedId);
+    if (!exam) {
+      if (examMachinesTitleEl) examMachinesTitleEl.textContent = "Exam machines";
+      if (examMachinesCountEl) examMachinesCountEl.textContent = "—";
+      examMachinesEl.innerHTML =
+        '<p class="muted exam-admin-machines-empty">Select an exam above to manage its machines.</p>';
+      return;
+    }
+    const machines = (exam.machines || []).slice().sort(function (a, b) {
+      return (a.position || 0) - (b.position || 0);
+    });
+    const locked = (exam.enrollmentCount || 0) > 0;
+    if (examMachinesTitleEl) examMachinesTitleEl.textContent = "Machines · " + exam.title;
+    if (examMachinesCountEl) {
+      examMachinesCountEl.textContent = machines.length
+        ? machines.length + " " + S.plural(machines.length, "machine") + (locked ? " · locked" : "")
+        : "No machines";
+    }
+
+    let list = "";
+    if (machines.length) {
+      list = '<div class="exam-admin-machine-list">' + machines.map(function (machine, index) {
+        const labLine = machine.labSlug +
+          (machine.labTitle && machine.title ? " · " + machine.labTitle : "") +
+          " · pos " + (machine.position || 0);
+        return (
+          '<div class="exam-admin-machine">' +
+            '<span class="exam-admin-machine-n">M' + (index + 1) + "</span>" +
+            '<div class="exam-admin-machine-copy">' +
+              "<strong>" + S.escape(machine.title || machine.labTitle || machine.labSlug) + "</strong>" +
+              '<span class="exam-admin-machine-meta">' + S.escape(labLine) + "</span>" +
+              (machine.description
+                ? '<p class="exam-admin-machine-desc">' + S.escape(machine.description) + "</p>"
+                : "") +
+            "</div>" +
+            (locked
+              ? ""
+              : '<button class="btn btn-sm btn-danger" type="button" data-exam-machine-remove data-exam-id="' +
+                  S.escape(exam.id) + '" data-machine="' + S.escape(machine.id) + '">Remove</button>') +
+          "</div>"
+        );
+      }).join("") + "</div>";
+    } else {
+      list = '<p class="muted exam-admin-machines-empty" style="margin-bottom:12px">' +
+        "This exam has no machines yet. Add at least one before approving enrollments.</p>";
+    }
+
+    let form = "";
+    if (locked) {
+      form = '<p class="exam-admin-lock">Machines are locked because ' +
+        S.escape(String(exam.enrollmentCount || 0)) +
+        ((exam.enrollmentCount || 0) === 1 ? " candidate has" : " candidates have") +
+        " already enrolled. Create a new exam for a changed machine list.</p>";
+    } else if (!state.examLabs.length) {
+      form = '<p class="muted exam-admin-machines-empty">No runnable labs are available to attach.</p>';
+    } else {
+      const options = state.examLabs.map(function (lab) {
+        return '<option value="' + S.escape(lab.slug) + '">' +
+          S.escape(lab.title || lab.slug) + " (" + S.escape(lab.slug) + ")</option>";
+      }).join("");
+      form =
+        '<form class="exam-admin-machine-add" data-exam-machine-form data-exam-id="' + S.escape(exam.id) + '" novalidate>' +
+          '<div class="field-row">' +
+            '<label class="field"><span class="field-label">Runnable lab</span>' +
+              '<select name="labSlug">' + options + "</select></label>" +
+            '<label class="field"><span class="field-label">Machine title <span class="field-opt">optional</span></span>' +
+              '<input type="text" name="title" maxlength="120" placeholder="Defaults to the lab title" autocomplete="off"></label>' +
+          "</div>" +
+          '<div class="field-row">' +
+            '<label class="field"><span class="field-label">Description <span class="field-opt">optional</span></span>' +
+              '<input type="text" name="description" maxlength="1000" placeholder="What the candidate should find on this machine" autocomplete="off"></label>' +
+            '<label class="field"><span class="field-label">Position</span>' +
+              '<input type="number" name="position" min="0" max="1000" step="1" value="' + S.escape(String(machines.length)) + '"></label>' +
+          "</div>" +
+          '<div class="exam-admin-machine-foot">' +
+            '<p class="form-msg" data-exam-machine-msg role="status"></p>' +
+            '<button class="btn btn-primary btn-sm" type="submit">' + S.icon("server") + "Add machine</button>" +
+          "</div>" +
+        "</form>";
+    }
+
+    examMachinesEl.innerHTML = list + form;
+    S.icons(examMachinesEl);
+  }
+
+  function populateExamFilter() {
+    if (!examFilterEl) return;
+    const current = examFilterEl.value;
+    const options = ['<option value="">All exams</option>'];
+    state.exams.forEach(function (exam) {
+      options.push('<option value="' + S.escape(exam.id) + '">' + S.escape(exam.title) + "</option>");
+    });
+    examFilterEl.innerHTML = options.join("");
+    const stillThere = state.exams.some(function (exam) { return exam.id === current; });
+    examFilterEl.value = stillThere ? current : "";
+  }
+
+  function fetchExamReceipt(id) {
+    if (state.examReceipts[id]) return Promise.resolve(state.examReceipts[id]);
+    const headers = new Headers();
+    headers.set("X-Client-Id", S.clientId());
+    const token = state.token || S.authToken();
+    if (token) headers.set("Authorization", "Bearer " + token);
+    return fetch(S.apiBase + "/api/admin/exam-enrollments/" + encodeURIComponent(id) + "/receipt", {
+      headers: headers,
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error("Receipt unavailable.");
+        return res.blob();
+      })
+      .then(function (blob) {
+        const url = URL.createObjectURL(blob);
+        state.examReceipts[id] = url;
+        return url;
+      });
+  }
+
+  function paintExamReceiptThumbs() {
+    document.querySelectorAll("[data-exam-receipt-img]").forEach(function (host) {
+      const id = host.getAttribute("data-exam-receipt-img");
+      const en = examEnrollmentById(id);
+      if (en && !en.hasReceipt) {
+        host.classList.add("is-missing");
+        host.innerHTML = S.icon("receipt");
+        return;
+      }
+      fetchExamReceipt(id)
+        .then(function (url) {
+          host.innerHTML = '<img src="' + url + '" alt="" loading="lazy" decoding="async">';
+        })
+        .catch(function () {
+          host.classList.add("is-missing");
+          host.innerHTML = S.icon("receipt");
+        });
+    });
+  }
+
+  function openExamReceipt(en) {
+    if (!en) return;
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<div class="modal-card is-wide" role="dialog" aria-modal="true" aria-labelledby="exam-receipt-title">' +
+        '<div class="modal-head">' +
+          '<div><div class="eyebrow">Exam receipt</div>' +
+            '<h3 id="exam-receipt-title">' + S.escape(en.email || en.handle) + "</h3></div>" +
+          '<button class="icon-btn" type="button" data-exam-receipt-close aria-label="Close">' + S.icon("x") + "</button>" +
+        "</div>" +
+        '<p class="modal-lead">' + S.escape(en.examTitle) + " · PKR " + S.escape(S.formatCount(en.amountPkr)) +
+          " · " + S.escape(methodLabel(en.paymentMethod)) + "</p>" +
+        '<div class="exam-receipt-full" data-exam-receipt-full><span class="muted">Loading receipt…</span></div>' +
+      "</div>";
+    document.body.appendChild(scrim);
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-exam-receipt-close]")) close();
+    });
+
+    const host = scrim.querySelector("[data-exam-receipt-full]");
+    fetchExamReceipt(en.id)
+      .then(function (url) {
+        host.innerHTML = '<img src="' + url + '" alt="Payment receipt for ' +
+          S.escape(en.email || en.handle) + '">';
+      })
+      .catch(function () {
+        host.innerHTML = '<p class="form-msg show bad" style="margin:0">Receipt bytes are no longer available.</p>';
+      });
+  }
+
+  function examEnrollCard(en) {
+    const meta = examStatusMeta(en.status);
+    const pending = en.status === "pending";
+    const approved = en.status === "approved";
+    const sub = en.submission || null;
+    const machines = en.machines || [];
+
+    const receiptBlock = en.hasReceipt
+      ? '<button class="proof-thumb" type="button" data-exam-receipt-open data-id="' + S.escape(en.id) +
+          '" aria-label="Open receipt for ' + S.escape(en.email || en.handle || "candidate") + '">' +
+          '<span data-exam-receipt-img="' + S.escape(en.id) + '">' + S.icon("receipt") + "</span>" +
+        "</button>"
+      : '<span class="exam-admin-receipt-readonly">Receipt deleted after the 3-business-day window</span>';
+
+    const receiptBits = [S.escape(methodLabel(en.paymentMethod))];
+    if (en.paymentReference) receiptBits.push("ref <code>" + S.escape(en.paymentReference) + "</code>");
+    if (en.hasReceipt && en.receiptUploadedAt) receiptBits.push("uploaded " + S.escape(S.timeAgo(en.receiptUploadedAt)));
+    if (en.paymentNote) receiptBits.push("note: " + S.escape(en.paymentNote));
+    if (en.reviewNote) receiptBits.push("review: " + S.escape(en.reviewNote));
+
+    let machineBlock;
+    if (machines.length) {
+      machineBlock =
+        '<ul class="exam-admin-machine-sessions">' +
+          machines.map(function (machine, index) {
+            const info = examSessionState(machine.session);
+            const title = machine.title || machine.labTitle || machine.labSlug;
+            return (
+              "<li>" +
+                "<span><strong>M" + (index + 1) + "</strong> " + S.escape(title) + "</span>" +
+                '<span class="exam-machine-status is-' + S.escape(info.key) + '">' + S.escape(info.label) + "</span>" +
+              "</li>"
+            );
+          }).join("") +
+        "</ul>";
+    } else {
+      machineBlock = "<p>No machines configured on this exam.</p>";
+    }
+
+    let submissionBlock;
+    if (sub) {
+      const bits = [];
+      bits.push(
+        "<p>Flags: <strong>" + S.escape(String(sub.flagsMatched)) + " / " +
+          S.escape(String(sub.flagsTotal)) + "</strong> matched" +
+          (sub.flagsAccepted
+            ? " · accepted"
+            : sub.flagsSubmitted ? " · incomplete" : "") + "</p>"
+      );
+      if (sub.flagsSubmittedAt) {
+        bits.push("<p>Last flag try " + S.escape(S.shortDateTime(sub.flagsSubmittedAt)) + "</p>");
+      }
+      if (sub.reportSubmittedAt) {
+        const stateText = sub.reportAvailable
+          ? "Available until " + S.escape(S.shortDateTime(sub.reportPurgeAfter))
+          : sub.reportPurgedAt
+            ? "Deleted " + S.escape(S.shortDate(sub.reportPurgedAt)) + " after the 7-day window"
+            : "No longer retained";
+        bits.push(
+          "<p>Report <code>" + S.escape(sub.reportFilename || "exam-report") + "</code> · " +
+            S.escape(examBytes(sub.reportSizeBytes)) + "<br>" + stateText + "</p>"
+        );
+      }
+      submissionBlock = bits.join("");
+    } else {
+      submissionBlock = "<p>No flags or report submitted yet.</p>";
+    }
+
+    const dates = ["Enrolled " + S.escape(S.shortDateTime(en.createdAt))];
+    if (en.startedAt) dates.push("Started " + S.escape(S.shortDateTime(en.startedAt)));
+    if (en.expiresAt) dates.push("Deadline " + S.escape(S.shortDateTime(en.expiresAt)));
+    if (en.completedAt) dates.push("Completed " + S.escape(S.shortDateTime(en.completedAt)));
+
+    let actions = "";
+    if (pending) {
+      actions +=
+        '<button class="btn btn-sm btn-primary" type="button" data-exam-approve data-id="' +
+          S.escape(en.id) + '">Approve &amp; start</button>' +
+        '<button class="btn btn-sm btn-danger" type="button" data-exam-reject data-id="' +
+          S.escape(en.id) + '">Reject</button>';
+    } else if (approved) {
+      actions +=
+        '<button class="btn btn-sm" type="button" data-exam-approve data-id="' + S.escape(en.id) +
+          '">Retry machines</button>';
+    }
+    if (sub && sub.reportSubmittedAt && sub.reportAvailable) {
+      actions +=
+        '<button class="btn btn-sm" type="button" data-exam-report-download data-id="' + S.escape(en.id) +
+          '" data-filename="' + S.escape(sub.reportFilename || "exam-report") + '">' +
+          S.icon("download") + "Report</button>";
+    }
+
+    return (
+      '<article class="exam-admin-enroll' + (pending ? " is-pending" : "") + '">' +
+        '<header class="exam-admin-enroll-head">' +
+          '<div class="exam-admin-enroll-title">' +
+            '<span class="eyebrow">' + S.escape(en.examTitle) + "</span>" +
+            "<strong>" + S.escape(en.email || en.handle || "Candidate") + "</strong>" +
+            '<span class="admin-sub">' + S.escape(en.handle || "") + " · " + S.escape(en.examSlug) + "</span>" +
+          "</div>" +
+          '<div class="exam-admin-enroll-side">' +
+            '<span class="admin-status ' + meta.admin + '">' + S.escape(meta.label) + "</span>" +
+            '<span class="exam-admin-amount">' + S.escape("PKR " + S.formatCount(en.amountPkr)) + "</span>" +
+          "</div>" +
+        "</header>" +
+        '<div class="exam-admin-enroll-grid">' +
+          '<div class="exam-admin-receipt">' + receiptBlock +
+            '<span class="exam-admin-receipt-note">' + receiptBits.join("<br>") + "</span>" +
+          "</div>" +
+          '<div class="exam-admin-block">' +
+            '<span class="exam-admin-block-title">Machines</span>' + machineBlock +
+          "</div>" +
+          '<div class="exam-admin-block">' +
+            '<span class="exam-admin-block-title">Submission</span>' + submissionBlock +
+          "</div>" +
+        "</div>" +
+        '<footer class="exam-admin-enroll-foot">' +
+          '<span class="exam-admin-enroll-dates">' + dates.join(" · ") + "</span>" +
+          '<div class="admin-row-actions">' + actions + "</div>" +
+        "</footer>" +
+      "</article>"
+    );
+  }
+
+  function renderExamQueue() {
+    if (!examEnrollmentsEl) return;
+    const items = state.examEnrollments;
+    if (examEnrollCountEl) {
+      const pending = items.filter(function (en) { return en.status === "pending"; }).length;
+      examEnrollCountEl.textContent = items.length
+        ? items.length + " " + S.plural(items.length, "enrollment") + (pending ? " · " + pending + " pending" : "")
+        : "No enrollments";
+    }
+    if (!items.length) {
+      examEnrollmentsEl.innerHTML = '<p class="muted exam-admin-queue-empty">No enrollments match these filters.</p>';
+      return;
+    }
+    examEnrollmentsEl.innerHTML = items.map(examEnrollCard).join("");
+    S.icons(examEnrollmentsEl);
+    paintExamReceiptThumbs();
+  }
+
+  async function loadExamQueue() {
+    if (!examEnrollmentsEl) return;
+    const params = [];
+    const examId = examFilterEl ? examFilterEl.value : "";
+    const status = examStatusFilterEl ? examStatusFilterEl.value : "";
+    if (examId) params.push("exam=" + encodeURIComponent(examId));
+    if (status) params.push("status=" + encodeURIComponent(status));
+    const query = params.length ? "?" + params.join("&") : "";
+    try {
+      const data = await adminApi("/api/admin/exam-enrollments" + query);
+      state.examEnrollments = data.items || [];
+      const keep = {};
+      state.examEnrollments.forEach(function (en) { keep[en.id] = true; });
+      Object.keys(state.examReceipts).forEach(function (id) {
+        if (keep[id]) return;
+        try {
+          URL.revokeObjectURL(state.examReceipts[id]);
+        } catch (err) {
+          /* ignore */
+        }
+        delete state.examReceipts[id];
+      });
+      renderExamQueue();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      if (examEnrollCountEl) examEnrollCountEl.textContent = "Unavailable";
+      examEnrollmentsEl.innerHTML = '<p class="admin-empty">Could not load exam enrollments. ' +
+        S.escape((err && err.message) || "") + "</p>";
+    }
+  }
+
+  async function loadExams() {
+    try {
+      const results = await Promise.all([
+        adminApi("/api/admin/exams"),
+        adminApi("/api/admin/exam-labs"),
+      ]);
+      state.exams = results[0].items || [];
+      state.examLabs = results[1].items || [];
+      state.examLabsLoaded = true;
+      state.examLoaded = true;
+      if (!examById(state.examSelectedId)) {
+        state.examSelectedId = state.exams.length ? state.exams[0].id : "";
+      }
+      renderAdminExams();
+      renderExamMachines();
+      populateExamFilter();
+      await loadExamQueue();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      if (examsCountEl) examsCountEl.textContent = "Unavailable";
+      if (examsListEl) {
+        examsListEl.innerHTML = '<p class="admin-empty">Could not load exams. ' +
+          S.escape((err && err.message) || "") + "</p>";
+      }
+      if (examEnrollmentsEl) {
+        examEnrollmentsEl.innerHTML = '<p class="admin-empty">Could not load exam enrollments.</p>';
+      }
+    }
+  }
+
+  function openExamForm(exam) {
+    if (!examFormEl) return;
+    state.examEditId = exam ? exam.id : "";
+    examFormEl.hidden = false;
+    if (examFormModeEl) examFormModeEl.textContent = exam ? "Edit exam" : "New exam";
+    if (examFormTitleEl) examFormTitleEl.textContent = exam ? exam.title : "Create an exam";
+    examFormEl.querySelector('[name="slug"]').value = exam ? exam.slug : "";
+    examFormEl.querySelector('[name="title"]').value = exam ? exam.title : "";
+    examFormEl.querySelector('[name="pricePkr"]').value = exam ? String(exam.pricePkr) : "";
+    examFormEl.querySelector('[name="durationMinutes"]').value = exam ? String(exam.durationMinutes) : "120";
+    examFormEl.querySelector('[name="isActive"]').value = exam ? (exam.isActive ? "true" : "false") : "true";
+    examFormEl.querySelector('[name="tagline"]').value = exam ? (exam.tagline || "") : "";
+    examFormEl.querySelector('[name="description"]').value = exam ? (exam.description || "") : "";
+    if (examSaveBtn) examSaveBtn.textContent = exam ? "Save changes" : "Create exam";
+    setMsg(examFormMsgEl, "", "");
+    if (examFormEl.scrollIntoView) {
+      examFormEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    const first = examFormEl.querySelector('[name="slug"]');
+    if (first) first.focus();
+  }
+
+  function closeExamForm() {
+    if (!examFormEl) return;
+    examFormEl.hidden = true;
+    state.examEditId = "";
+    setMsg(examFormMsgEl, "", "");
+  }
+
+  async function deleteExam(id) {
+    const exam = examById(id);
+    if (!exam) return;
+    const ok = await confirmDialog({
+      title: "Delete this exam?",
+      body: "<strong>" + S.escape(exam.title) + "</strong> and its machine list will be removed. " +
+        "Exams with enrollments cannot be deleted.",
+      confirm: "Delete exam",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/exams/" + encodeURIComponent(id), { method: "DELETE" });
+      S.toast("Exam deleted.", "ok");
+      if (state.examEditId === id) closeExamForm();
+      if (state.examSelectedId === id) state.examSelectedId = "";
+      await loadExams();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not delete the exam.", "warn");
+    }
+  }
+
+  async function approveExamEnrollment(en, button) {
+    const pending = en.status === "pending";
+    const machineCount = (en.machines || []).length;
+    const ok = await confirmDialog({
+      title: pending ? "Approve this exam enrollment?" : "Start remaining exam machines?",
+      body: pending
+        ? "Approval starts the <strong>" + S.escape(examDurationLabel(en.durationMinutes)) +
+          "</strong> time frame and provisions <strong>" + machineCount + " " +
+          S.plural(machineCount, "machine") + "</strong> on the paid VPN pool for <strong>" +
+          S.escape(en.email || en.handle) + "</strong>."
+        : "The exam clock is already running for <strong>" + S.escape(en.email || en.handle) +
+          "</strong>. Retrying starts any machine that is not running yet.",
+      confirm: pending ? "Approve & start" : "Retry machines",
+    });
+    if (!ok) return;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Working…";
+    }
+    try {
+      const data = await adminApi("/api/admin/exam-enrollments/" + encodeURIComponent(en.id) + "/approve", {
+        method: "POST",
+      });
+      S.toast((data && data.message) || "Enrollment approved. Machines are being provisioned.", "ok");
+      await loadExams();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not approve the enrollment.", "warn");
+      if (button) {
+        button.disabled = false;
+        button.textContent = pending ? "Approve & start" : "Retry machines";
+      }
+    }
+  }
+
+  function openExamRejectDialog(en) {
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card" role="dialog" aria-modal="true" aria-labelledby="exam-reject-title" novalidate>' +
+        '<span class="eyebrow">Exam review</span>' +
+        '<h3 id="exam-reject-title">Reject this enrollment?</h3>' +
+        "<p>" + S.escape(en.email || en.handle) + " · " + S.escape(en.examTitle) +
+          " · PKR " + S.formatCount(en.amountPkr) + "</p>" +
+        '<div class="modal-form">' +
+          '<label class="field"><span class="field-label">Note for the candidate</span>' +
+            '<textarea name="note" maxlength="500" rows="3" placeholder="The payment could not be verified."></textarea></label>' +
+          '<p class="form-hint">Shown to the candidate on their exam attempt. Explain what to fix before enrolling again.</p>' +
+        "</div>" +
+        '<div class="form-msg" data-exam-reject-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-exam-reject-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-danger" data-exam-reject-save>Reject enrollment</button>' +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = scrim.querySelector("[data-exam-reject-msg]");
+    const saveBtn = scrim.querySelector("[data-exam-reject-save]");
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-exam-reject-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        const data = await adminApi("/api/admin/exam-enrollments/" + encodeURIComponent(en.id) + "/reject", {
+          method: "POST",
+          body: JSON.stringify({ note: fieldValue(form, "note").trim() }),
+        });
+        close();
+        S.toast((data && data.message) || "Enrollment rejected.", "ok");
+        await loadExams();
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, (err && err.message) || "Could not reject the enrollment.", "bad");
+      }
+    });
+
+    const noteInput = form.querySelector('textarea[name="note"]');
+    if (noteInput) noteInput.focus();
+  }
+
+  async function downloadExamReport(enrollmentId, filename, button) {
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.textContent = "Preparing…";
+    try {
+      const headers = new Headers();
+      headers.set("X-Client-Id", S.clientId());
+      const token = state.token || S.authToken();
+      if (token) headers.set("Authorization", "Bearer " + token);
+      const res = await fetch(S.apiBase + "/api/admin/exam-enrollments/" +
+        encodeURIComponent(enrollmentId) + "/report", { headers: headers });
+      if (!res.ok) {
+        let message = "Could not download the report.";
+        try {
+          const data = await res.json();
+          if (data && (data.message || data.error)) message = data.message || data.error;
+        } catch (err) {
+          /* not JSON */
+        }
+        throw new Error(message);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename || "exam-report";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    } catch (err) {
+      S.toast((err && err.message) || "Could not download the report.", "warn");
+    } finally {
+      button.disabled = false;
+      button.innerHTML = original;
+      S.icons(button);
+    }
+  }
+
+  if (examNewBtn) {
+    examNewBtn.addEventListener("click", function () { openExamForm(null); });
+  }
+  document.querySelectorAll("[data-exam-cancel]").forEach(function (btn) {
+    btn.addEventListener("click", closeExamForm);
+  });
+
+  if (examFormEl) {
+    examFormEl.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = {
+        slug: fieldValue(examFormEl, "slug").trim().toLowerCase(),
+        title: fieldValue(examFormEl, "title").trim(),
+        tagline: fieldValue(examFormEl, "tagline").trim(),
+        description: fieldValue(examFormEl, "description").trim(),
+        pricePkr: parseInt(fieldValue(examFormEl, "pricePkr"), 10),
+        durationMinutes: parseInt(fieldValue(examFormEl, "durationMinutes"), 10),
+        isActive: fieldValue(examFormEl, "isActive") !== "false",
+      };
+      if (!payload.slug || !payload.title) {
+        setMsg(examFormMsgEl, "Slug and title are required.", "bad");
+        return;
+      }
+      if (!Number.isFinite(payload.pricePkr) || payload.pricePkr < 0) {
+        setMsg(examFormMsgEl, "Enter a fee of 0 or more PKR.", "bad");
+        return;
+      }
+      if (!Number.isFinite(payload.durationMinutes)) {
+        setMsg(examFormMsgEl, "Enter the exam time frame in minutes.", "bad");
+        return;
+      }
+      const editingId = state.examEditId;
+      if (examSaveBtn) examSaveBtn.disabled = true;
+      setMsg(examFormMsgEl, "Saving…", "");
+      try {
+        const data = editingId
+          ? await adminApi("/api/admin/exams/" + encodeURIComponent(editingId), {
+              method: "PUT",
+              body: JSON.stringify(payload),
+            })
+          : await adminApi("/api/admin/exams", {
+              method: "POST",
+              body: JSON.stringify(payload),
+            });
+        const saved = data && data.exam;
+        closeExamForm();
+        S.toast(editingId ? "Exam updated." : "Exam created. Add its machines next.", "ok");
+        if (saved && !editingId) state.examSelectedId = saved.id;
+        await loadExams();
+      } catch (err) {
+        if (authExpired(err)) return;
+        setMsg(examFormMsgEl, (err && err.message) || "Could not save the exam.", "bad");
+      } finally {
+        if (examSaveBtn) examSaveBtn.disabled = false;
+      }
+    });
+  }
+
+  if (examsListEl) {
+    examsListEl.addEventListener("click", function (event) {
+      const selectBtn = event.target.closest("[data-exam-select]");
+      if (selectBtn) {
+        state.examSelectedId = selectBtn.getAttribute("data-id") || "";
+        renderAdminExams();
+        renderExamMachines();
+        return;
+      }
+      const editBtn = event.target.closest("[data-exam-edit]");
+      if (editBtn) {
+        const exam = examById(editBtn.getAttribute("data-id") || "");
+        if (exam) openExamForm(exam);
+        return;
+      }
+      const deleteBtn = event.target.closest("[data-exam-delete]");
+      if (deleteBtn) {
+        deleteExam(deleteBtn.getAttribute("data-id") || "");
+      }
+    });
+  }
+
+  if (examMachinesEl) {
+    examMachinesEl.addEventListener("submit", async function (event) {
+      const form = event.target.closest("[data-exam-machine-form]");
+      if (!form) return;
+      event.preventDefault();
+      const examId = form.getAttribute("data-exam-id") || "";
+      const msg = form.querySelector("[data-exam-machine-msg]");
+      const button = form.querySelector('button[type="submit"]');
+      const payload = {
+        labSlug: fieldValue(form, "labSlug").trim(),
+        title: fieldValue(form, "title").trim(),
+        description: fieldValue(form, "description").trim(),
+        position: parseInt(fieldValue(form, "position"), 10) || 0,
+      };
+      if (!payload.labSlug) {
+        setMsg(msg, "Choose a runnable lab.", "bad");
+        return;
+      }
+      if (button) button.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        await adminApi("/api/admin/exams/" + encodeURIComponent(examId) + "/machines", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        S.toast("Machine added.", "ok");
+        await loadExams();
+      } catch (err) {
+        if (authExpired(err)) return;
+        if (button) button.disabled = false;
+        setMsg(msg, (err && err.message) || "Could not add the machine.", "bad");
+      }
+    });
+
+    examMachinesEl.addEventListener("click", async function (event) {
+      const removeBtn = event.target.closest("[data-exam-machine-remove]");
+      if (!removeBtn) return;
+      const examId = removeBtn.getAttribute("data-exam-id") || "";
+      const machineId = removeBtn.getAttribute("data-machine") || "";
+      const ok = await confirmDialog({
+        title: "Remove this machine?",
+        body: "The candidate will no longer have to solve it or submit its flag.",
+        confirm: "Remove machine",
+      });
+      if (!ok) return;
+      try {
+        await adminApi("/api/admin/exams/" + encodeURIComponent(examId) + "/machines/" +
+          encodeURIComponent(machineId), { method: "DELETE" });
+        S.toast("Machine removed.", "ok");
+        await loadExams();
+      } catch (err) {
+        if (authExpired(err)) return;
+        S.toast((err && err.message) || "Could not remove the machine.", "warn");
+      }
+    });
+  }
+
+  if (examFilterEl) {
+    examFilterEl.addEventListener("change", function () { loadExamQueue(); });
+  }
+  if (examStatusFilterEl) {
+    examStatusFilterEl.addEventListener("change", function () { loadExamQueue(); });
+  }
+  if (examRefreshBtn) {
+    examRefreshBtn.addEventListener("click", async function () {
+      examRefreshBtn.disabled = true;
+      try {
+        await loadExams();
+        S.toast("Exam queue refreshed.", "ok");
+      } finally {
+        examRefreshBtn.disabled = false;
+      }
+    });
+  }
+
+  if (examEnrollmentsEl) {
+    examEnrollmentsEl.addEventListener("click", function (event) {
+      const openBtn = event.target.closest("[data-exam-receipt-open]");
+      if (openBtn) {
+        openExamReceipt(examEnrollmentById(openBtn.getAttribute("data-id") || ""));
+        return;
+      }
+      const approveBtn = event.target.closest("[data-exam-approve]");
+      if (approveBtn && !approveBtn.disabled) {
+        const en = examEnrollmentById(approveBtn.getAttribute("data-id") || "");
+        if (en) approveExamEnrollment(en, approveBtn);
+        return;
+      }
+      const rejectBtn = event.target.closest("[data-exam-reject]");
+      if (rejectBtn) {
+        const en = examEnrollmentById(rejectBtn.getAttribute("data-id") || "");
+        if (en) openExamRejectDialog(en);
+        return;
+      }
+      const downloadBtn = event.target.closest("[data-exam-report-download]");
+      if (downloadBtn && !downloadBtn.disabled) {
+        downloadExamReport(
+          downloadBtn.getAttribute("data-id") || "",
+          downloadBtn.getAttribute("data-filename") || "exam-report",
+          downloadBtn
+        );
+      }
+    });
+  }
+
   /* ---------------------------------------------------------------- startup */
 
   async function boot() {
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams()]);
       setView(viewFromHash());
       return;
     }
@@ -5432,7 +6318,7 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity()]);
+      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";

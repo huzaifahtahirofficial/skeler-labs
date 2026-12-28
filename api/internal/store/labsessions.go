@@ -50,17 +50,21 @@ type LabSession struct {
 	// InternalIP and PrettyHost are derived from the session id by the HTTP
 	// layer. They are not stored in Postgres; the container receives the same
 	// values as LAB_INTERNAL_IP and LAB_PRETTY_HOST.
-	InternalIP      string     `json:"internalIp,omitempty"`
-	PrettyHost      string     `json:"prettyHost,omitempty"`
-	FlagSHA256      string     `json:"-"`
-	Region          string     `json:"region,omitempty"`
-	QueuePosition   int        `json:"queuePosition"`
-	Error           string     `json:"error,omitempty"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	StartedAt       *time.Time `json:"startedAt,omitempty"`
-	ExpiresAt       time.Time  `json:"expiresAt"`
-	EndedAt         *time.Time `json:"endedAt,omitempty"`
-	LaunchClaimedAt *time.Time `json:"-"`
+	InternalIP string `json:"internalIp,omitempty"`
+	PrettyHost string `json:"prettyHost,omitempty"`
+	FlagSHA256 string `json:"-"`
+	// ExamEnrollmentID and ExamMachineID tie a session to a certification exam
+	// machine. They are empty for ordinary catalog lab sessions.
+	ExamEnrollmentID string     `json:"-"`
+	ExamMachineID    string     `json:"-"`
+	Region           string     `json:"region,omitempty"`
+	QueuePosition    int        `json:"queuePosition"`
+	Error            string     `json:"error,omitempty"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	StartedAt        *time.Time `json:"startedAt,omitempty"`
+	ExpiresAt        time.Time  `json:"expiresAt"`
+	EndedAt          *time.Time `json:"endedAt,omitempty"`
+	LaunchClaimedAt  *time.Time `json:"-"`
 }
 
 // VPNRelayPayload is the player-facing WireGuard-over-TCP relay fallback for a
@@ -123,7 +127,8 @@ const labSessionColumns = `
     s.public_url, coalesce(s.vpn_conf, ''),
     coalesce(s.vpn_relay_conf, ''), coalesce(s.vpn_relay_endpoint, ''), coalesce(s.vpn_relay_token, ''),
     coalesce(s.flag_sha256, ''), s.region, s.queue_position, coalesce(s.error, ''),
-    s.created_at, s.started_at, s.expires_at, s.ended_at, s.launch_claimed_at`
+    s.created_at, s.started_at, s.expires_at, s.ended_at, s.launch_claimed_at,
+    coalesce(s.exam_enrollment_id::text, ''), coalesce(s.exam_machine_id::text, '')`
 
 func scanLabSession(row scanner) (LabSession, error) {
 	var s LabSession
@@ -135,6 +140,7 @@ func scanLabSession(row scanner) (LabSession, error) {
 		&s.VPNRelayConf, &s.VPNRelayEndpoint, &s.VPNRelayToken,
 		&s.FlagSHA256, &s.Region, &s.QueuePosition, &s.Error,
 		&s.CreatedAt, &s.StartedAt, &s.ExpiresAt, &s.EndedAt, &s.LaunchClaimedAt,
+		&s.ExamEnrollmentID, &s.ExamMachineID,
 	)
 	if err != nil {
 		return LabSession{}, err
@@ -193,6 +199,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 			   and s.status in ('queued', 'starting', 'running')
 			   and s.expires_at <= now()
 			   and not s.usage_recorded
+			   and s.exam_enrollment_id is null
 			returning s.user_id, s.provider, s.started_at, s.expires_at,
 			          least(s.ended_at, s.expires_at) as ended_at
 		)
@@ -215,6 +222,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		where s.user_id = $1::uuid and s.lab_id = $2::uuid
 		  and s.status in ('queued', 'starting', 'running')
 		  and s.expires_at > now()
+		  and s.exam_enrollment_id is null
 		order by s.created_at desc
 		limit 1`, in.UserID, in.LabID))
 	if err == nil {
@@ -232,6 +240,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		from lab_sessions s
 		where s.user_id = $1::uuid and s.status in ('queued', 'starting', 'running')
 		  and s.expires_at > now()
+		  and s.exam_enrollment_id is null
 		order by s.created_at desc
 		limit 1`, in.UserID))
 	if err == nil {
@@ -327,7 +336,8 @@ func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, provider string, 
 	session, err := scanLabSession(tx.QueryRow(ctx, `
 		update lab_sessions as s
 		   set status = 'starting', slot_app = $1, queue_position = 0,
-		       expires_at = $2, updated_at = now()
+		       expires_at = case when exam_enrollment_id is not null then expires_at else $2 end,
+		       updated_at = now()
 		 where id = (
 			select id from lab_sessions
 			 where status = 'queued' and provider = $3
@@ -423,7 +433,9 @@ func (s *Store) MarkLabSessionRunning(ctx context.Context, id string, run Runnin
 		       vpn_relay_endpoint = $10,
 		       vpn_relay_token = $11,
 		       started_at = coalesce(started_at, now()),
-		       expires_at = now() + make_interval(secs => $7),
+		       expires_at = case when exam_enrollment_id is not null
+		                         then expires_at
+		                         else now() + make_interval(secs => $7) end,
 		       launch_claimed_at = null, error = '', updated_at = now()
 		 where id = $1::uuid and status in ('starting', 'running')
 		returning `+labSessionColumns,
@@ -479,7 +491,7 @@ func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) 
 			       launch_claimed_at = null, updated_at = now(), usage_recorded = true
 			 where s.id = $1::uuid and s.status in ('queued', 'starting', 'running')
 			   and not s.usage_recorded
-			returning s.user_id, s.provider, s.started_at, s.expires_at,
+			returning s.user_id, s.provider, s.started_at, s.expires_at, s.exam_enrollment_id,
 			          least(s.ended_at, s.expires_at) as ended_at
 		)
 		update users u
@@ -488,6 +500,7 @@ func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) 
 		           case when u.lab_usage_month = date_trunc('month', now())::date
 		                then u.monthly_lab_seconds else 0 end
 		           + case when c.provider in ('northflank', 'fly_paid') and c.started_at is not null
+		                   and c.exam_enrollment_id is null
 		                  then greatest(0, extract(epoch from (c.ended_at - c.started_at))::int)
 		                  else 0 end
 		  from closed c
@@ -604,6 +617,7 @@ func (s *Store) ListLabSessions(ctx context.Context, userID string, limit int) (
 		select `+labSessionColumns+`
 		from lab_sessions s
 		where s.user_id = $1::uuid
+		  and s.exam_enrollment_id is null
 		order by s.created_at desc
 		limit $2`, userID, limit)
 	if err != nil {
@@ -710,6 +724,7 @@ func (s *Store) SessionFlagHash(ctx context.Context, labID, clientID string) (st
 			join users u on u.id = ls.user_id
 			where ls.lab_id = $1::uuid
 			  and u.client_id = $2
+			  and ls.exam_enrollment_id is null
 			  and ls.status in ('starting', 'running')
 			  and ls.expires_at > now()
 			  and ls.flag_sha256 <> ''

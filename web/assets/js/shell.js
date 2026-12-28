@@ -90,6 +90,9 @@
           "</nav>" +
           '<nav class="nav-group" aria-label="Programs">' +
             '<span class="nav-label">Programs</span>' +
+            '<a class="nav-item" data-nav="exams" href="/exams">' +
+              S.icon("flag") + "<span>Certification Exams</span>" +
+            "</a>" +
             '<a class="nav-item" data-nav="advance-labs" href="/advance-labs">' +
               S.icon("terminal") + "<span>Advance Labs</span>" +
             "</a>" +
@@ -234,6 +237,7 @@
         '<a href="/about">Manual</a>' +
         '<a href="/roadmap">Roadmap</a>' +
         '<a href="/tracks">Modules</a>' +
+        '<a href="/exams">Certification Exams</a>' +
         '<a href="/advance-labs">Advance Labs</a>' +
         '<a href="/enterprise-environments">Enterprise Environments</a>' +
         '<a href="/universities">Universities</a>' +

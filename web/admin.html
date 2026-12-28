@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=58">
+  <link rel="stylesheet" href="assets/css/app.css?v=59">
 </head>
 <body>
   <main class="page" id="page">
@@ -88,6 +88,11 @@
           <span class="admin-tab-icon" data-tab-icon="billing"></span>
           <span class="admin-tab-copy"><strong>Billing</strong><span>Vouchers and payment proofs</span></span>
           <span class="admin-tab-count" data-tab-count="billing">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="exams">
+          <span class="admin-tab-icon" data-tab-icon="exams"></span>
+          <span class="admin-tab-copy"><strong>Exams</strong><span>Certifications and approvals</span></span>
+          <span class="admin-tab-count" data-tab-count="exams">—</span>
         </button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="users">
           <span class="admin-tab-icon" data-tab-icon="users"></span>
@@ -747,12 +752,137 @@
           </form>
         </div>
       </section>
+
+      <section class="admin-view" data-admin-view="exams" role="tabpanel" aria-label="Certification exams" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Certification</span>
+              <h2>Exams</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-exams-count>—</span>
+              <button class="btn btn-primary btn-sm" type="button" data-exam-new>New exam</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Exams run on the paid VPN pool. Candidates enroll from /exams with a payment receipt;
+            approving an enrollment starts the exam clock and provisions every machine. Flag and
+            PDF/DOCX report submission happens in the candidate portal.
+          </p>
+          <form class="exam-admin-form" data-exam-form novalidate hidden>
+            <div class="admin-panel-head">
+              <div>
+                <span class="eyebrow" data-exam-form-mode>New exam</span>
+                <h3 data-exam-form-title>Create an exam</h3>
+              </div>
+              <button class="icon-btn" type="button" data-exam-cancel aria-label="Close exam editor">
+                <span data-icon="x"></span>
+              </button>
+            </div>
+            <div class="exam-admin-grid">
+              <div class="field-row">
+                <label class="field"><span class="field-label">Slug</span>
+                  <input type="text" name="slug" maxlength="80" placeholder="web-exploitation" autocomplete="off" spellcheck="false">
+                </label>
+                <label class="field"><span class="field-label">Title</span>
+                  <input type="text" name="title" maxlength="120" placeholder="Web Exploitation Certification">
+                </label>
+              </div>
+              <div class="field-row three">
+                <label class="field"><span class="field-label">Fee (PKR)</span>
+                  <input type="number" name="pricePkr" min="0" max="1000000" step="1" placeholder="5000">
+                </label>
+                <label class="field"><span class="field-label">Time frame (minutes)</span>
+                  <input type="number" name="durationMinutes" min="15" max="720" step="1" placeholder="120">
+                </label>
+                <label class="field"><span class="field-label">Status</span>
+                  <select name="isActive">
+                    <option value="true">Open for enrollment</option>
+                    <option value="false">Closed</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field"><span class="field-label">Tagline</span>
+                <input type="text" name="tagline" maxlength="160" placeholder="One line that sells the exam.">
+              </label>
+              <label class="field"><span class="field-label">Description</span>
+                <textarea name="description" rows="3" maxlength="4000" placeholder="What the exam covers, how many machines, and what the report must contain."></textarea>
+              </label>
+            </div>
+            <div class="exam-admin-form-foot">
+              <p class="form-msg" data-exam-form-msg role="status"></p>
+              <div class="admin-row-actions">
+                <button class="btn btn-ghost btn-sm" type="button" data-exam-cancel>Cancel</button>
+                <button class="btn btn-primary btn-sm" type="submit" data-exam-save>Save exam</button>
+              </div>
+            </div>
+          </form>
+          <div class="path-admin-list" data-admin-exams>
+            <p class="muted">Loading exams…</p>
+          </div>
+        </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Allocation</span>
+              <h2 data-exam-machines-title>Exam machines</h2>
+            </div>
+            <span class="admin-count" data-exam-machines-count>—</span>
+          </div>
+          <p class="admin-note">
+            Each machine maps to one runnable lab and provisions one target on the paid VPN pool.
+            Every machine carries its own flag; the candidate submits all of them in one field.
+            Machines lock once the first candidate enrolls.
+          </p>
+          <div class="exam-admin-machines" data-exam-machines>
+            <p class="muted exam-admin-machines-empty">Select an exam above to manage its machines.</p>
+          </div>
+        </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Review</span>
+              <h2>Enrollment queue</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-exam-enroll-count>—</span>
+              <button class="btn btn-sm btn-ghost" type="button" data-exam-refresh>Refresh</button>
+            </div>
+          </div>
+          <div class="admin-toolbar exam-admin-filters">
+            <label class="field exam-admin-filter-field"><span class="field-label">Exam</span>
+              <select data-exam-filter><option value="">All exams</option></select>
+            </label>
+            <label class="field exam-admin-filter-field"><span class="field-label">Status</span>
+              <select data-exam-status-filter>
+                <option value="">All statuses</option>
+                <option value="pending">Pending review</option>
+                <option value="approved">In progress</option>
+                <option value="completed">Completed</option>
+                <option value="rejected">Rejected</option>
+                <option value="expired">Expired</option>
+              </select>
+            </label>
+          </div>
+          <p class="admin-note">
+            Verify the receipt screenshot, then approve to start the exam clock and provision every
+            machine. Receipt screenshots are deleted after 3 business days; candidate reports stay
+            downloadable for 7 days after submission.
+          </p>
+          <div class="exam-admin-queue" data-exam-enrollments>
+            <p class="muted exam-admin-queue-empty">Loading enrollments…</p>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=34"></script>
-  <script src="assets/js/shell.js?v=27"></script>
-  <script src="assets/js/admin.js?v=37"></script>
+  <script src="assets/js/shell.js?v=28"></script>
+  <script src="assets/js/admin.js?v=38"></script>
 </body>
 </html>

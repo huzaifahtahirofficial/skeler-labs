@@ -45,6 +45,10 @@ type Store struct {
 
 	// lastUpgradePurge is the same throttle for plan-upgrade screenshots.
 	lastUpgradePurge atomic.Int64
+
+	// lastExamPurge throttles report/receipt retention sweeps triggered by
+	// ordinary exam reads.
+	lastExamPurge atomic.Int64
 }
 
 func New(pool *pgxpool.Pool) *Store {

@@ -448,10 +448,11 @@ func (a *API) handleStopLabSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, labSessionPayload{Session: session})
 }
 
-func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
-	// A terminal session's slot URL points at whatever machine occupies that
-	// slot next, so never hand it back once the session is over. The pretty
-	// hostname is derived from the session id, so it stays stable while live.
+// presentLabSession renders the player-facing fields for one session. A
+// terminal session's slot URL points at whatever machine occupies that slot
+// next, so it is never handed back once the session is over. The pretty
+// hostname is derived from the session id, so it stays stable while live.
+func (a *API) presentLabSession(session store.LabSession) store.LabSession {
 	if session.Live() {
 		if session.Provider == config.ProviderFly {
 			// Free Web labs play directly over the slot app's public HTTPS link.
@@ -505,6 +506,11 @@ func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
 		session.InternalIP = ""
 		session.PrettyHost = ""
 	}
+	return session
+}
+
+func (a *API) writeLabSession(w http.ResponseWriter, session store.LabSession) {
+	session = a.presentLabSession(session)
 	status := http.StatusOK
 	payload := labSessionPayload{Session: session}
 	switch session.Status {
@@ -700,7 +706,18 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, err
 	}
 
-	env := labEnvironment(rawFlag, claimed, pool.TTL)
+	// Exam machine sessions share the enrollment's fixed deadline, which may be
+	// longer than the regular pool TTL. Everything the launcher configures
+	// (container env, hub backstop, Fly auto-destroy) derives from this value.
+	ttl := pool.TTL
+	if claimed.ExamEnrollmentID != "" {
+		ttl = time.Until(claimed.ExpiresAt)
+		if ttl <= 0 {
+			a.failLaunch(ctx, claimed, "exam time window has ended")
+			return claimed, errors.New("exam time window has ended")
+		}
+	}
+	env := labEnvironment(rawFlag, claimed, ttl)
 	spec := fly.MachineSpec{
 		App:          claimed.SlotApp,
 		Name:         machineName(claimed.ID),
@@ -709,7 +726,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		MemoryMB:     pool.MemoryMB,
 		CPUs:         pool.CPUs,
 		InternalPort: 8080,
-		TTL:          pool.TTL,
+		TTL:          ttl,
 		Env:          env,
 	}
 	if provider == config.ProviderFly {
@@ -736,7 +753,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 			Provider:  provider,
 			MachineID: machine.ID,
 			PublicURL: publicURL,
-		}, pool.TTL)
+		}, ttl)
 		if err != nil {
 			a.destroyFlyMachine(context.WithoutCancel(ctx), provider, claimed.SlotApp, machine.ID)
 			a.failLaunch(ctx, claimed, "could not record the running machine")
@@ -793,7 +810,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		LabIP:      labIP,
 		PeerIP:     peerIP,
 		PlayerID:   claimed.UserID,
-		TTLSeconds: int(pool.TTL/time.Second) + vpnHubGraceSeconds,
+		TTLSeconds: int(ttl/time.Second) + vpnHubGraceSeconds,
 	})
 	if err != nil {
 		a.failLaunch(ctx, claimed, "could not register the vpn session")
@@ -852,7 +869,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		PublicURL: "",
 		VPNConf:   vpnConf,
 	}
-	running, err := a.launchStore().MarkLabSessionRunning(ctx, claimed.ID, run, pool.TTL)
+	running, err := a.launchStore().MarkLabSessionRunning(ctx, claimed.ID, run, ttl)
 	if err != nil {
 		a.destroyFlyMachine(context.WithoutCancel(ctx), provider, claimed.SlotApp, machine.ID)
 		a.failLaunch(ctx, claimed, "could not record the running machine")
@@ -1161,6 +1178,19 @@ func (a *API) reapLabs(ctx context.Context) bool {
 		slog.Info("reset monthly lab usage", "accounts", reset)
 	}
 
+	// Exam attempts and their retained artifacts expire on the same sweep, even
+	// when hosting is not configured in this process.
+	if expired, err := a.store.ExpireExamEnrollments(ctx); err != nil {
+		slog.Error("reaper expire exam enrollments", "err", err)
+	} else if expired > 0 {
+		slog.Info("expired exam enrollments", "count", expired)
+	}
+	if reports, receipts, err := a.store.PurgeExamArtifacts(ctx); err != nil {
+		slog.Error("reaper purge exam artifacts", "err", err)
+	} else if reports > 0 || receipts > 0 {
+		slog.Info("purged exam artifacts", "reports", reports, "receipts", receipts)
+	}
+
 	flyOn := a.fly != nil && a.fly.Enabled()
 	flyPaidOn := a.flyPaid != nil && a.flyPaid.Enabled()
 	northflankOn := a.northflank != nil && a.northflank.Enabled()
@@ -1239,11 +1269,15 @@ func (a *API) reapFlyMachines(ctx context.Context, sessions []store.LabSession, 
 		return
 	}
 	activeMachines := map[string]string{}
+	examMachines := map[string]bool{}
 	for _, session := range sessions {
 		if session.Provider != provider || session.MachineID == "" {
 			continue
 		}
 		activeMachines[session.MachineID] = session.SlotApp
+		if session.ExamEnrollmentID != "" {
+			examMachines[session.MachineID] = true
+		}
 	}
 
 	seen := map[string]bool{}
@@ -1265,7 +1299,7 @@ func (a *API) reapFlyMachines(ctx context.Context, sessions []store.LabSession, 
 				age = 0
 			}
 
-			if age > pool.TTL {
+			if age > pool.TTL && !examMachines[machine.ID] {
 				if err := client.DestroyMachine(ctx, app, machine.ID); err != nil &&
 					!errors.Is(err, fly.ErrMachineNotFound) {
 					slog.Error("reaper destroy old machine", "provider", provider, "app", app, "machine", machine.ID, "err", err)
