@@ -6003,7 +6003,7 @@
               info.key === "expired" || info.key === "stopped";
             let controls = "";
             if (live) {
-              controls = '<button class="btn btn-sm btn-ghost" type="button" data-exam-machine-stop data-id="' +
+              controls = '<button class="btn btn-sm btn-danger" type="button" data-exam-machine-stop data-id="' +
                 S.escape(en.id) + '" data-machine="' + S.escape(machine.id) + '">Stop</button>';
             } else if (approved && restartable) {
               controls = '<button class="btn btn-sm" type="button" data-exam-machine-start data-id="' +

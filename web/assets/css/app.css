@@ -8837,7 +8837,8 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .exam-admin-machine-sessions li .exam-machine-status { padding: 2px 5px; font-size: 8px; }
 .exam-admin-machine-session-name { min-width: 0; overflow-wrap: anywhere; }
 .exam-admin-machine-session-side { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; }
-.exam-admin-machine-session-side .btn { padding: 2px 7px; font-size: 9px; line-height: 1.4; }
+.exam-admin-machine-session-side .btn { min-height: 26px; padding: 2px 9px; font-size: 10px; line-height: 1.4; }
+.exam-admin-machine-session-side .btn-danger { background: var(--red-soft); }
 
 .exam-admin-enroll-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 .exam-admin-enroll-dates { color: var(--muted-2); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.03em; line-height: 1.5; }
