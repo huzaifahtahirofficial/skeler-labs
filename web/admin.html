@@ -766,9 +766,9 @@
             </div>
           </div>
           <p class="admin-note">
-            Exams run on the paid VPN pool. Candidates enroll from /exams with a payment receipt;
-            approving an enrollment starts the exam clock and provisions every machine. Flag and
-            PDF/DOCX report submission happens in the candidate portal.
+            Exams run on the paid VPN pool. Candidates enroll from /exams with a payment receipt or an
+            exam voucher code; approving an enrollment or redeeming a code starts the exam clock and
+            provisions every machine. Flag and PDF/DOCX report submission happens in the candidate portal.
           </p>
           <form class="exam-admin-form" data-exam-form novalidate hidden>
             <div class="admin-panel-head">
@@ -867,6 +867,27 @@
         <div class="card admin-panel" style="margin-top:16px">
           <div class="admin-panel-head">
             <div>
+              <span class="eyebrow">Access codes</span>
+              <h2>Exam vouchers</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-exam-vouchers-count>—</span>
+              <button class="btn btn-primary btn-sm" type="button" data-exam-voucher-new>New exam voucher</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Codes tied to one exam. Redeeming a code creates an approved enrollment immediately,
+            starts the exam clock and provisions every machine — no payment receipt or manual
+            approval. Each account can redeem a code once.
+          </p>
+          <div class="voucher-list" data-admin-exam-vouchers>
+            <p class="muted">Loading exam vouchers…</p>
+          </div>
+        </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
               <span class="eyebrow">Review</span>
               <h2>Enrollment queue</h2>
             </div>
@@ -906,6 +927,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=35"></script>
   <script src="assets/js/shell.js?v=29"></script>
-  <script src="assets/js/admin.js?v=39"></script>
+  <script src="assets/js/admin.js?v=40"></script>
 </body>
 </html>

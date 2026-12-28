@@ -206,6 +206,142 @@ func (a *API) handleCreateExamEnrollment(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// handleRedeemExamVoucher consumes an admin-issued exam code and starts the
+// enrollment immediately, skipping the payment review queue. Every candidate
+// and hosting gate is checked before the code is consumed so a failed redeem
+// never burns the voucher.
+func (a *API) handleRedeemExamVoucher(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to redeem an exam voucher.")
+		return
+	}
+	if user.EmailVerifiedAt == nil {
+		writeError(w, http.StatusForbidden, "email_unverified",
+			"Verify your email address before redeeming an exam voucher. Open Account → Email verification to send a confirmation link.")
+		return
+	}
+	if ok, retry := a.limiter.allow("exam-voucher:"+user.ID, 8, 10*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited",
+			"Too many exam voucher attempts. Try again in a few minutes.")
+		return
+	}
+
+	var body struct {
+		Code string `json:"code"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a JSON body with the voucher code.")
+		return
+	}
+	code := strings.ToUpper(strings.TrimSpace(body.Code))
+	if code == "" || len(code) > 40 {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_code", "Enter a valid exam voucher code.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+
+	voucher, err := a.store.ExamVoucherByCode(ctx, code)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusUnprocessableEntity, "voucher_invalid",
+			"That code is not valid, already used, or has reached its limit.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if !voucher.IsActive || voucher.Redeemed >= voucher.MaxRedemptions ||
+		(voucher.ExpiresAt != nil && !time.Now().UTC().Before(*voucher.ExpiresAt)) {
+		writeError(w, http.StatusUnprocessableEntity, "voucher_invalid",
+			"That code is not valid, already used, or has reached its limit.")
+		return
+	}
+
+	exam, err := a.store.ExamByID(ctx, voucher.ExamID)
+	if errors.Is(err, store.ErrExamNotFound) || (err == nil && !exam.IsActive) {
+		writeError(w, http.StatusUnprocessableEntity, "exam_closed", "This exam is not open for enrollment.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if err := a.ensureExamPrerequisite(ctx, user.ClientID, exam); err != nil {
+		if errors.Is(err, store.ErrExamPathIncomplete) {
+			writeError(w, http.StatusUnprocessableEntity, "path_incomplete",
+				"Complete every lab in the "+exam.PrerequisitePath+" learning path before redeeming a voucher for this exam.")
+			return
+		}
+		a.fail(w, err)
+		return
+	}
+	if len(exam.Machines) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "no_machines",
+			"This exam has no machines configured yet. Contact the operator.")
+		return
+	}
+	if err := a.examHostReady(ctx); err != nil {
+		a.writeExamHostError(w, err)
+		return
+	}
+	for _, machine := range exam.Machines {
+		if _, err := a.store.ExamLabBySlug(ctx, machine.LabSlug); err != nil {
+			label := machine.Title
+			if label == "" {
+				label = machine.LabTitle
+			}
+			if label == "" {
+				label = machine.LabSlug
+			}
+			writeError(w, http.StatusUnprocessableEntity, "lab_not_runnable",
+				fmt.Sprintf("Machine %q is not runnable right now. Contact the operator.", label))
+			return
+		}
+	}
+
+	enrollment, err := a.store.RedeemExamVoucher(ctx, user.ID, code)
+	switch {
+	case errors.Is(err, store.ErrExamVoucherInvalid):
+		writeError(w, http.StatusUnprocessableEntity, "voucher_invalid",
+			"That code is not valid, already used, or has reached its limit.")
+		return
+	case errors.Is(err, store.ErrExamNotFound), errors.Is(err, store.ErrExamClosed):
+		writeError(w, http.StatusUnprocessableEntity, "exam_closed", "This exam is not open for enrollment.")
+		return
+	case errors.Is(err, store.ErrExamEnrollmentExists):
+		writeError(w, http.StatusConflict, "already_enrolled",
+			"You already have an open enrollment for this exam. Track it under My exams.")
+		return
+	case errors.Is(err, store.ErrExamNoMachines):
+		writeError(w, http.StatusUnprocessableEntity, "no_machines",
+			"This exam has no machines configured yet. Contact the operator.")
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+
+	a.startExamMachines(ctx, enrollment)
+
+	final, err := a.store.ExamEnrollmentByID(ctx, enrollment.ID)
+	if err != nil {
+		final = enrollment
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enrollment":          a.presentEnrollment(ctx, final, true),
+		"message":             "Exam voucher redeemed. The exam clock has started and machines are being provisioned.",
+		"reportRetentionDays": store.ExamReportRetentionDays,
+	})
+}
+
 // handleMyExamEnrollments lists the signed-in candidate's attempts with their
 // machines, sessions and flag/report progress.
 func (a *API) handleMyExamEnrollments(w http.ResponseWriter, r *http.Request) {
@@ -950,6 +1086,141 @@ func (a *API) handleAdminRemoveExamMachine(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "message": "Machine removed."})
+}
+
+func (a *API) handleAdminExamVouchers(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	items, err := a.store.AdminExamVouchers(ctx)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *API) handleAdminCreateExamVoucher(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ExamID         string `json:"examId"`
+		Label          string `json:"label"`
+		MaxRedemptions int    `json:"maxRedemptions"`
+		ExpiresAt      string `json:"expiresAt"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send a valid JSON payload.")
+		return
+	}
+
+	body.ExamID = strings.TrimSpace(body.ExamID)
+	body.Label = strings.TrimSpace(body.Label)
+	switch {
+	case !uuidPattern.MatchString(body.ExamID):
+		writeError(w, http.StatusBadRequest, "invalid_exam", "Choose an exam for this voucher code.")
+		return
+	case len([]rune(body.Label)) > 80:
+		writeError(w, http.StatusUnprocessableEntity, "invalid_label", "Label must be 80 characters or fewer.")
+		return
+	}
+	if body.MaxRedemptions == 0 {
+		body.MaxRedemptions = 1
+	}
+	if body.MaxRedemptions < 1 || body.MaxRedemptions > 500 {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_limit", "Max redemptions must be between 1 and 500.")
+		return
+	}
+
+	var expires *time.Time
+	if raw := strings.TrimSpace(body.ExpiresAt); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			parsed, err = time.Parse("2006-01-02", raw)
+		}
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "invalid_expiry", "Expiry must be a date or RFC3339 timestamp.")
+			return
+		}
+		utc := parsed.UTC()
+		expires = &utc
+	}
+
+	adminID := ""
+	if user := userFrom(r); user != nil {
+		adminID = user.ID
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	voucher, err := a.store.CreateExamVoucher(ctx, adminID, store.ExamVoucherInput{
+		ExamID:         body.ExamID,
+		Label:          body.Label,
+		MaxRedemptions: body.MaxRedemptions,
+		ExpiresAt:      expires,
+	})
+	if errors.Is(err, store.ErrExamNotFound) {
+		writeError(w, http.StatusNotFound, "exam_not_found", "That exam is not available.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, voucher)
+}
+
+func (a *API) handleAdminUpdateExamVoucher(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid voucher identifier.")
+		return
+	}
+
+	var body struct {
+		IsActive *bool `json:"isActive"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.IsActive == nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "Send {\"isActive\": true|false}.")
+		return
+	}
+
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	voucher, err := a.store.SetExamVoucherActive(ctx, id, *body.IsActive)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Exam voucher not found.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, voucher)
+}
+
+func (a *API) handleAdminDeleteExamVoucher(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid voucher identifier.")
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	if err := a.store.DeleteExamVoucher(ctx, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "Exam voucher not found.")
+			return
+		}
+		a.adminFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
 func (a *API) handleAdminExamLabs(w http.ResponseWriter, r *http.Request) {

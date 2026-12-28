@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,7 @@ var (
 	ErrExamReportUnavailable = errors.New("report not found or its retention window has passed")
 	ErrExamPathNotFound      = errors.New("prerequisite learning path not found")
 	ErrExamPathIncomplete    = errors.New("prerequisite learning path is not complete")
+	ErrExamVoucherInvalid    = errors.New("exam voucher code is not valid")
 )
 
 // ExamDifferentiator is one titled paragraph describing what sets the exam apart.
@@ -171,6 +173,30 @@ type ExamInput struct {
 	PricePKR         int
 	DurationMinutes  int
 	IsActive         bool
+}
+
+// ExamVoucher is an admin-issued code that grants one exam attempt without a
+// payment receipt. It is bound to a single exam.
+type ExamVoucher struct {
+	ID             string     `json:"id"`
+	Code           string     `json:"code"`
+	Label          string     `json:"label"`
+	ExamID         string     `json:"examId"`
+	ExamSlug       string     `json:"examSlug"`
+	ExamTitle      string     `json:"examTitle"`
+	MaxRedemptions int        `json:"maxRedemptions"`
+	Redeemed       int        `json:"redeemed"`
+	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
+	IsActive       bool       `json:"isActive"`
+	CreatedAt      time.Time  `json:"createdAt"`
+}
+
+// ExamVoucherInput is the validated admin payload for a new exam voucher.
+type ExamVoucherInput struct {
+	ExamID         string
+	Label          string
+	MaxRedemptions int
+	ExpiresAt      *time.Time
 }
 
 // ExamMachineInput is the admin payload for adding a machine to an exam.
@@ -1515,4 +1541,257 @@ func (s *Store) PurgeExamArtifactsIfDue(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return reports, nil
+}
+
+// --------------------------------------------------------------------------
+// exam voucher codes
+
+const examVoucherColumns = `
+    v.id::text, v.code, v.label, v.exam_id::text, e.slug, e.title,
+    v.max_redemptions,
+    (select count(*)::int from exam_voucher_redemptions r where r.voucher_id = v.id),
+    v.expires_at, v.is_active, v.created_at`
+
+const examVoucherFrom = `
+    from exam_voucher_codes v
+    join exams e on e.id = v.exam_id`
+
+func scanExamVoucher(row scanner) (ExamVoucher, error) {
+	var v ExamVoucher
+	err := row.Scan(&v.ID, &v.Code, &v.Label, &v.ExamID, &v.ExamSlug, &v.ExamTitle,
+		&v.MaxRedemptions, &v.Redeemed, &v.ExpiresAt, &v.IsActive, &v.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ExamVoucher{}, ErrNotFound
+	}
+	return v, err
+}
+
+func newExamVoucherCode() (string, error) {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("EXAM-")
+	for i, raw := range buf {
+		if i == 4 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(alphabet[int(raw)%len(alphabet)])
+	}
+	return b.String(), nil
+}
+
+func normalizeExamVoucherCode(raw string) string {
+	return strings.ToUpper(strings.TrimSpace(raw))
+}
+
+// AdminExamVouchers lists every exam voucher code, newest first.
+func (s *Store) AdminExamVouchers(ctx context.Context) ([]ExamVoucher, error) {
+	rows, err := s.pool.Query(ctx,
+		`select `+examVoucherColumns+examVoucherFrom+` order by v.created_at desc`)
+	if err != nil {
+		return nil, fmt.Errorf("exam vouchers: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]ExamVoucher, 0, 16)
+	for rows.Next() {
+		v, err := scanExamVoucher(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan exam voucher: %w", err)
+		}
+		items = append(items, v)
+	}
+	return items, rows.Err()
+}
+
+// CreateExamVoucher issues a new exam code with a server-generated value.
+func (s *Store) CreateExamVoucher(ctx context.Context, adminID string, in ExamVoucherInput) (ExamVoucher, error) {
+	var exists bool
+	if err := s.pool.QueryRow(ctx,
+		`select exists(select 1 from exams where id = $1::uuid)`, in.ExamID).Scan(&exists); err != nil {
+		return ExamVoucher{}, fmt.Errorf("exam voucher exam check: %w", err)
+	}
+	if !exists {
+		return ExamVoucher{}, ErrExamNotFound
+	}
+	for attempt := 0; attempt < 4; attempt++ {
+		code, err := newExamVoucherCode()
+		if err != nil {
+			return ExamVoucher{}, fmt.Errorf("exam voucher code: %w", err)
+		}
+		var id string
+		err = s.pool.QueryRow(ctx, `
+			insert into exam_voucher_codes (code, exam_id, label, max_redemptions, expires_at, created_by)
+			values ($1, $2::uuid, $3, $4, $5, nullif($6, '')::uuid)
+			on conflict (code) do nothing
+			returning id::text`,
+			code, in.ExamID, in.Label, in.MaxRedemptions, in.ExpiresAt, adminID,
+		).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return ExamVoucher{}, fmt.Errorf("create exam voucher: %w", err)
+		}
+		return scanExamVoucher(s.pool.QueryRow(ctx,
+			`select `+examVoucherColumns+examVoucherFrom+` where v.id::text = $1`, id))
+	}
+	return ExamVoucher{}, fmt.Errorf("create exam voucher: could not allocate a unique code")
+}
+
+// SetExamVoucherActive enables or retires an exam code.
+func (s *Store) SetExamVoucherActive(ctx context.Context, id string, active bool) (ExamVoucher, error) {
+	tag, err := s.pool.Exec(ctx, `
+		update exam_voucher_codes set is_active = $2, updated_at = now()
+		 where id::text = $1`, id, active)
+	if err != nil {
+		return ExamVoucher{}, fmt.Errorf("update exam voucher: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ExamVoucher{}, ErrNotFound
+	}
+	return scanExamVoucher(s.pool.QueryRow(ctx,
+		`select `+examVoucherColumns+examVoucherFrom+` where v.id::text = $1`, id))
+}
+
+// DeleteExamVoucher removes an exam code and its redemption log.
+func (s *Store) DeleteExamVoucher(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, `delete from exam_voucher_codes where id::text = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete exam voucher: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ExamVoucherByCode resolves a code before redemption so the API can validate
+// the exam, prerequisite and hosting state without consuming the code.
+func (s *Store) ExamVoucherByCode(ctx context.Context, code string) (ExamVoucher, error) {
+	code = normalizeExamVoucherCode(code)
+	if code == "" {
+		return ExamVoucher{}, ErrNotFound
+	}
+	return scanExamVoucher(s.pool.QueryRow(ctx,
+		`select `+examVoucherColumns+examVoucherFrom+` where v.code = $1`, code))
+}
+
+// RedeemExamVoucher consumes a code and creates an approved enrollment that
+// starts its clock immediately. The voucher row is locked for the transaction
+// so concurrent redemptions cannot overshoot max_redemptions.
+func (s *Store) RedeemExamVoucher(ctx context.Context, userID, code string) (ExamEnrollment, error) {
+	code = normalizeExamVoucherCode(code)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ExamEnrollment{}, fmt.Errorf("begin exam voucher: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var voucherID, examID string
+	var maxRedemptions, redeemed int
+	var expiresAt *time.Time
+	var active bool
+	err = tx.QueryRow(ctx, `
+		select v.id::text, v.exam_id::text, v.max_redemptions,
+		       (select count(*)::int from exam_voucher_redemptions r where r.voucher_id = v.id),
+		       v.expires_at, v.is_active
+		  from exam_voucher_codes v
+		 where v.code = $1
+		 for update of v`, code,
+	).Scan(&voucherID, &examID, &maxRedemptions, &redeemed, &expiresAt, &active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ExamEnrollment{}, ErrExamVoucherInvalid
+	}
+	if err != nil {
+		return ExamEnrollment{}, fmt.Errorf("exam voucher lookup: %w", err)
+	}
+	if !active || redeemed >= maxRedemptions ||
+		(expiresAt != nil && !time.Now().UTC().Before(*expiresAt)) {
+		return ExamEnrollment{}, ErrExamVoucherInvalid
+	}
+
+	var used bool
+	if err := tx.QueryRow(ctx, `
+		select exists (
+			select 1 from exam_voucher_redemptions
+			 where voucher_id = $1::uuid and user_id = $2::uuid
+		)`, voucherID, userID,
+	).Scan(&used); err != nil {
+		return ExamEnrollment{}, fmt.Errorf("exam voucher use check: %w", err)
+	}
+	if used {
+		return ExamEnrollment{}, ErrExamVoucherInvalid
+	}
+
+	var examActive bool
+	var duration int
+	err = tx.QueryRow(ctx,
+		`select is_active, duration_minutes from exams where id = $1::uuid for share`, examID,
+	).Scan(&examActive, &duration)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ExamEnrollment{}, ErrExamNotFound
+	}
+	if err != nil {
+		return ExamEnrollment{}, fmt.Errorf("exam voucher exam lookup: %w", err)
+	}
+	if !examActive {
+		return ExamEnrollment{}, ErrExamClosed
+	}
+
+	var machines int
+	if err := tx.QueryRow(ctx,
+		`select count(*)::int from exam_machines where exam_id = $1::uuid`, examID).Scan(&machines); err != nil {
+		return ExamEnrollment{}, fmt.Errorf("exam voucher machine count: %w", err)
+	}
+	if machines == 0 {
+		return ExamEnrollment{}, ErrExamNoMachines
+	}
+
+	var open bool
+	if err := tx.QueryRow(ctx, `
+		select exists (
+			select 1 from exam_enrollments
+			 where exam_id = $1::uuid and user_id = $2::uuid
+			   and status in ('pending', 'approved', 'completed')
+		)`, examID, userID,
+	).Scan(&open); err != nil {
+		return ExamEnrollment{}, fmt.Errorf("exam voucher enrollment check: %w", err)
+	}
+	if open {
+		return ExamEnrollment{}, ErrExamEnrollmentExists
+	}
+
+	var enrollmentID string
+	err = tx.QueryRow(ctx, `
+		insert into exam_enrollments
+			(exam_id, user_id, status, payment_method, payment_reference, amount_pkr,
+			 reviewed_at, started_at, expires_at)
+		values ($1::uuid, $2::uuid, 'approved', 'voucher', $3, 0,
+		        now(), now(), now() + make_interval(mins => $4))
+		returning id::text`,
+		examID, userID, code, duration,
+	).Scan(&enrollmentID)
+	if isUniqueViolation(err) {
+		return ExamEnrollment{}, ErrExamEnrollmentExists
+	}
+	if err != nil {
+		return ExamEnrollment{}, fmt.Errorf("insert exam voucher enrollment: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		insert into exam_voucher_redemptions (voucher_id, user_id, enrollment_id)
+		values ($1::uuid, $2::uuid, $3::uuid)`, voucherID, userID, enrollmentID); err != nil {
+		if isUniqueViolation(err) {
+			return ExamEnrollment{}, ErrExamVoucherInvalid
+		}
+		return ExamEnrollment{}, fmt.Errorf("record exam voucher: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ExamEnrollment{}, fmt.Errorf("commit exam voucher: %w", err)
+	}
+	return s.ExamEnrollmentByID(ctx, enrollmentID)
 }

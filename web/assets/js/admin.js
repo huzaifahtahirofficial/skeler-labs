@@ -137,6 +137,9 @@
   const examFilterEl = document.querySelector("[data-exam-filter]");
   const examStatusFilterEl = document.querySelector("[data-exam-status-filter]");
   const examRefreshBtn = document.querySelector("[data-exam-refresh]");
+  const examVouchersEl = document.querySelector("[data-admin-exam-vouchers]");
+  const examVouchersCountEl = document.querySelector("[data-admin-exam-vouchers-count]");
+  const examVoucherNewBtn = document.querySelector("[data-exam-voucher-new]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -158,6 +161,7 @@
     examPaths: [],
     examEnrollments: [],
     examReceipts: {},
+    examVouchers: [],
     examSelectedId: "",
     examEditId: "",
     examLoaded: false,
@@ -3387,6 +3391,7 @@
     if (method === "qr") return "QR";
     if (method === "till") return "Till";
     if (method === "transfer") return "Bank transfer";
+    if (method === "voucher") return "Voucher";
     return "Other";
   }
 
@@ -5645,6 +5650,227 @@
     examFilterEl.value = stillThere ? current : "";
   }
 
+  function examVoucherRow(voucher) {
+    const stateInfo = voucherState(voucher);
+    const limit = Math.max(voucher.maxRedemptions, 1);
+    const redeemed = Number(voucher.redeemed) || 0;
+    const percent = Math.min(100, Math.round((redeemed / limit) * 100));
+    const meta = [
+      S.escape(voucher.examTitle || voucher.examSlug || "Exam"),
+      S.escape(redeemed + " / " + voucher.maxRedemptions + " redeemed"),
+      voucher.expiresAt ? "Expires " + S.escape(S.shortDate(voucher.expiresAt)) : "No expiry",
+    ];
+    if (voucher.label) meta.splice(1, 0, S.escape(voucher.label));
+    return (
+      '<article class="voucher-item is-' + stateInfo.key + '">' +
+        '<div class="voucher-main">' +
+          '<div class="voucher-code">' +
+            "<code>" + S.escape(voucher.code) + "</code>" +
+            '<button class="icon-btn" type="button" data-exam-voucher-copy="' + S.escape(voucher.code) +
+              '" aria-label="Copy code">' + S.icon("copy") + "</button>" +
+          "</div>" +
+          '<div class="voucher-meta">' +
+            meta.map(function (item) { return "<span>" + item + "</span>"; }).join("") +
+          "</div>" +
+          '<div class="voucher-bar" aria-hidden="true"><span style="width:' + percent + '%"></span></div>' +
+        "</div>" +
+        '<div class="voucher-actions">' +
+          '<span class="admin-status ' + (stateInfo.key === "live" ? "is-live" : "is-muted") + '">' +
+            S.escape(stateInfo.label) + "</span>" +
+          '<button class="btn btn-sm" type="button" data-exam-voucher-toggle data-id="' +
+            S.escape(voucher.id) + '" data-active="' + (voucher.isActive ? "false" : "true") + '">' +
+            (voucher.isActive ? "Pause" : "Resume") + "</button>" +
+          '<button class="btn btn-sm btn-danger" type="button" data-exam-voucher-delete data-id="' +
+            S.escape(voucher.id) + '">Delete</button>' +
+        "</div>" +
+      "</article>"
+    );
+  }
+
+  function renderExamVouchers() {
+    if (!examVouchersEl) return;
+    const redemptions = state.examVouchers.reduce(function (sum, v) { return sum + (Number(v.redeemed) || 0); }, 0);
+    if (examVouchersCountEl) {
+      examVouchersCountEl.textContent = state.examVouchers.length
+        ? state.examVouchers.length + " " + S.plural(state.examVouchers.length, "code") + " · " +
+          redemptions + " redeemed"
+        : "No codes";
+    }
+    if (!state.examVouchers.length) {
+      examVouchersEl.innerHTML = '<p class="muted">No exam vouchers yet. Issue a code for a candidate who paid offline or should start immediately.</p>';
+      return;
+    }
+    examVouchersEl.innerHTML = state.examVouchers.map(examVoucherRow).join("");
+  }
+
+  function examVoucherById(id) {
+    return state.examVouchers.filter(function (v) { return v.id === id; })[0] || null;
+  }
+
+  function examVoucherCreatedDialog(voucher) {
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    const limit = Math.max(voucher.maxRedemptions, 1);
+    scrim.innerHTML =
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="exam-voucher-created-title">' +
+        '<span class="eyebrow">Exam voucher created</span>' +
+        '<h3 id="exam-voucher-created-title">' + S.escape(voucher.code) + "</h3>" +
+        "<p>" + S.escape(voucher.examTitle || voucher.examSlug || "Exam") + " · " +
+          voucher.maxRedemptions + " " + S.plural(voucher.maxRedemptions, "redemption") + " · " +
+          (voucher.expiresAt ? "expires " + S.escape(S.shortDate(voucher.expiresAt)) : "no expiry") + "</p>" +
+        '<div class="voucher-created-code"><code>' + S.escape(voucher.code) + "</code>" +
+          '<button class="btn btn-sm" type="button" data-exam-voucher-copy="' + S.escape(voucher.code) +
+            '">' + S.icon("copy") + "Copy</button></div>" +
+        '<p class="form-hint">Share the code with the candidate. Redeeming it in the exam portal starts the ' +
+          "exam clock and provisions the exam machines immediately.</p>" +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-primary" data-exam-voucher-done>Done</button>' +
+        "</div>" +
+      "</div>";
+    document.body.appendChild(scrim);
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-exam-voucher-done]")) {
+        close();
+        return;
+      }
+      const copy = event.target.closest("[data-exam-voucher-copy]");
+      if (copy) copyCode(copy.getAttribute("data-exam-voucher-copy"), copy);
+    });
+  }
+
+  function openExamVoucherDialog() {
+    if (!state.exams.length) {
+      S.toast("Create an exam before issuing exam voucher codes.", "warn");
+      return;
+    }
+    const options = state.exams.map(function (exam) {
+      return '<option value="' + S.escape(exam.id) + '">' + S.escape(exam.title) +
+        (exam.isActive ? "" : " (closed)") + "</option>";
+    }).join("");
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card" role="dialog" aria-modal="true" aria-labelledby="exam-voucher-dialog-title" novalidate>' +
+        '<span class="eyebrow">Exam access code</span>' +
+        '<h3 id="exam-voucher-dialog-title">Create an exam voucher</h3>' +
+        '<div class="modal-form">' +
+          '<label class="field"><span class="field-label">Exam</span>' +
+            '<select name="examId">' + options + "</select></label>" +
+          '<label class="field"><span class="field-label">Label <span class="field-opt">internal</span></span>' +
+            '<input name="label" maxlength="80" placeholder="Offline payment — Ali" autocomplete="off"></label>' +
+          '<div class="field-row">' +
+            '<label class="field"><span class="field-label">Max redemptions</span>' +
+              '<input name="maxRedemptions" type="number" min="1" max="500" step="1" value="1"></label>' +
+            '<label class="field"><span class="field-label">Expires <span class="field-opt">optional</span></span>' +
+              '<input name="expiresAt" type="date"></label>' +
+          "</div>" +
+          '<p class="form-hint">Redeeming the code creates an approved enrollment immediately, starts the ' +
+            "exam clock and provisions every machine. Each account can redeem a code once.</p>" +
+        "</div>" +
+        '<div class="form-msg" data-exam-voucher-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-exam-voucher-cancel>Cancel</button>' +
+          '<button type="submit" class="btn btn-primary" data-exam-voucher-save>Create voucher</button>' +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const msg = scrim.querySelector("[data-exam-voucher-msg]");
+    const saveBtn = scrim.querySelector("[data-exam-voucher-save]");
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-exam-voucher-cancel]")) close();
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = {
+        examId: fieldValue(form, "examId"),
+        label: fieldValue(form, "label").trim(),
+        maxRedemptions: parseInt(fieldValue(form, "maxRedemptions"), 10) || 1,
+        expiresAt: fieldValue(form, "expiresAt"),
+      };
+      if (!payload.examId) {
+        setMsg(msg, "Choose an exam for this voucher code.", "bad");
+        return;
+      }
+      if (payload.maxRedemptions < 1 || payload.maxRedemptions > 500) {
+        setMsg(msg, "Max redemptions must be between 1 and 500.", "bad");
+        return;
+      }
+      saveBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        const voucher = await adminApi("/api/admin/exam-vouchers", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        close();
+        S.toast("Exam voucher " + voucher.code + " created.", "ok");
+        await loadExams();
+        examVoucherCreatedDialog(voucher);
+      } catch (err) {
+        saveBtn.disabled = false;
+        if (authExpired(err)) return;
+        setMsg(msg, err.message || "Could not create the exam voucher.", "bad");
+      }
+    });
+
+    const examSelect = form.querySelector('select[name="examId"]');
+    if (examSelect) examSelect.focus();
+  }
+
+  async function toggleExamVoucher(voucher, active) {
+    try {
+      await adminApi("/api/admin/exam-vouchers/" + encodeURIComponent(voucher.id), {
+        method: "PATCH",
+        body: JSON.stringify({ isActive: active }),
+      });
+      S.toast(active ? "Exam voucher resumed." : "Exam voucher paused.", "ok");
+      await loadExams();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not update the exam voucher.", "warn");
+    }
+  }
+
+  async function deleteExamVoucher(voucher) {
+    const ok = await confirmDialog({
+      title: "Delete this exam voucher?",
+      body:
+        "<strong>" + S.escape(voucher.code) + "</strong> stops working immediately. " +
+        "Candidates who already redeemed it keep their enrollment.",
+      confirm: "Delete voucher",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/exam-vouchers/" + encodeURIComponent(voucher.id), { method: "DELETE" });
+      S.toast("Exam voucher deleted.", "ok");
+      await loadExams();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast(err.message || "Could not delete the exam voucher.", "warn");
+    }
+  }
+
   function fetchExamReceipt(id) {
     if (state.examReceipts[id]) return Promise.resolve(state.examReceipts[id]);
     const headers = new Headers();
@@ -5732,15 +5958,20 @@
     const sub = en.submission || null;
     const machines = en.machines || [];
 
-    const receiptBlock = en.hasReceipt
-      ? '<button class="proof-thumb" type="button" data-exam-receipt-open data-id="' + S.escape(en.id) +
-          '" aria-label="Open receipt for ' + S.escape(en.email || en.handle || "candidate") + '">' +
-          '<span data-exam-receipt-img="' + S.escape(en.id) + '">' + S.icon("receipt") + "</span>" +
-        "</button>"
-      : '<span class="exam-admin-receipt-readonly">Receipt deleted after the 3-business-day window</span>';
+    const isVoucher = en.paymentMethod === "voucher";
+    const receiptBlock = isVoucher
+      ? '<span class="exam-admin-receipt-readonly">Exam voucher redeemed · no receipt</span>'
+      : en.hasReceipt
+        ? '<button class="proof-thumb" type="button" data-exam-receipt-open data-id="' + S.escape(en.id) +
+            '" aria-label="Open receipt for ' + S.escape(en.email || en.handle || "candidate") + '">' +
+            '<span data-exam-receipt-img="' + S.escape(en.id) + '">' + S.icon("receipt") + "</span>" +
+          "</button>"
+        : '<span class="exam-admin-receipt-readonly">Receipt deleted after the 3-business-day window</span>';
 
     const receiptBits = [S.escape(methodLabel(en.paymentMethod))];
-    if (en.paymentReference) receiptBits.push("ref <code>" + S.escape(en.paymentReference) + "</code>");
+    if (en.paymentReference) {
+      receiptBits.push((isVoucher ? "code " : "ref ") + "<code>" + S.escape(en.paymentReference) + "</code>");
+    }
     if (en.hasReceipt && en.receiptUploadedAt) receiptBits.push("uploaded " + S.escape(S.timeAgo(en.receiptUploadedAt)));
     if (en.paymentNote) receiptBits.push("note: " + S.escape(en.paymentNote));
     if (en.reviewNote) receiptBits.push("review: " + S.escape(en.reviewNote));
@@ -5827,7 +6058,7 @@
           "</div>" +
           '<div class="exam-admin-enroll-side">' +
             '<span class="admin-status ' + meta.admin + '">' + S.escape(meta.label) + "</span>" +
-            '<span class="exam-admin-amount">' + S.escape("PKR " + S.formatCount(en.amountPkr)) + "</span>" +
+            '<span class="exam-admin-amount">' + S.escape(isVoucher ? "Voucher" : "PKR " + S.formatCount(en.amountPkr)) + "</span>" +
           "</div>" +
         "</header>" +
         '<div class="exam-admin-enroll-grid">' +
@@ -5905,10 +6136,12 @@
         adminApi("/api/admin/exams"),
         adminApi("/api/admin/exam-labs"),
         adminApi("/api/admin/exam-paths").catch(function () { return { items: [] }; }),
+        adminApi("/api/admin/exam-vouchers").catch(function () { return { items: [] }; }),
       ]);
       state.exams = results[0].items || [];
       state.examLabs = results[1].items || [];
       state.examPaths = results[2].items || [];
+      state.examVouchers = results[3].items || [];
       state.examLabsLoaded = true;
       state.examLoaded = true;
       if (!examById(state.examSelectedId)) {
@@ -5916,6 +6149,7 @@
       }
       renderAdminExams();
       renderExamMachines();
+      renderExamVouchers();
       populateExamFilter();
       await loadExamQueue();
       updateTabCounts();
@@ -5928,6 +6162,9 @@
       }
       if (examEnrollmentsEl) {
         examEnrollmentsEl.innerHTML = '<p class="admin-empty">Could not load exam enrollments.</p>';
+      }
+      if (examVouchersEl) {
+        examVouchersEl.innerHTML = '<p class="muted">Could not load exam vouchers.</p>';
       }
     }
   }
@@ -6158,6 +6395,30 @@
       button.innerHTML = original;
       S.icons(button);
     }
+  }
+
+  if (examVoucherNewBtn) {
+    examVoucherNewBtn.addEventListener("click", openExamVoucherDialog);
+  }
+  if (examVouchersEl) {
+    examVouchersEl.addEventListener("click", function (event) {
+      const copy = event.target.closest("[data-exam-voucher-copy]");
+      if (copy) {
+        copyCode(copy.getAttribute("data-exam-voucher-copy"), copy);
+        return;
+      }
+      const toggle = event.target.closest("[data-exam-voucher-toggle]");
+      if (toggle) {
+        const voucher = examVoucherById(toggle.getAttribute("data-id") || "");
+        if (voucher) toggleExamVoucher(voucher, toggle.getAttribute("data-active") === "true");
+        return;
+      }
+      const remove = event.target.closest("[data-exam-voucher-delete]");
+      if (remove) {
+        const voucher = examVoucherById(remove.getAttribute("data-id") || "");
+        if (voucher) deleteExamVoucher(voucher);
+      }
+    });
   }
 
   if (examNewBtn) {

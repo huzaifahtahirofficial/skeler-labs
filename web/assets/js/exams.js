@@ -139,13 +139,13 @@
     const hint = document.querySelector("[data-exam-voucher-hint]");
     if (!hint) return;
     if (!user) {
-      hint.textContent = "Sign in to request and track exam vouchers.";
+      hint.textContent = "Sign in to request, redeem and track exam vouchers.";
       return;
     }
     const n = activeVoucherCount();
     hint.textContent = n
       ? n + " active " + S.plural(n, "voucher") + " — open My attempts to continue."
-      : "Enroll for an exam below to request a voucher.";
+      : "Redeem an exam voucher code or enroll for an exam below.";
   }
 
   function examPercent(solved, total) {
@@ -458,8 +458,9 @@
     const liveEnrollment = en.status === "approved" && expires > now;
     const machines = en.machines || [];
     const sub = en.submission || null;
+    const isVoucher = en.paymentMethod === "voucher";
     const reference = en.paymentReference
-      ? ' Reference <code>' + S.escape(en.paymentReference) + "</code>."
+      ? (isVoucher ? " Code " : " Reference ") + "<code>" + S.escape(en.paymentReference) + "</code>."
       : "";
 
     let note = "";
@@ -493,7 +494,7 @@
         : "";
       facts.push(["Deadline", countdown + (countdown ? " · " : "") + S.escape(S.shortDateTime(en.expiresAt))]);
     }
-    facts.push(["Fee", S.escape(S.dualPrice(en.amountPkr))]);
+    facts.push(["Fee", isVoucher ? "Voucher redeemed" : S.escape(S.dualPrice(en.amountPkr))]);
 
     let body = "";
     if (en.status === "approved") {
@@ -922,6 +923,8 @@
               'aria-label="Get an exam voucher" title="Get an exam voucher">+</button>' +
           "</div>" +
           '<div class="cert-facts-cta">' + primaryCta + "</div>" +
+          '<div class="cert-facts-cta"><button class="btn btn-ghost btn-sm" type="button" data-exam-redeem-code>' +
+            S.icon("receipt") + "Redeem a voucher code</button></div>" +
         "</div>" +
       "</aside>";
 
@@ -1223,6 +1226,103 @@
           return;
         }
         setMsg(msg, (err && err.message) || "The receipt could not be uploaded. Try again.", "bad");
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = original;
+        S.icons(submitBtn);
+      }
+    });
+  }
+
+  /* ---------------------------------------------------------- redeem dialog */
+
+  function openRedeemDialog() {
+    if (!user) {
+      window.location.href = S.loginPath ? S.loginPath() : examsLoginPath(detailMode ? "/exam/" + detailSlug : "/exams");
+      return;
+    }
+    const verified = Boolean(user.emailVerifiedAt);
+    const html =
+      '<div class="modal-head">' +
+        '<div><div class="eyebrow">Access code</div><h3>Redeem an exam voucher</h3></div>' +
+        '<button class="icon-btn" type="button" data-exam-redeem-close aria-label="Close">' + S.icon("x") + "</button>" +
+      "</div>" +
+      '<p class="modal-lead">Paste the exam voucher code you were issued. Redeeming it starts the exam clock and provisions the exam machines immediately.</p>' +
+      '<form class="proof-form" data-exam-redeem-form novalidate>' +
+        (verified ? "" :
+          '<div class="exam-notice">' + S.icon("alert") +
+            '<span>Verify your email address before redeeming a voucher. <a href="/account#email-verification">Open Account → Email verification</a>.</span></div>') +
+        '<label class="field"><span class="field-label">Voucher code</span>' +
+          '<input type="text" name="code" maxlength="40" placeholder="EXAM-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" data-exam-redeem-input>' +
+          '<span class="field-help">Codes look like EXAM-XXXX-XXXX. Each account can redeem a code once.</span>' +
+        "</label>" +
+        '<div class="proof-submit-row">' +
+          '<button class="btn btn-primary" type="submit" data-exam-redeem-submit' + (verified ? "" : " disabled") + ">" +
+            S.icon("receipt") + "Redeem code</button>" +
+        "</div>" +
+        '<div class="form-msg" data-exam-redeem-msg role="status"></div>' +
+      "</form>";
+
+    const dialog = S.openDialog(html);
+    const card = dialog.card;
+    S.icons(card);
+    const form = card.querySelector("[data-exam-redeem-form]");
+    const input = card.querySelector("[data-exam-redeem-input]");
+    const msg = card.querySelector("[data-exam-redeem-msg]");
+    const submitBtn = card.querySelector("[data-exam-redeem-submit]");
+    const closeBtn = card.querySelector("[data-exam-redeem-close]");
+
+    if (closeBtn) closeBtn.addEventListener("click", function () { dialog.close(); });
+    if (input) {
+      input.addEventListener("input", function () {
+        const upper = input.value.toUpperCase();
+        if (upper !== input.value) input.value = upper;
+      });
+      window.setTimeout(function () { if (input.isConnected) input.focus(); }, 30);
+    }
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const code = (input ? input.value : "").trim().toUpperCase();
+      if (!code) {
+        setMsg(msg, "Enter your exam voucher code.", "bad");
+        if (input) input.focus();
+        return;
+      }
+      const original = submitBtn.innerHTML;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Redeeming…";
+      setMsg(msg, "", "");
+      try {
+        const data = await S.api("/api/exams/voucher", {
+          method: "POST",
+          body: JSON.stringify({ code: code }),
+        });
+        dialog.close();
+        S.toast((data && data.message) || "Exam voucher redeemed. The exam clock has started.", "ok");
+        const redeemedSlug = data && data.enrollment && data.enrollment.examSlug;
+        await loadEnrollments({ force: true });
+        if (detailMode && redeemedSlug && redeemedSlug !== detailSlug) {
+          window.location.href = "/exam/" + encodeURIComponent(redeemedSlug) + "#exam-history";
+          return;
+        }
+        const target = document.getElementById(detailMode ? "exam-history" : "exam-attempts");
+        if (target && target.scrollIntoView) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      } catch (err) {
+        if (err && err.code === "email_unverified") {
+          try {
+            const me = await S.api("/api/auth/me");
+            if (me && me.user) {
+              user = me.user;
+              S.updateUser(user);
+            }
+          } catch (_) { /* keep the cached user */ }
+          dialog.close();
+          openRedeemDialog();
+          return;
+        }
+        setMsg(msg, (err && err.message) || "Could not redeem the voucher code.", "bad");
         submitBtn.disabled = false;
         submitBtn.innerHTML = original;
         S.icons(submitBtn);
@@ -1615,6 +1715,12 @@
   /* ----------------------------------------------------------------- events */
 
   document.addEventListener("click", function (event) {
+    const redeemCode = event.target.closest("[data-exam-redeem-code]");
+    if (redeemCode) {
+      event.preventDefault();
+      openRedeemDialog();
+      return;
+    }
     const voucherAdd = event.target.closest("[data-exam-voucher-add]");
     if (voucherAdd) {
       event.preventDefault();

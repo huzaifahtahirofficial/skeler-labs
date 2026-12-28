@@ -166,6 +166,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/ranks", a.handleRanks)
 
 	mux.HandleFunc("GET /api/exams", a.handleExams)
+	mux.HandleFunc("POST /api/exams/voucher", a.requireAuth(a.handleRedeemExamVoucher))
 	mux.HandleFunc("POST /api/exams/{slug}/enroll", a.requireAuth(a.handleCreateExamEnrollment))
 	mux.HandleFunc("GET /api/exams/enrollments", a.requireAuth(a.handleMyExamEnrollments))
 	mux.HandleFunc("POST /api/exams/enrollments/{id}/machines/{machineId}/start", a.requireAuth(a.handleStartExamMachine))
@@ -280,6 +281,10 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/exams/{id}/machines/{machineId}", a.requireAdmin(a.handleAdminRemoveExamMachine))
 	mux.HandleFunc("GET /api/admin/exam-labs", a.requireAdmin(a.handleAdminExamLabs))
 	mux.HandleFunc("GET /api/admin/exam-paths", a.requireAdmin(a.handleAdminExamPaths))
+	mux.HandleFunc("GET /api/admin/exam-vouchers", a.requireAdmin(a.handleAdminExamVouchers))
+	mux.HandleFunc("POST /api/admin/exam-vouchers", a.requireAdmin(a.handleAdminCreateExamVoucher))
+	mux.HandleFunc("PATCH /api/admin/exam-vouchers/{id}", a.requireAdmin(a.handleAdminUpdateExamVoucher))
+	mux.HandleFunc("DELETE /api/admin/exam-vouchers/{id}", a.requireAdmin(a.handleAdminDeleteExamVoucher))
 	mux.HandleFunc("GET /api/admin/exam-enrollments", a.requireAdmin(a.handleAdminExamEnrollments))
 	mux.HandleFunc("GET /api/admin/exam-enrollments/{id}/receipt", a.requireAdmin(a.handleAdminExamReceipt))
 	mux.HandleFunc("GET /api/admin/exam-enrollments/{id}/report", a.requireAdmin(a.handleAdminExamReport))
@@ -400,6 +405,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/leaderboard",
 			"GET /api/ranks",
 			"GET /api/exams",
+			"POST /api/exams/voucher (bearer)",
 			"POST /api/exams/{slug}/enroll (bearer)",
 			"GET /api/exams/enrollments (bearer)",
 			"POST /api/exams/enrollments/{id}/machines/{machineId}/start (bearer)",
@@ -493,6 +499,10 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"DELETE /api/admin/exams/{id}/machines/{machineId} (bearer)",
 			"GET /api/admin/exam-labs (bearer)",
 			"GET /api/admin/exam-paths (bearer)",
+			"GET /api/admin/exam-vouchers (bearer)",
+			"POST /api/admin/exam-vouchers (bearer)",
+			"PATCH /api/admin/exam-vouchers/{id} (bearer)",
+			"DELETE /api/admin/exam-vouchers/{id} (bearer)",
 			"GET /api/admin/exam-enrollments (bearer)",
 			"GET /api/admin/exam-enrollments/{id}/receipt (bearer)",
 			"GET /api/admin/exam-enrollments/{id}/report (bearer)",
