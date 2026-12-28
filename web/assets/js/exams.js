@@ -191,6 +191,10 @@
     }).filter(Boolean);
   }
 
+  function examFeeLabel(exam) {
+    return exam.pricePkr > 0 ? "PKR " + S.formatCount(exam.pricePkr) : "Fee TBA";
+  }
+
   function examsLoginPath(nextPath) {
     return "/login?next=" + encodeURIComponent(nextPath || "/exams");
   }
@@ -659,7 +663,7 @@
         '<div class="cert-card-body">' +
           '<div class="cert-card-head">' +
             '<span class="eyebrow">' + S.escape(code) + ' <span class="slash">/</span> Certification</span>' +
-            '<span class="cert-card-fee">' + S.escape("PKR " + S.formatCount(exam.pricePkr)) + "</span>" +
+            '<span class="cert-card-fee">' + S.escape(examFeeLabel(exam)) + "</span>" +
           "</div>" +
           '<h3><a href="' + S.escape(href) + '">' + S.escape(exam.title) + "</a></h3>" +
           (desc ? '<p class="cert-card-desc">' + S.escape(desc) + "</p>" : "") +
@@ -758,7 +762,7 @@
     const prereqPending = Boolean(prereqPath) && !(prereq && prereq.completed);
     const code = exam.code || exam.slug;
     const pill = examStatusPill(exam);
-    const fee = "PKR " + S.formatCount(exam.pricePkr);
+    const fee = examFeeLabel(exam);
     const loginHref = examsLoginPath("/exam/" + exam.slug);
 
     let primaryCta;
@@ -1016,6 +1020,10 @@
     if (!exam) return;
     if (!user) {
       window.location.href = S.loginPath ? S.loginPath() : examsLoginPath(detailMode ? "/exam/" + slug : "/exams");
+      return;
+    }
+    if (!(exam.pricePkr > 0)) {
+      S.toast("The voucher fee for this certification has not been announced yet.", "warn");
       return;
     }
     const prereqPending = Boolean(exam.prerequisitePath) && !(exam.prerequisite && exam.prerequisite.completed);
