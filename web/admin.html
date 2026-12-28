@@ -94,6 +94,11 @@
           <span class="admin-tab-copy"><strong>Exams</strong><span>Certifications and approvals</span></span>
           <span class="admin-tab-count" data-tab-count="exams">—</span>
         </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="vouchers">
+          <span class="admin-tab-icon" data-tab-icon="vouchers"></span>
+          <span class="admin-tab-copy"><strong>Exam vouchers</strong><span>Generate and track codes</span></span>
+          <span class="admin-tab-count" data-tab-count="vouchers">—</span>
+        </button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="users">
           <span class="admin-tab-icon" data-tab-icon="users"></span>
           <span class="admin-tab-copy"><strong>Accounts</strong><span>Roles, plans, sessions</span></span>
@@ -867,27 +872,6 @@
         <div class="card admin-panel" style="margin-top:16px">
           <div class="admin-panel-head">
             <div>
-              <span class="eyebrow">Access codes</span>
-              <h2>Exam vouchers</h2>
-            </div>
-            <div class="admin-head-tools">
-              <span class="admin-count" data-admin-exam-vouchers-count>—</span>
-              <button class="btn btn-primary btn-sm" type="button" data-exam-voucher-new>New exam voucher</button>
-            </div>
-          </div>
-          <p class="admin-note">
-            Codes tied to one exam. Redeeming a code creates an approved enrollment immediately,
-            starts the exam clock and provisions every machine — no payment receipt or manual
-            approval. Each account can redeem a code once.
-          </p>
-          <div class="voucher-list" data-admin-exam-vouchers>
-            <p class="muted">Loading exam vouchers…</p>
-          </div>
-        </div>
-
-        <div class="card admin-panel" style="margin-top:16px">
-          <div class="admin-panel-head">
-            <div>
               <span class="eyebrow">Review</span>
               <h2>Enrollment queue</h2>
             </div>
@@ -921,12 +905,35 @@
           </div>
         </div>
       </section>
+
+      <section class="admin-view" data-admin-view="vouchers" role="tabpanel" aria-label="Exam vouchers" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Access codes</span>
+              <h2>Exam vouchers</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-exam-vouchers-count>—</span>
+              <button class="btn btn-primary btn-sm" type="button" data-exam-voucher-new>New exam voucher</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Codes tied to one exam. Redeeming a code creates an approved enrollment immediately,
+            starts the exam clock and provisions every machine — no payment receipt or manual
+            approval. Each account can redeem a code once.
+          </p>
+          <div class="voucher-list" data-admin-exam-vouchers>
+            <p class="muted">Loading exam vouchers…</p>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=35"></script>
   <script src="assets/js/shell.js?v=29"></script>
-  <script src="assets/js/admin.js?v=40"></script>
+  <script src="assets/js/admin.js?v=41"></script>
 </body>
 </html>

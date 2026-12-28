@@ -279,7 +279,7 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "plans", "subscriptions", "billing", "exams", "users", "avatars", "ranks", "paths", "slider", "universities", "onboarding", "community"];
+  const VIEWS = ["overview", "labs", "plans", "subscriptions", "billing", "exams", "vouchers", "users", "avatars", "ranks", "paths", "slider", "universities", "onboarding", "community"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
@@ -287,6 +287,7 @@
     subscriptions: "trophy",
     billing: "receipt",
     exams: "flag",
+    vouchers: "badge",
     users: "users",
     avatars: "fingerprint",
     ranks: "shield",
@@ -303,6 +304,7 @@
     subscriptions: "Subscriptions",
     billing: "Billing",
     exams: "Exams",
+    vouchers: "Exam vouchers",
     users: "Accounts",
     avatars: "Avatars",
     ranks: "Ranks",
@@ -346,6 +348,7 @@
     if (name === "subscriptions" && !state.subsLoaded) loadSubscriptions();
     if (name === "billing" && !state.billingLoaded) loadBilling();
     if (name === "exams" && !state.examLoaded) loadExams();
+    if (name === "vouchers" && !state.examLoaded) loadExams();
     if (name === "ranks" && !state.ranksLoaded) loadRanks();
     if (name === "paths" && !state.pathsLoaded) loadPathsAdmin();
     if (name === "slider" && !state.pathsLoaded) loadPathsAdmin();
@@ -461,6 +464,12 @@
       : pendingExams
         ? pendingExams + " pending"
         : S.formatCount(state.exams.length));
+    const liveExamVouchers = state.examVouchers.filter(function (v) { return voucherState(v).key === "live"; }).length;
+    setTabCount("vouchers", !state.examLoaded && !state.examVouchers.length
+      ? "—"
+      : liveExamVouchers
+        ? liveExamVouchers + " live"
+        : S.formatCount(state.examVouchers.length));
     setTabCount("users", S.formatCount(state.users.length));
     setTabCount("avatars", S.formatCount(state.avatars.length));
     const customRanks = state.ranks.filter(function (rank) { return !!rank.iconUrl; }).length;
