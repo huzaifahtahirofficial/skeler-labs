@@ -40,25 +40,50 @@ var (
 	ErrExamFlagsRequired     = errors.New("all flags must be accepted before submitting a report")
 	ErrExamReportExists      = errors.New("report has already been submitted")
 	ErrExamReportUnavailable = errors.New("report not found or its retention window has passed")
+	ErrExamPathNotFound      = errors.New("prerequisite learning path not found")
+	ErrExamPathIncomplete    = errors.New("prerequisite learning path is not complete")
 )
+
+// ExamDifferentiator is one titled paragraph describing what sets the exam apart.
+type ExamDifferentiator struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// ExamPrerequisite is the viewer's progress through the learning path that must
+// be completed before an exam voucher can be requested.
+type ExamPrerequisite struct {
+	Slug        string `json:"slug"`
+	Title       string `json:"title"`
+	Tagline     string `json:"tagline,omitempty"`
+	LabCount    int    `json:"labCount"`
+	SolvedCount int    `json:"solvedCount"`
+	Completed   bool   `json:"completed"`
+}
 
 // Exam is one certification exam definition: a price, a duration window and a
 // fixed group of machines that all belong to the same attempt.
 type Exam struct {
-	ID              string        `json:"id"`
-	Slug            string        `json:"slug"`
-	Title           string        `json:"title"`
-	Tagline         string        `json:"tagline"`
-	Description     string        `json:"description"`
-	PricePKR        int           `json:"pricePkr"`
-	DurationMinutes int           `json:"durationMinutes"`
-	IsActive        bool          `json:"isActive"`
-	MachineCount    int           `json:"machineCount"`
-	Machines        []ExamMachine `json:"machines"`
-	EnrollmentCount int           `json:"enrollmentCount,omitempty"`
-	PendingCount    int           `json:"pendingCount,omitempty"`
-	CreatedAt       time.Time     `json:"createdAt"`
-	UpdatedAt       time.Time     `json:"updatedAt"`
+	ID               string               `json:"id"`
+	Slug             string               `json:"slug"`
+	Title            string               `json:"title"`
+	Tagline          string               `json:"tagline"`
+	Description      string               `json:"description"`
+	Code             string               `json:"code,omitempty"`
+	ArtworkURL       string               `json:"artworkUrl,omitempty"`
+	PrerequisitePath string               `json:"prerequisitePath,omitempty"`
+	Audience         string               `json:"audience,omitempty"`
+	Differentiators  []ExamDifferentiator `json:"differentiators"`
+	Prerequisite     *ExamPrerequisite    `json:"prerequisite,omitempty"`
+	PricePKR         int                  `json:"pricePkr"`
+	DurationMinutes  int                  `json:"durationMinutes"`
+	IsActive         bool                 `json:"isActive"`
+	MachineCount     int                  `json:"machineCount"`
+	Machines         []ExamMachine        `json:"machines"`
+	EnrollmentCount  int                  `json:"enrollmentCount,omitempty"`
+	PendingCount     int                  `json:"pendingCount,omitempty"`
+	CreatedAt        time.Time            `json:"createdAt"`
+	UpdatedAt        time.Time            `json:"updatedAt"`
 }
 
 // ExamMachine binds one catalog lab to an exam position. Title and description
@@ -134,13 +159,18 @@ type ExamEnrollment struct {
 
 // ExamInput is the admin payload for creating or updating an exam.
 type ExamInput struct {
-	Slug            string
-	Title           string
-	Tagline         string
-	Description     string
-	PricePKR        int
-	DurationMinutes int
-	IsActive        bool
+	Slug             string
+	Title            string
+	Tagline          string
+	Description      string
+	Code             string
+	ArtworkURL       string
+	PrerequisitePath string
+	Audience         string
+	Differentiators  []ExamDifferentiator
+	PricePKR         int
+	DurationMinutes  int
+	IsActive         bool
 }
 
 // ExamMachineInput is the admin payload for adding a machine to an exam.
@@ -175,15 +205,18 @@ type ExamLeaseInput struct {
 const examColumns = `
     e.id::text, e.slug, e.title, e.tagline, e.description, e.price_pkr,
     e.duration_minutes, e.is_active, e.created_at, e.updated_at,
+    e.code, e.artwork_url, e.prerequisite_path, e.audience, e.differentiators,
     (select count(*)::int from exam_machines m where m.exam_id = e.id),
     (select count(*)::int from exam_enrollments en where en.exam_id = e.id),
     (select count(*)::int from exam_enrollments en where en.exam_id = e.id and en.status = 'pending')`
 
 func scanExam(row scanner) (Exam, error) {
 	var e Exam
+	var diffRaw []byte
 	err := row.Scan(
 		&e.ID, &e.Slug, &e.Title, &e.Tagline, &e.Description, &e.PricePKR,
 		&e.DurationMinutes, &e.IsActive, &e.CreatedAt, &e.UpdatedAt,
+		&e.Code, &e.ArtworkURL, &e.PrerequisitePath, &e.Audience, &diffRaw,
 		&e.MachineCount, &e.EnrollmentCount, &e.PendingCount,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -193,6 +226,15 @@ func scanExam(row scanner) (Exam, error) {
 		return Exam{}, err
 	}
 	e.Machines = []ExamMachine{}
+	e.Differentiators = []ExamDifferentiator{}
+	if len(diffRaw) > 0 {
+		if err := json.Unmarshal(diffRaw, &e.Differentiators); err != nil {
+			return Exam{}, fmt.Errorf("decode exam differentiators: %w", err)
+		}
+		if e.Differentiators == nil {
+			e.Differentiators = []ExamDifferentiator{}
+		}
+	}
 	return e, nil
 }
 
@@ -324,12 +366,21 @@ func isUniqueViolation(err error) bool {
 
 // CreateExam inserts a new exam definition.
 func (s *Store) CreateExam(ctx context.Context, in ExamInput) (Exam, error) {
+	if err := s.checkExamPath(ctx, in.PrerequisitePath); err != nil {
+		return Exam{}, err
+	}
+	diff, err := examDifferentiatorsJSON(in.Differentiators)
+	if err != nil {
+		return Exam{}, err
+	}
 	var id string
-	err := s.pool.QueryRow(ctx, `
-		insert into exams (slug, title, tagline, description, price_pkr, duration_minutes, is_active)
-		values ($1, $2, $3, $4, $5, $6, $7)
+	err = s.pool.QueryRow(ctx, `
+		insert into exams (slug, title, tagline, description, price_pkr, duration_minutes, is_active,
+			code, artwork_url, prerequisite_path, audience, differentiators)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
 		returning id::text`,
 		in.Slug, in.Title, in.Tagline, in.Description, in.PricePKR, in.DurationMinutes, in.IsActive,
+		in.Code, in.ArtworkURL, in.PrerequisitePath, in.Audience, diff,
 	).Scan(&id)
 	if isUniqueViolation(err) {
 		return Exam{}, ErrExamSlugTaken
@@ -342,12 +393,22 @@ func (s *Store) CreateExam(ctx context.Context, in ExamInput) (Exam, error) {
 
 // UpdateExam edits an exam definition in place.
 func (s *Store) UpdateExam(ctx context.Context, id string, in ExamInput) (Exam, error) {
+	if err := s.checkExamPath(ctx, in.PrerequisitePath); err != nil {
+		return Exam{}, err
+	}
+	diff, err := examDifferentiatorsJSON(in.Differentiators)
+	if err != nil {
+		return Exam{}, err
+	}
 	tag, err := s.pool.Exec(ctx, `
 		update exams set
 			slug = $2, title = $3, tagline = $4, description = $5,
-			price_pkr = $6, duration_minutes = $7, is_active = $8, updated_at = now()
+			price_pkr = $6, duration_minutes = $7, is_active = $8,
+			code = $9, artwork_url = $10, prerequisite_path = $11, audience = $12,
+			differentiators = $13::jsonb, updated_at = now()
 		where id = $1::uuid`,
-		id, in.Slug, in.Title, in.Tagline, in.Description, in.PricePKR, in.DurationMinutes, in.IsActive)
+		id, in.Slug, in.Title, in.Tagline, in.Description, in.PricePKR, in.DurationMinutes, in.IsActive,
+		in.Code, in.ArtworkURL, in.PrerequisitePath, in.Audience, diff)
 	if isUniqueViolation(err) {
 		return Exam{}, ErrExamSlugTaken
 	}
@@ -358,6 +419,33 @@ func (s *Store) UpdateExam(ctx context.Context, id string, in ExamInput) (Exam, 
 		return Exam{}, ErrExamNotFound
 	}
 	return s.ExamByID(ctx, id)
+}
+
+func (s *Store) checkExamPath(ctx context.Context, slug string) error {
+	if slug == "" {
+		return nil
+	}
+	var exists bool
+	err := s.pool.QueryRow(ctx,
+		`select exists(select 1 from lab_paths where slug = $1)`, slug).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("exam prerequisite path: %w", err)
+	}
+	if !exists {
+		return ErrExamPathNotFound
+	}
+	return nil
+}
+
+func examDifferentiatorsJSON(items []ExamDifferentiator) ([]byte, error) {
+	if items == nil {
+		items = []ExamDifferentiator{}
+	}
+	data, err := json.Marshal(items)
+	if err != nil {
+		return nil, fmt.Errorf("encode exam differentiators: %w", err)
+	}
+	return data, nil
 }
 
 // DeleteExam removes an exam that has never been enrolled in.

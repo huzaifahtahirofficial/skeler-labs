@@ -13,6 +13,12 @@
   const session = S.session();
   let user = session ? session.user : null;
 
+  const detailRoot = document.querySelector("[data-exam-detail]");
+  const detailMode = Boolean(detailRoot);
+  const detailSlug = detailMode
+    ? String(new URLSearchParams(window.location.search).get("slug") || "").trim().toLowerCase()
+    : "";
+
   const attemptsEl = document.querySelector("[data-exam-attempts]");
   const attemptsCountEl = document.querySelector("[data-exam-attempt-count]");
   const attemptsMetaEl = document.querySelector("[data-exam-attempt-meta]");
@@ -23,6 +29,8 @@
   const state = {
     exams: [],
     enrollments: [],
+    catalogLoaded: false,
+    catalogError: "",
     reportRetentionDays: 7,
     receiptRetentionDays: 3,
     flagDrafts: {},
@@ -101,6 +109,80 @@
       return en.examSlug === slug &&
         (en.status === "pending" || en.status === "approved" || en.status === "completed");
     })[0] || null;
+  }
+
+  function examMachinesCount(exam) {
+    return Number(exam && exam.machineCount) || (exam && exam.machines ? exam.machines.length : 0);
+  }
+
+  function activeVoucherCount() {
+    return state.enrollments.filter(function (en) {
+      return en.status === "pending" || en.status === "approved";
+    }).length;
+  }
+
+  function updateVoucherBar() {
+    const value = user ? String(activeVoucherCount()) : "—";
+    document.querySelectorAll("[data-exam-vouchers]").forEach(function (el) {
+      el.textContent = value;
+    });
+    const hint = document.querySelector("[data-exam-voucher-hint]");
+    if (!hint) return;
+    if (!user) {
+      hint.textContent = "Sign in to request and track exam vouchers.";
+      return;
+    }
+    const n = activeVoucherCount();
+    hint.textContent = n
+      ? n + " active " + S.plural(n, "voucher") + " — open My attempts to continue."
+      : "Enroll for an exam below to request a voucher.";
+  }
+
+  function examPercent(solved, total) {
+    const count = Number(total) || 0;
+    if (!count) return 0;
+    const pct = Math.round(((Number(solved) || 0) / count) * 100);
+    return Math.max(0, Math.min(100, pct));
+  }
+
+  function progressRing(percent) {
+    const r = 15;
+    const circumference = 2 * Math.PI * r;
+    const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
+    const dash = (clamped / 100) * circumference;
+    return (
+      '<span class="cert-ring" aria-hidden="true">' +
+        '<svg viewBox="0 0 36 36" width="36" height="36">' +
+          '<circle cx="18" cy="18" r="' + r + '" fill="none" stroke="currentColor" stroke-opacity="0.16" stroke-width="3"></circle>' +
+          '<circle cx="18" cy="18" r="' + r + '" fill="none" stroke="currentColor" stroke-width="3" ' +
+            'stroke-linecap="round" stroke-dasharray="' + dash.toFixed(2) + " " + circumference.toFixed(2) + '" ' +
+            'transform="rotate(-90 18 18)"></circle>' +
+        "</svg>" +
+      "</span>"
+    );
+  }
+
+  function examStatusPill(exam) {
+    const open = openEnrollmentForExam(exam.slug);
+    if (open) {
+      if (open.status === "approved") return { label: "Voucher active", cls: "is-approved" };
+      if (open.status === "completed") return { label: "Completed", cls: "is-completed" };
+      return { label: "Voucher pending review", cls: "is-pending" };
+    }
+    if (exam.prerequisitePath && !(exam.prerequisite && exam.prerequisite.completed)) {
+      return { label: "Path pending", cls: "is-pending" };
+    }
+    return { label: "Available", cls: "is-open" };
+  }
+
+  function splitBulletLines(text) {
+    return String(text || "").split(/\r?\n/).map(function (line) {
+      return line.replace(/^\s*[-*•]\s*/, "").trim();
+    }).filter(Boolean);
+  }
+
+  function examsLoginPath(nextPath) {
+    return "/login?next=" + encodeURIComponent(nextPath || "/exams");
   }
 
   function paintCountdowns() {
@@ -451,6 +533,7 @@
   }
 
   function updateAttemptCounts() {
+    updateVoucherBar();
     if (!attemptsCountEl || !attemptsMetaEl) return;
     if (!user) {
       attemptsCountEl.textContent = "—";
@@ -462,20 +545,18 @@
       attemptsMetaEl.textContent = "No attempts yet";
       return;
     }
-    const active = state.enrollments.filter(function (en) {
-      return en.status === "pending" || en.status === "approved";
-    }).length;
-    attemptsMetaEl.textContent = active + " active · " + state.enrollments.length + " total";
+    attemptsMetaEl.textContent = activeVoucherCount() + " active · " + state.enrollments.length + " total";
   }
 
   function renderAttempts() {
     updateAttemptCounts();
+    if (!attemptsEl) return;
     if (!user) {
       attemptsEl.innerHTML = S.emptyState(
         "lock",
         "Sign in to track exam attempts",
         "Enrollments, allocated machine targets, flag submission and the report upload live on your account.",
-        '<a class="btn btn-primary" href="/login?next=' + encodeURIComponent("/exams") + '">Sign in</a>'
+        '<a class="btn btn-primary" href="' + S.escape(examsLoginPath("/exams")) + '">Sign in</a>'
       );
       S.icons(attemptsEl);
       return;
@@ -484,8 +565,8 @@
       attemptsEl.innerHTML = S.emptyState(
         "flag",
         "No exam attempts yet",
-        "Enroll for an exam below and upload your payment receipt. Once an operator approves it, your machines and timer appear here.",
-        '<a class="btn btn-primary" href="#exam-catalog">Browse exams</a>'
+        "Get an exam voucher below and upload your payment receipt. Once an operator approves it, your machines and timer appear here.",
+        '<a class="btn btn-primary" href="#exam-catalog">Browse certifications</a>'
       );
       S.icons(attemptsEl);
       return;
@@ -497,16 +578,112 @@
 
   /* ---------------------------------------------------------------- catalog */
 
+  function catalogCardArt(exam) {
+    if (exam.artworkUrl) {
+      return '<img src="' + S.escape(exam.artworkUrl) + '" alt="" loading="lazy">';
+    }
+    return '<span class="cert-mono">' + S.escape(exam.code || exam.slug) + "</span>";
+  }
+
+  function catalogProgress(exam) {
+    const prereq = exam.prerequisite || null;
+    if (prereq) {
+      const pct = examPercent(prereq.solvedCount, prereq.labCount);
+      return (
+        '<a class="cert-progress' + (prereq.completed ? " is-complete" : "") + '" href="/path/' + encodeURIComponent(prereq.slug) + '">' +
+          progressRing(pct) +
+          '<span class="cert-progress-copy">' +
+            '<span class="cert-progress-label">' + (prereq.completed ? "Path complete" : "First complete") + "</span>" +
+            "<strong>" + S.escape(prereq.title) + "</strong>" +
+          "</span>" +
+          '<span class="cert-progress-pct">' + pct + "%</span>" +
+        "</a>"
+      );
+    }
+    if (exam.prerequisitePath) {
+      return (
+        '<a class="cert-progress" href="/path/' + encodeURIComponent(exam.prerequisitePath) + '">' +
+          progressRing(0) +
+          '<span class="cert-progress-copy">' +
+            '<span class="cert-progress-label">First complete</span>' +
+            "<strong>" + S.escape(exam.prerequisitePath) + "</strong>" +
+          "</span>" +
+          '<span class="cert-progress-pct">0%</span>' +
+        "</a>"
+      );
+    }
+    return "";
+  }
+
+  function catalogCta(exam) {
+    const href = "/exam/" + encodeURIComponent(exam.slug);
+    const open = openEnrollmentForExam(exam.slug);
+    const prereqPending = Boolean(exam.prerequisitePath) && !(exam.prerequisite && exam.prerequisite.completed);
+    if (!user) {
+      return '<a class="btn btn-primary btn-sm" href="' + S.escape(examsLoginPath(href)) + '">Sign in to get voucher</a>';
+    }
+    if (open) {
+      const label = open.status === "completed" ? "View attempt"
+        : open.status === "pending" ? "Pending review · view" : "Open attempt";
+      return '<a class="btn btn-sm" href="' + S.escape(href + "#exam-history") + '">' + label + "</a>";
+    }
+    if (prereqPending) {
+      const slug = (exam.prerequisite && exam.prerequisite.slug) || exam.prerequisitePath;
+      return '<a class="btn btn-sm" href="/path/' + encodeURIComponent(slug) + '">' + S.icon("route") + "Complete path</a>";
+    }
+    return '<button class="btn btn-primary btn-sm" type="button" data-exam-enroll-slug="' + S.escape(exam.slug) + '">Get voucher</button>';
+  }
+
+  function renderCatalogCard(exam) {
+    const href = "/exam/" + encodeURIComponent(exam.slug);
+    const machines = examMachinesCount(exam);
+    const prereqPending = Boolean(exam.prerequisitePath) && !(exam.prerequisite && exam.prerequisite.completed);
+    const desc = exam.tagline || exam.description || "";
+    const code = exam.code || exam.slug;
+    const progress = catalogProgress(exam);
+    return (
+      '<article class="cert-card' + (prereqPending ? " is-gated" : "") + '">' +
+        '<a class="cert-card-art" href="' + S.escape(href) + '" tabindex="-1" aria-hidden="true">' +
+          catalogCardArt(exam) +
+        "</a>" +
+        '<div class="cert-card-body">' +
+          '<div class="cert-card-head">' +
+            '<span class="eyebrow">' + S.escape(code) + ' <span class="slash">/</span> Certification</span>' +
+            '<span class="cert-card-fee">' + S.escape("PKR " + S.formatCount(exam.pricePkr)) + "</span>" +
+          "</div>" +
+          '<h3><a href="' + S.escape(href) + '">' + S.escape(exam.title) + "</a></h3>" +
+          (desc ? '<p class="cert-card-desc">' + S.escape(desc) + "</p>" : "") +
+          '<div class="cert-card-meta">' +
+            "<span>" + S.icon("clock") + S.escape(durationLabel(exam.durationMinutes)) + " time frame</span>" +
+            "<span>" + S.icon("server") + S.escape(String(machines)) + " " + S.plural(machines, "machine") + "</span>" +
+            "<span>" + S.icon("receipt") + "PDF or DOCX report</span>" +
+          "</div>" +
+          '<div class="cert-card-foot">' +
+            (progress || '<span class="cert-card-open">Open enrollment · manual approval</span>') +
+            '<div class="cert-card-actions">' +
+              catalogCta(exam) +
+              '<a class="cert-card-chevron" href="' + S.escape(href) + '" aria-label="Open ' + S.escape(exam.title) + '">' +
+                S.icon("chevronRight") +
+              "</a>" +
+            "</div>" +
+          "</div>" +
+        "</div>" +
+      "</article>"
+    );
+  }
+
   function renderCatalog() {
+    updateVoucherBar();
     if (countEl) countEl.textContent = state.exams.length || "—";
     if (metaEl) {
       metaEl.textContent = state.exams.length
-        ? state.exams.length + " " + S.plural(state.exams.length, "exam") + " open for enrollment"
-        : "No exams published";
+        ? state.exams.length + " " + S.plural(state.exams.length, "certification") + " open for enrollment"
+        : "No certifications published";
     }
+    if (!listEl) return;
     if (!state.exams.length) {
       listEl.innerHTML = S.emptyState(
-        "flag",
+        "badge",
         "No certification exams are open right now",
         "Exams appear here once an operator publishes them. Check back after the next announcement.",
         ""
@@ -514,44 +691,312 @@
       S.icons(listEl);
       return;
     }
-    const signInHref = "/login?next=" + encodeURIComponent("/exams");
-    listEl.innerHTML = '<div class="exam-list">' + state.exams.map(function (exam, index) {
-      const machines = Number(exam.machineCount) || (exam.machines ? exam.machines.length : 0);
-      const open = openEnrollmentForExam(exam.slug);
-      let cta;
-      if (!user) {
-        cta = '<a class="btn btn-primary" href="' + signInHref + '">Sign in to enroll</a>';
-      } else if (open) {
-        const label = open.status === "completed" ? "Completed · view attempt"
-          : open.status === "pending" ? "Pending approval · view" : "Open attempt";
-        cta = '<a class="btn btn-primary" href="#attempt-' + S.escape(open.id) + '">' + label + "</a>";
-      } else {
-        cta = '<button class="btn btn-primary" type="button" data-exam-enroll-slug="' + S.escape(exam.slug) + '">' +
-          "Enroll · " + S.escape("PKR " + S.formatCount(exam.pricePkr)) + "</button>";
-      }
+    listEl.innerHTML = '<div class="cert-list">' + state.exams.map(renderCatalogCard).join("") + "</div>";
+    S.icons(listEl);
+  }
+
+  /* ----------------------------------------------------------------- detail */
+
+  function defaultDifferentiators() {
+    return [
+      {
+        title: "One clock for every machine",
+        body: "Approval starts a single countdown that covers every allocated machine. Plan the order and manage the remaining time across the whole exam.",
+      },
+      {
+        title: "All flags in one field",
+        body: "Collect every flag and submit them together in a single field. Every flag must match before the written report unlocks.",
+      },
+      {
+        title: "Written report required",
+        body: "Finish with a PDF or DOCX report up to 20 MB. Submitting it completes the exam, stops every machine and starts the " +
+          state.reportRetentionDays + "-day retention window.",
+      },
+      {
+        title: "Operator-verified payments",
+        body: "Voucher requests are reviewed manually. A person verifies your receipt before the clock starts and your machines are provisioned.",
+      },
+      {
+        title: "VPN-isolated targets",
+        body: "Each machine is a dedicated lab target reachable only over your Skeler VPN profile. One profile covers every machine in the attempt.",
+      },
+    ];
+  }
+
+  function renderDetailHistory(exam) {
+    if (!user) {
       return (
-        '<article class="exam-row">' +
-          '<div class="exam-row-index">' + String(index + 1).padStart(2, "0") + "</div>" +
-          '<div class="exam-row-body">' +
-            '<div class="exam-row-head">' +
-              "<h3>" + S.escape(exam.title) + "</h3>" +
-              '<span class="exam-row-price">' + S.escape("PKR " + S.formatCount(exam.pricePkr)) + "</span>" +
+        '<div class="exam-detail-empty">' +
+          "<p>Sign in to request vouchers and track your " + S.escape(exam.title) + " attempts.</p>" +
+          '<a class="btn btn-primary" href="' + S.escape(examsLoginPath("/exam/" + exam.slug)) + '">Sign in</a>' +
+        "</div>"
+      );
+    }
+    const mine = state.enrollments.filter(function (en) { return en.examSlug === exam.slug; });
+    if (!mine.length) {
+      return '<p class="exam-detail-note">No attempts yet. Request a voucher above to start the process.</p>';
+    }
+    return '<div class="exam-attempt-list">' + mine.map(renderAttempt).join("") + "</div>";
+  }
+
+  function detailHTML(exam) {
+    const machines = exam.machines || [];
+    const machineCount = examMachinesCount(exam);
+    const open = openEnrollmentForExam(exam.slug);
+    const prereq = exam.prerequisite || null;
+    const prereqPath = exam.prerequisitePath || "";
+    const prereqPending = Boolean(prereqPath) && !(prereq && prereq.completed);
+    const code = exam.code || exam.slug;
+    const pill = examStatusPill(exam);
+    const fee = "PKR " + S.formatCount(exam.pricePkr);
+    const loginHref = examsLoginPath("/exam/" + exam.slug);
+
+    let primaryCta;
+    if (!user) {
+      primaryCta = '<a class="btn btn-primary" href="' + S.escape(loginHref) + '">' + S.icon("receipt") + "Sign in to get voucher</a>";
+    } else if (open) {
+      const label = open.status === "completed" ? "View completed attempt"
+        : open.status === "pending" ? "Voucher pending review" : "Open attempt";
+      const iconName = open.status === "completed" ? "badge" : open.status === "pending" ? "clock" : "terminal";
+      primaryCta = '<a class="btn btn-primary" href="#exam-history">' + S.icon(iconName) + label + "</a>";
+    } else if (prereqPending) {
+      primaryCta = '<a class="btn btn-primary" href="/path/' + S.escape((prereq && prereq.slug) || prereqPath) + '">' +
+        S.icon("route") + "Complete prerequisite path</a>";
+    } else {
+      primaryCta = '<button class="btn btn-primary" type="button" data-exam-enroll-slug="' + S.escape(exam.slug) + '">' +
+        S.icon("receipt") + "Get voucher</button>";
+    }
+
+    const heroArt = exam.artworkUrl
+      ? '<div class="cert-hero-art"><img src="' + S.escape(exam.artworkUrl) + '" alt="' + S.escape(exam.title) + ' artwork"></div>'
+      : '<div class="cert-hero-art is-mono"><span class="cert-mono">' + S.escape(code) + "</span>" +
+          '<span class="cert-hero-art-label">Skeler Labs certification</span></div>';
+
+    let band = "";
+    if (prereqPath) {
+      if (prereq) {
+        const pct = examPercent(prereq.solvedCount, prereq.labCount);
+        band =
+          '<div class="cert-band' + (prereq.completed ? " is-complete" : " is-pending") + '">' +
+            '<div class="cert-band-state">' +
+              S.icon(prereq.completed ? "check" : "clock") +
+              "<span>" + (prereq.completed ? "Complete" : "Pending") + "</span>" +
             "</div>" +
-            '<span class="exam-row-slug">' + S.escape(exam.slug) + "</span>" +
-            (exam.tagline ? '<p class="exam-row-tagline">' + S.escape(exam.tagline) + "</p>" : "") +
-            (exam.description ? '<p class="exam-row-desc">' + S.escape(exam.description) + "</p>" : "") +
-            '<div class="exam-row-meta">' +
-              '<span>' + S.icon("clock") + S.escape(durationLabel(exam.durationMinutes)) + " time frame</span>" +
-              '<span>' + S.icon("server") + S.escape(String(machines)) + " " + S.plural(machines, "machine") + "</span>" +
-              '<span>' + S.icon("flag") + "all flags in one field</span>" +
-              '<span>' + S.icon("receipt") + "PDF or DOCX report · kept " + state.reportRetentionDays + " days</span>" +
+            '<div class="cert-band-main">' +
+              '<span class="cert-band-title">' +
+                (prereq.completed
+                  ? "Prerequisite path completed"
+                  : "First complete the " + S.escape(prereq.title) + " path") +
+              "</span>" +
+              '<span class="cert-band-sub">' + S.escape(String(prereq.solvedCount)) + " of " +
+                S.escape(String(prereq.labCount)) + " labs solved · " + pct + "%</span>" +
+              '<span class="cert-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></span>' +
             "</div>" +
-          "</div>" +
-          '<div class="exam-row-action">' + cta + "</div>" +
-        "</article>"
+            '<a class="btn btn-sm" href="/path/' + S.escape(prereq.slug) + '">' +
+              (prereq.completed ? "Review path" : "Continue path") + S.icon("arrowRight") + "</a>" +
+          "</div>";
+      } else {
+        band =
+          '<div class="cert-band is-pending">' +
+            '<div class="cert-band-state">' + S.icon("clock") + "<span>Pending</span></div>" +
+            '<div class="cert-band-main">' +
+              '<span class="cert-band-title">First complete the ' + S.escape(prereqPath) + " path</span>" +
+              '<span class="cert-band-sub">Complete every lab in the prerequisite learning path before requesting a voucher.</span>' +
+            "</div>" +
+            '<a class="btn btn-sm" href="/path/' + S.escape(prereqPath) + '">Open path' + S.icon("arrowRight") + "</a>" +
+          "</div>";
+      }
+    }
+
+    const tabs =
+      '<nav class="cert-tabs" aria-label="Certification sections">' +
+        '<a href="#exam-overview">Overview</a>' +
+        '<a href="#exam-differentiators">Key differentiators</a>' +
+        '<a href="#exam-format">The exam</a>' +
+        '<a href="#exam-steps">Steps</a>' +
+        '<a href="#exam-history">History</a>' +
+      "</nav>";
+
+    const overviewLines = String(exam.description || "").split(/\r?\n/).map(function (line) {
+      return line.trim();
+    }).filter(Boolean);
+    const overviewHtml = overviewLines.length
+      ? overviewLines.map(function (line) { return "<p>" + S.escape(line) + "</p>"; }).join("")
+      : '<p class="exam-detail-note">No overview has been published for this certification yet.</p>';
+
+    let audienceLines = splitBulletLines(exam.audience);
+    if (!audienceLines.length) {
+      audienceLines = [
+        "Candidates ready to prove hands-on skills under a fixed time limit",
+        "Students and professionals who completed the related learning path",
+        "Anyone who needs a timed practical assessment recorded on their Skeler Labs account",
+      ];
+    }
+    const audienceHtml = '<ul class="cert-check-list">' + audienceLines.map(function (line) {
+      return "<li>" + S.icon("check") + "<span>" + S.escape(line) + "</span></li>";
+    }).join("") + "</ul>";
+
+    const diffs = (Array.isArray(exam.differentiators) && exam.differentiators.length)
+      ? exam.differentiators
+      : defaultDifferentiators();
+    const diffHtml = '<div class="cert-diffs">' + diffs.map(function (item, index) {
+      return (
+        '<details class="cert-diff"' + (index === 0 ? " open" : "") + ">" +
+          "<summary>" + S.escape(item.title) + S.icon("chevronDown") + "</summary>" +
+          "<p>" + S.escape(item.body) + "</p>" +
+        "</details>"
       );
     }).join("") + "</div>";
-    S.icons(listEl);
+
+    const machineHtml = machines.length
+      ? '<ol class="cert-machine-list">' + machines.map(function (machine, index) {
+          const title = machine.title || machine.labTitle || machine.labSlug;
+          return (
+            "<li>" +
+              '<span class="exam-machine-n">M' + (index + 1) + "</span>" +
+              '<div class="cert-machine-copy">' +
+                "<strong>" + S.escape(title) + "</strong>" +
+                (machine.description ? "<span>" + S.escape(machine.description) + "</span>" : "") +
+                '<span class="exam-machine-sub">' + S.escape(machine.labSlug) + "</span>" +
+              "</div>" +
+            "</li>"
+          );
+        }).join("") + "</ol>"
+      : '<p class="exam-detail-note">Machines are attached by an operator before approval. You will see the exact targets and flags in My attempts once your voucher is active.</p>';
+
+    const steps = [
+      ["Get the voucher", "Request a voucher for this exam and pay the fee shown in the facts panel. Attach the payment receipt screenshot with your reference."],
+      ["Wait for approval", "An operator checks the receipt manually. Approval activates the voucher and starts your " + durationLabel(exam.durationMinutes) + " clock."],
+      ["Start your machines", "Every allocated machine is provisioned from the voucher. Start them all and import your Skeler VPN profile once."],
+      ["Collect and submit flags", "Each machine holds one flag. Paste every flag into the single flags field — all of them must match."],
+      ["Upload the report", "Attach your written report as PDF or DOCX up to 20 MB. Submission completes the exam and starts the " + String(state.reportRetentionDays) + "-day retention window."],
+    ];
+    const stepsHtml = '<ol class="cert-steps">' + steps.map(function (step, index) {
+      return (
+        "<li>" +
+          '<span class="cert-step-n">' + String(index + 1).padStart(2, "0") + "</span>" +
+          "<div><strong>" + S.escape(step[0]) + "</strong><p>" + S.escape(step[1]) + "</p></div>" +
+        "</li>"
+      );
+    }).join("") + "</ol>";
+
+    const facts = [
+      ["Time", durationLabel(exam.durationMinutes)],
+      ["Format", "Online · Skeler VPN"],
+      ["Language", "English"],
+      ["Registration", "Manual approval"],
+      ["Fee", fee],
+      ["Machines", machineCount + " " + S.plural(machineCount, "machine")],
+      ["Report", "PDF or DOCX · " + String(state.reportRetentionDays) + "-day retention"],
+    ];
+    const factsHtml =
+      '<aside class="cert-facts" aria-label="Certification facts">' +
+        '<div class="cert-facts-card">' +
+          '<span class="eyebrow">Certification facts</span>' +
+          '<dl class="cert-facts-list">' +
+            facts.map(function (fact) {
+              return "<div><dt>" + S.escape(fact[0]) + "</dt><dd>" + S.escape(fact[1]) + "</dd></div>";
+            }).join("") +
+          "</dl>" +
+          '<div class="cert-facts-voucher">' +
+            "<div>" +
+              '<span class="eyebrow">Vouchers owned</span>' +
+              "<strong>" + S.icon("receipt") + '<span data-exam-vouchers>' +
+                (user ? String(activeVoucherCount()) : "—") + "</span></strong>" +
+            "</div>" +
+            '<button class="cert-voucher-add" type="button" data-exam-voucher-add ' +
+              'aria-label="Get an exam voucher" title="Get an exam voucher">+</button>' +
+          "</div>" +
+          '<div class="cert-facts-cta">' + primaryCta + "</div>" +
+        "</div>" +
+      "</aside>";
+
+    return (
+      '<header class="cert-hero">' +
+        '<div class="cert-hero-copy">' +
+          '<div class="cert-hero-tags">' +
+            '<span class="proof-status ' + S.escape(pill.cls) + '">' + S.escape(pill.label) + "</span>" +
+            '<span class="eyebrow">' + S.escape(code) + ' <span class="slash">/</span> Certification</span>' +
+          "</div>" +
+          "<h1>" + S.escape(exam.title) + "</h1>" +
+          (exam.tagline ? '<p class="cert-hero-lead">' + S.escape(exam.tagline) + "</p>" : "") +
+          '<div class="cert-hero-actions">' + primaryCta +
+            '<a class="btn btn-ghost" href="/exams">All certifications</a>' +
+          "</div>" +
+        "</div>" +
+        heroArt +
+      "</header>" +
+      '<div class="cert-detail-grid">' +
+        '<div class="cert-detail-main">' +
+          band + tabs +
+          '<section class="cert-section" id="exam-overview">' +
+            '<span class="eyebrow">Overview</span>' +
+            '<h2>About this certification</h2>' +
+            '<div class="cert-prose">' + overviewHtml + "</div>" +
+            '<div class="cert-audience">' +
+              "<h3>Who is this for:</h3>" +
+              audienceHtml +
+            "</div>" +
+          "</section>" +
+          '<section class="cert-section" id="exam-differentiators">' +
+            '<span class="eyebrow">Key differentiators</span>' +
+            "<h2>What sets this exam apart</h2>" +
+            diffHtml +
+          "</section>" +
+          '<section class="cert-section" id="exam-format">' +
+            '<span class="eyebrow">The exam</span>' +
+            "<h2>Machines &amp; format</h2>" +
+            '<p class="cert-section-lead">Online, timed and practical: every machine is a real target on the Skeler VPN network, all governed by one clock and one flag submission.</p>' +
+            machineHtml +
+          "</section>" +
+          '<section class="cert-section" id="exam-steps">' +
+            '<span class="eyebrow">Steps</span>' +
+            "<h2>How the exam runs</h2>" +
+            stepsHtml +
+          "</section>" +
+          '<section class="cert-section" id="exam-history">' +
+            '<span class="eyebrow">History</span>' +
+            "<h2>Your attempts</h2>" +
+            renderDetailHistory(exam) +
+          "</section>" +
+        "</div>" +
+        factsHtml +
+      "</div>"
+    );
+  }
+
+  function renderDetail() {
+    if (!detailRoot) return;
+    updateVoucherBar();
+    updateAttemptCounts();
+    if (!state.catalogLoaded) {
+      if (state.catalogError) {
+        detailRoot.innerHTML = S.emptyState(
+          "server",
+          "Could not load this certification",
+          state.catalogError,
+          '<button class="btn btn-primary" type="button" data-exam-retry>Try again</button>'
+        );
+        S.icons(detailRoot);
+      }
+      return;
+    }
+    const exam = state.exams.filter(function (item) { return item.slug === detailSlug; })[0] || null;
+    if (!exam) {
+      document.title = "Certification not found · Skeler Labs";
+      detailRoot.innerHTML = S.emptyState(
+        "badge",
+        "Certification not found",
+        "This exam is not published or the link is incorrect.",
+        '<a class="btn btn-primary" href="/exams">Browse certifications</a>'
+      );
+      S.icons(detailRoot);
+      return;
+    }
+    document.title = exam.title + " · Skeler Labs";
+    detailRoot.innerHTML = detailHTML(exam);
+    S.icons(detailRoot);
+    paintCountdowns();
   }
 
   /* --------------------------------------------------------- enroll dialog */
@@ -560,7 +1005,13 @@
     const exam = state.exams.filter(function (item) { return item.slug === slug; })[0];
     if (!exam) return;
     if (!user) {
-      window.location.href = S.loginPath ? S.loginPath() : "/login?next=" + encodeURIComponent("/exams");
+      window.location.href = S.loginPath ? S.loginPath() : examsLoginPath(detailMode ? "/exam/" + slug : "/exams");
+      return;
+    }
+    const prereqPending = Boolean(exam.prerequisitePath) && !(exam.prerequisite && exam.prerequisite.completed);
+    if (prereqPending) {
+      S.toast("Complete the " + ((exam.prerequisite && exam.prerequisite.title) || exam.prerequisitePath) +
+        " path before requesting a voucher.", "warn");
       return;
     }
     const plan = S.planBySlug("pro") || {};
@@ -568,19 +1019,19 @@
     const till = plan.paymentTill || "860008826";
     const payNote = plan.paymentNote || "Scan the QR or pay to the till ID, then upload the receipt screenshot for verification.";
     const verified = Boolean(user.emailVerifiedAt);
-    const machines = Number(exam.machineCount) || (exam.machines ? exam.machines.length : 0);
+    const machines = examMachinesCount(exam);
     const fee = "PKR " + S.formatCount(exam.pricePkr);
 
     const html =
       '<div class="modal-head">' +
-        '<div><div class="eyebrow">Enroll <span class="slash">/</span> ' + S.escape(exam.title) + "</div>" +
-          "<h3>Register for this exam</h3></div>" +
+        '<div><div class="eyebrow">Voucher <span class="slash">/</span> ' + S.escape(exam.title) + "</div>" +
+          "<h3>Get exam voucher</h3></div>" +
         '<button class="icon-btn" type="button" data-exam-dialog-close aria-label="Close">' + S.icon("x") + "</button>" +
       "</div>" +
       '<p class="modal-lead">' + S.escape(exam.tagline || "Pay the exam fee, attach the receipt and wait for manual approval.") + "</p>" +
       '<div class="exam-enroll-grid">' +
         '<div class="exam-pay">' +
-          '<div class="exam-pay-head"><span class="eyebrow">Exam fee</span><strong class="exam-pay-amount">' + S.escape(fee) + "</strong></div>" +
+          '<div class="exam-pay-head"><span class="eyebrow">Voucher fee</span><strong class="exam-pay-amount">' + S.escape(fee) + "</strong></div>" +
           '<img class="exam-pay-qr" src="' + S.escape(qr) + '" alt="Payment QR code" loading="lazy">' +
           '<div class="exam-pay-till">' +
             "<span>Till / account</span>" +
@@ -589,7 +1040,7 @@
           "</div>" +
           '<p class="form-hint">' + S.escape(payNote) + "</p>" +
           '<ul class="exam-pay-facts">' +
-            "<li>Time frame: <strong>" + S.escape(durationLabel(exam.durationMinutes)) + "</strong> — starts when an operator approves your receipt.</li>" +
+            "<li>Time frame: <strong>" + S.escape(durationLabel(exam.durationMinutes)) + "</strong> — starts when an operator approves your voucher.</li>" +
             "<li>Machines allocated on approval: <strong>" + S.escape(String(machines)) + "</strong>.</li>" +
             "<li>Collect every flag, submit them in one field, then upload your PDF or DOCX report.</li>" +
             "<li>Receipt screenshots are deleted after " + S.escape(String(state.receiptRetentionDays)) + " business days.</li>" +
@@ -623,7 +1074,7 @@
           '<div class="proof-submit-row">' +
             '<span class="proof-amount">' + S.escape(fee) + "</span>" +
             '<button class="btn btn-primary" type="submit" data-exam-enroll-submit' + (verified ? "" : " disabled") + ">" +
-              S.icon("receipt") + "Submit enrollment</button>" +
+              S.icon("receipt") + "Submit voucher request</button>" +
           "</div>" +
           '<div class="form-msg" data-exam-enroll-msg role="status"></div>' +
         "</form>" +
@@ -724,11 +1175,13 @@
           body: body,
         });
         dialog.close();
-        S.toast((data && data.message) || "Enrollment submitted for review.", "ok");
+        S.toast((data && data.message) || "Voucher request submitted for review.", "ok");
         await loadEnrollments({ force: true });
-        const target = document.getElementById("exam-attempts");
-        if (target && target.scrollIntoView) {
-          target.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!detailMode) {
+          const target = document.getElementById("exam-attempts");
+          if (target && target.scrollIntoView) {
+            target.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
         }
       } catch (err) {
         if (err && err.code === "email_unverified") {
@@ -1005,6 +1458,7 @@
   /* ------------------------------------------------------------- data loads */
 
   function isTypingInAttempts() {
+    if (!attemptsEl) return false;
     const active = document.activeElement;
     if (!active || !attemptsEl.contains(active)) return false;
     const tag = String(active.tagName || "").toUpperCase();
@@ -1046,10 +1500,19 @@
     }, delay);
   }
 
+  function renderLoadedViews() {
+    if (detailMode) {
+      renderDetail();
+      return;
+    }
+    renderAttempts();
+    renderCatalog();
+  }
+
   async function loadEnrollments(opts) {
     const options = opts || {};
     if (!user) {
-      renderAttempts();
+      if (detailMode) renderDetail(); else renderAttempts();
       return;
     }
     try {
@@ -1057,28 +1520,33 @@
       state.reportRetentionDays = Number(data && data.reportRetentionDays) || state.reportRetentionDays;
       state.enrollments = (data && data.items) || [];
     } catch (err) {
-      if (options.silent && state.enrollments.length) {
+      if (options.silent && (state.enrollments.length || detailMode)) {
         schedulePoll();
         return;
       }
+      if (detailMode) {
+        renderDetail();
+        return;
+      }
       if (attemptsMetaEl) attemptsMetaEl.textContent = "Unavailable";
-      attemptsEl.innerHTML = S.emptyState(
-        "server",
-        "Could not load your exam attempts",
-        (err && err.message) || "The API did not respond.",
-        '<button class="btn btn-primary" type="button" data-exam-retry-attempts>Try again</button>'
-      );
-      S.icons(attemptsEl);
+      if (attemptsEl) {
+        attemptsEl.innerHTML = S.emptyState(
+          "server",
+          "Could not load your exam attempts",
+          (err && err.message) || "The API did not respond.",
+          '<button class="btn btn-primary" type="button" data-exam-retry-attempts>Try again</button>'
+        );
+        S.icons(attemptsEl);
+      }
       return;
     }
     if (options.silent && !options.force && isTypingInAttempts()) {
       updateAttemptCounts();
-      renderCatalog();
+      if (detailMode) renderDetail(); else renderCatalog();
       schedulePoll();
       return;
     }
-    renderAttempts();
-    renderCatalog();
+    renderLoadedViews();
     schedulePoll();
   }
 
@@ -1093,25 +1561,61 @@
     if (results[0].status === "fulfilled") {
       const data = results[0].value || {};
       state.exams = data.items || [];
+      state.catalogLoaded = true;
+      state.catalogError = "";
       state.reportRetentionDays = Number(data.reportRetentionDays) || state.reportRetentionDays;
       state.receiptRetentionDays = Number(data.receiptRetentionDays) || state.receiptRetentionDays;
-      renderCatalog();
+      if (detailMode) renderDetail(); else renderCatalog();
       return;
     }
     const reason = results[0].reason;
+    state.catalogError = (reason && reason.message) || "The API did not respond.";
+    if (detailMode) {
+      renderDetail();
+      return;
+    }
     if (metaEl) metaEl.textContent = "Catalog unavailable";
-    listEl.innerHTML = S.emptyState(
-      "server",
-      "Could not load the exam catalog",
-      (reason && reason.message) || "The API did not respond.",
-      '<button class="btn btn-primary" type="button" data-exam-retry>Try again</button>'
-    );
-    S.icons(listEl);
+    if (listEl) {
+      listEl.innerHTML = S.emptyState(
+        "server",
+        "Could not load the exam catalog",
+        state.catalogError,
+        '<button class="btn btn-primary" type="button" data-exam-retry>Try again</button>'
+      );
+      S.icons(listEl);
+    }
   }
 
   /* ----------------------------------------------------------------- events */
 
   document.addEventListener("click", function (event) {
+    const voucherAdd = event.target.closest("[data-exam-voucher-add]");
+    if (voucherAdd) {
+      event.preventDefault();
+      if (detailMode) {
+        const enrollBtn = document.querySelector("[data-exam-enroll-slug]");
+        if (enrollBtn) {
+          enrollBtn.click();
+          return;
+        }
+        if (!user) {
+          window.location.href = examsLoginPath("/exam/" + detailSlug);
+          return;
+        }
+        const primary = document.querySelector(".cert-hero-actions a, .cert-facts-cta a");
+        if (primary && primary.focus) primary.focus();
+        return;
+      }
+      const catalog = document.getElementById("exam-catalog");
+      if (catalog && catalog.scrollIntoView) {
+        catalog.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      const target = document.querySelector("[data-exam-enroll-slug], .cert-card a");
+      if (target && target.focus) {
+        window.setTimeout(function () { target.focus(); }, 350);
+      }
+      return;
+    }
     const enrollBtn = event.target.closest("[data-exam-enroll-slug]");
     if (enrollBtn) {
       event.preventDefault();
@@ -1229,6 +1733,7 @@
 
   async function boot() {
     startTicker();
+    S.icons(document.body);
     await Promise.allSettled([loadCatalog(), loadEnrollments({ force: true })]);
   }
 

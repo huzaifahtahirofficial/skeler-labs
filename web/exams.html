@@ -3,54 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Certification Exams · Skeler Labs</title>
-  <meta name="description" content="Skeler Labs certification exams — enroll, get manually approved, solve allocated machines under a fixed time frame, submit every flag in one field and upload a PDF or DOCX report.">
+  <title>Certifications · Skeler Labs</title>
+  <meta name="description" content="Skeler Labs certifications — complete the related learning path when one is required, request an exam voucher, solve allocated machines under a fixed time frame, submit every flag in one field and upload a PDF or DOCX report.">
   <meta name="theme-color" content="#08080b">
-  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
-  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="/favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preconnect" href="https://skeler-labs-api-skully.onrender.com" crossorigin>
   <link rel="dns-prefetch" href="https://skeler-labs-api-skully.onrender.com">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=59">
+  <link rel="stylesheet" href="/assets/css/app.css?v=60">
 </head>
 <body>
   <main class="page" id="page">
-    <div class="page-head">
+    <div class="page-head cert-head">
       <div>
-        <div class="eyebrow">Programs <span class="slash">/</span> Certification Exams</div>
-        <h1>Certification exams, run under a clock.</h1>
+        <div class="eyebrow">Programs <span class="slash">/</span> Certifications</div>
+        <h1>Certifications</h1>
         <p class="page-sub">
-          Enroll for an exam, pay the fee and wait for an operator to approve your receipt.
-          Approval provisions your exam machines and starts the timer. Collect every flag, submit
-          all of them in one field, then upload your written report as PDF or DOCX. Reports stay
-          downloadable for 7 days from submission.
+          To take an exam, you must first complete the related learning path when one is set.
+          You will also need a valid exam voucher. Request a voucher below, pay the fee and wait
+          for an operator to approve your receipt — approval provisions your machines and starts the clock.
+          Collect every flag, submit them all in one field, then upload your written report as PDF or DOCX.
         </p>
       </div>
       <div class="head-actions">
-        <a class="btn" href="#exam-attempts" data-icon-link><span data-icon="flag"></span>My attempts</a>
-        <a class="btn" href="#exam-catalog"><span data-icon="terminal"></span>Exam catalog</a>
+        <a class="btn" href="#exam-attempts"><span data-icon="flag"></span>My attempts</a>
       </div>
     </div>
 
-    <section class="exam-steps" aria-label="How certification exams run">
-      <div class="exam-step">
-        <span class="exam-step-n">01</span>
-        <div><strong>Enroll &amp; pay</strong><span>Pick an exam, pay the fee and attach the receipt screenshot.</span></div>
+    <section class="cert-voucher-bar" aria-label="Vouchers owned">
+      <div class="cert-voucher-count">
+        <span class="eyebrow">Vouchers owned</span>
+        <strong><span data-icon="receipt"></span><span data-exam-vouchers>—</span></strong>
       </div>
-      <div class="exam-step">
-        <span class="exam-step-n">02</span>
-        <div><strong>Manual approval</strong><span>An operator verifies the payment. The clock starts on approval.</span></div>
+      <p class="cert-voucher-hint" data-exam-voucher-hint>Sign in to request and track exam vouchers.</p>
+      <button class="cert-voucher-add" type="button" data-exam-voucher-add aria-label="Get an exam voucher" title="Get an exam voucher">+</button>
+    </section>
+
+    <section class="section" id="exam-catalog">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Catalog <span class="slash">/</span> Certifications</div>
+          <h2>Open certifications <span class="count" data-exam-count>—</span></h2>
+        </div>
+        <span class="results-meta" data-exam-meta aria-live="polite">Loading certifications…</span>
       </div>
-      <div class="exam-step">
-        <span class="exam-step-n">03</span>
-        <div><strong>Machines allocated</strong><span>Every exam machine is provisioned on the VPN pool, all on one timer.</span></div>
-      </div>
-      <div class="exam-step">
-        <span class="exam-step-n">04</span>
-        <div><strong>Flags then report</strong><span>Submit every flag in one field, then upload a PDF or DOCX report.</span></div>
+      <div data-exam-list>
+        <div class="skel" style="height:180px"></div>
+        <div class="skel" style="height:180px;margin-top:12px"></div>
       </div>
     </section>
 
@@ -66,25 +69,11 @@
         <div class="skel" style="height:180px"></div>
       </div>
     </section>
-
-    <section class="section" id="exam-catalog">
-      <div class="section-head">
-        <div>
-          <div class="eyebrow">Catalog <span class="slash">/</span> Certification Exams</div>
-          <h2>Open exams <span class="count" data-exam-count>—</span></h2>
-        </div>
-        <span class="results-meta" data-exam-meta aria-live="polite">Loading exams…</span>
-      </div>
-      <div data-exam-list>
-        <div class="skel" style="height:180px"></div>
-        <div class="skel" style="height:180px"></div>
-      </div>
-    </section>
   </main>
 
-  <script src="config.js"></script>
-  <script src="assets/js/core.js?v=34"></script>
-  <script src="assets/js/shell.js?v=28"></script>
-  <script src="assets/js/exams.js?v=1"></script>
+  <script src="/config.js"></script>
+  <script src="/assets/js/core.js?v=34"></script>
+  <script src="/assets/js/shell.js?v=28"></script>
+  <script src="/assets/js/exams.js?v=2"></script>
 </body>
 </html>

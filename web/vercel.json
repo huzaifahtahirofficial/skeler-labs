@@ -4,6 +4,7 @@
   "trailingSlash": false,
   "rewrites": [
     { "source": "/lab/:slug", "destination": "/lab?slug=:slug" },
+    { "source": "/exam/:slug", "destination": "/exam?slug=:slug" },
     { "source": "/module/:slug", "destination": "/path?kind=track&slug=:slug" },
     { "source": "/path/:slug", "destination": "/path?kind=path&slug=:slug" },
     { "source": "/tracks/:slug", "destination": "/tracks?track=:slug" },

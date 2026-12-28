@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,8 @@ var (
 	examStatuses = map[string]bool{
 		"pending": true, "approved": true, "rejected": true, "completed": true, "expired": true,
 	}
+
+	examCodePattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,11}$`)
 )
 
 // --------------------------------------------------------------------------
@@ -50,6 +53,18 @@ func (a *API) handleExams(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, err)
 		return
+	}
+	needsPaths := false
+	for _, exam := range items {
+		if exam.PrerequisitePath != "" {
+			needsPaths = true
+			break
+		}
+	}
+	if needsPaths {
+		if paths, perr := a.store.Paths(ctx, clientID(r)); perr == nil {
+			attachExamPrerequisites(items, paths)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":                items,
@@ -82,6 +97,28 @@ func (a *API) handleCreateExamEnrollment(w http.ResponseWriter, r *http.Request)
 	slug := strings.ToLower(strings.TrimSpace(r.PathValue("slug")))
 	if !slugPattern.MatchString(slug) {
 		writeError(w, http.StatusBadRequest, "invalid_slug", "Invalid exam slug.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	exam, err := a.store.ExamBySlug(ctx, slug)
+	switch {
+	case errors.Is(err, store.ErrExamNotFound):
+		writeError(w, http.StatusNotFound, "exam_not_found", "That exam is not available.")
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+	if err := a.ensureExamPrerequisite(ctx, user.ClientID, exam); err != nil {
+		if errors.Is(err, store.ErrExamPathIncomplete) {
+			writeError(w, http.StatusUnprocessableEntity, "path_incomplete",
+				"Complete every lab in the "+exam.PrerequisitePath+" learning path before requesting a voucher for this exam.")
+			return
+		}
+		a.fail(w, err)
 		return
 	}
 
@@ -144,9 +181,6 @@ func (a *API) handleCreateExamEnrollment(w http.ResponseWriter, r *http.Request)
 			"Receipts must be a PNG, JPEG or WebP image.")
 		return
 	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
 
 	enrollment, err := a.store.CreateExamEnrollment(ctx, user.ID, slug, method, reference, note, mime, data)
 	switch {
@@ -742,6 +776,11 @@ func (a *API) handleAdminCreateExam(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "slug_taken", "That exam slug is already in use. Pick another.")
 		return
 	}
+	if errors.Is(err, store.ErrExamPathNotFound) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_path",
+			"That learning path does not exist. Pick an existing path or leave the field empty.")
+		return
+	}
 	if err != nil {
 		a.adminFail(w, err)
 		return
@@ -784,6 +823,10 @@ func (a *API) handleAdminUpdateExam(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, store.ErrExamSlugTaken):
 		writeError(w, http.StatusConflict, "slug_taken", "That exam slug is already in use. Pick another.")
+		return
+	case errors.Is(err, store.ErrExamPathNotFound):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_path",
+			"That learning path does not exist. Pick an existing path or leave the field empty.")
 		return
 	case err != nil:
 		a.adminFail(w, err)
@@ -917,6 +960,27 @@ func (a *API) handleAdminExamLabs(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.adminFail(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *API) handleAdminExamPaths(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	paths, err := a.store.Paths(ctx, "")
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	items := make([]map[string]any, 0, len(paths))
+	for _, p := range paths {
+		items = append(items, map[string]any{
+			"slug":     p.Slug,
+			"title":    p.Title,
+			"tagline":  p.Tagline,
+			"labCount": p.LabCount,
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -1170,31 +1234,53 @@ func (a *API) handleAdminRejectExamEnrollment(w http.ResponseWriter, r *http.Req
 // --------------------------------------------------------------------------
 // validation, parsing and report helpers
 
+type examDifferentiatorBody struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
 type examBody struct {
-	Slug            string `json:"slug"`
-	Title           string `json:"title"`
-	Tagline         string `json:"tagline"`
-	Description     string `json:"description"`
-	PricePKR        int    `json:"pricePkr"`
-	DurationMinutes int    `json:"durationMinutes"`
-	IsActive        *bool  `json:"isActive"`
+	Slug             string                   `json:"slug"`
+	Title            string                   `json:"title"`
+	Tagline          string                   `json:"tagline"`
+	Description      string                   `json:"description"`
+	Code             string                   `json:"code"`
+	ArtworkURL       string                   `json:"artworkUrl"`
+	PrerequisitePath string                   `json:"prerequisitePath"`
+	Audience         string                   `json:"audience"`
+	PricePKR         int                      `json:"pricePkr"`
+	DurationMinutes  int                      `json:"durationMinutes"`
+	IsActive         *bool                    `json:"isActive"`
+	Differentiators  []examDifferentiatorBody `json:"differentiators"`
 }
 
 func decodeExamBody(w http.ResponseWriter, r *http.Request, dst *examBody) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
 	dec.DisallowUnknownFields()
 	return dec.Decode(dst)
 }
 
+func validExamArtworkURL(raw string) bool {
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+		return true
+	}
+	return strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//")
+}
+
 func validateExamInput(body examBody, defaultActive bool) (store.ExamInput, string) {
 	in := store.ExamInput{
-		Slug:            strings.ToLower(strings.TrimSpace(body.Slug)),
-		Title:           strings.TrimSpace(body.Title),
-		Tagline:         strings.TrimSpace(body.Tagline),
-		Description:     strings.TrimSpace(body.Description),
-		PricePKR:        body.PricePKR,
-		DurationMinutes: body.DurationMinutes,
-		IsActive:        defaultActive,
+		Slug:             strings.ToLower(strings.TrimSpace(body.Slug)),
+		Title:            strings.TrimSpace(body.Title),
+		Tagline:          strings.TrimSpace(body.Tagline),
+		Description:      strings.TrimSpace(body.Description),
+		Code:             strings.ToUpper(strings.TrimSpace(body.Code)),
+		ArtworkURL:       strings.TrimSpace(body.ArtworkURL),
+		PrerequisitePath: strings.ToLower(strings.TrimSpace(body.PrerequisitePath)),
+		Audience:         strings.TrimSpace(body.Audience),
+		PricePKR:         body.PricePKR,
+		DurationMinutes:  body.DurationMinutes,
+		IsActive:         defaultActive,
 	}
 	if body.IsActive != nil {
 		in.IsActive = *body.IsActive
@@ -1208,12 +1294,89 @@ func validateExamInput(body examBody, defaultActive bool) (store.ExamInput, stri
 		return store.ExamInput{}, "Tagline must be 160 characters or fewer."
 	case len([]rune(in.Description)) > 4000:
 		return store.ExamInput{}, "Description must be 4000 characters or fewer."
+	case in.Code != "" && !examCodePattern.MatchString(in.Code):
+		return store.ExamInput{}, "Code must be 1–12 uppercase letters, digits or hyphens (for example SOC-L1)."
+	case len([]rune(in.ArtworkURL)) > 500:
+		return store.ExamInput{}, "Artwork URL must be 500 characters or fewer."
+	case in.ArtworkURL != "" && !validExamArtworkURL(in.ArtworkURL):
+		return store.ExamInput{}, "Artwork must be a full http(s) URL or a root-relative path like /assets/img/art.png."
+	case in.PrerequisitePath != "" && !slugPattern.MatchString(in.PrerequisitePath):
+		return store.ExamInput{}, "Prerequisite path must be a lowercase path slug."
+	case len([]rune(in.Audience)) > 2000:
+		return store.ExamInput{}, "Audience must be 2000 characters or fewer."
 	case in.PricePKR < 0 || in.PricePKR > 1000000:
 		return store.ExamInput{}, "Price must be between 0 and 1,000,000 PKR."
 	case in.DurationMinutes < 15 || in.DurationMinutes > 720:
 		return store.ExamInput{}, "Duration must be between 15 and 720 minutes."
+	case len(body.Differentiators) > 8:
+		return store.ExamInput{}, "List at most 8 key differentiators."
+	}
+	in.Differentiators = make([]store.ExamDifferentiator, 0, len(body.Differentiators))
+	for _, d := range body.Differentiators {
+		title := strings.TrimSpace(d.Title)
+		text := strings.TrimSpace(d.Body)
+		if title == "" && text == "" {
+			continue
+		}
+		if title == "" || len([]rune(title)) > 80 {
+			return store.ExamInput{}, "Each differentiator needs a title of 80 characters or fewer."
+		}
+		if text == "" || len([]rune(text)) > 400 {
+			return store.ExamInput{}, "Each differentiator needs body text of 400 characters or fewer."
+		}
+		in.Differentiators = append(in.Differentiators, store.ExamDifferentiator{Title: title, Body: text})
 	}
 	return in, ""
+}
+
+// attachExamPrerequisites resolves each exam's gating learning path against the
+// viewer's path progress so the catalog and detail page can show a completion
+// ring before a voucher is requested.
+func attachExamPrerequisites(exams []store.Exam, paths []store.LabPath) {
+	bySlug := make(map[string]store.LabPath, len(paths))
+	for _, p := range paths {
+		bySlug[p.Slug] = p
+	}
+	for i := range exams {
+		slug := exams[i].PrerequisitePath
+		if slug == "" {
+			continue
+		}
+		p, ok := bySlug[slug]
+		if !ok {
+			continue
+		}
+		exams[i].Prerequisite = &store.ExamPrerequisite{
+			Slug:        p.Slug,
+			Title:       p.Title,
+			Tagline:     p.Tagline,
+			LabCount:    p.LabCount,
+			SolvedCount: p.SolvedCount,
+			Completed:   p.LabCount > 0 && p.SolvedCount >= p.LabCount,
+		}
+	}
+}
+
+// ensureExamPrerequisite blocks voucher requests until every lab in the exam's
+// gating learning path is solved. A missing or empty path leaves the exam open.
+func (a *API) ensureExamPrerequisite(ctx context.Context, cid string, exam store.Exam) error {
+	if exam.PrerequisitePath == "" {
+		return nil
+	}
+	paths, err := a.store.Paths(ctx, cid)
+	if err != nil {
+		return err
+	}
+	for _, p := range paths {
+		if p.Slug != exam.PrerequisitePath {
+			continue
+		}
+		if p.LabCount > 0 && p.SolvedCount >= p.LabCount {
+			return nil
+		}
+		return store.ErrExamPathIncomplete
+	}
+	return nil
 }
 
 // splitExamFlags turns the single flags field into individual tokens. Flags are

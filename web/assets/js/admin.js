@@ -155,6 +155,7 @@
     orgApps: [],
     exams: [],
     examLabs: [],
+    examPaths: [],
     examEnrollments: [],
     examReceipts: {},
     examSelectedId: "",
@@ -5513,13 +5514,15 @@
       const machines = exam.machines || [];
       const machineCount = Number(exam.machineCount) || machines.length;
       const selected = exam.id === state.examSelectedId;
-      const meta = [
+      const meta = [];
+      if (exam.code) meta.push(exam.code);
+      meta.push(
         exam.slug,
         "PKR " + S.formatCount(exam.pricePkr),
         examDurationLabel(exam.durationMinutes),
         machineCount + " " + S.plural(machineCount, "machine"),
-        (exam.enrollmentCount || 0) + " " + S.plural(exam.enrollmentCount || 0, "enrollment"),
-      ];
+        (exam.enrollmentCount || 0) + " " + S.plural(exam.enrollmentCount || 0, "enrollment")
+      );
       if (exam.pendingCount) meta.push(exam.pendingCount + " pending");
       return (
         '<article class="path-admin-item' + (exam.isActive ? "" : " is-retired") + '">' +
@@ -5901,9 +5904,11 @@
       const results = await Promise.all([
         adminApi("/api/admin/exams"),
         adminApi("/api/admin/exam-labs"),
+        adminApi("/api/admin/exam-paths").catch(function () { return { items: [] }; }),
       ]);
       state.exams = results[0].items || [];
       state.examLabs = results[1].items || [];
+      state.examPaths = results[2].items || [];
       state.examLabsLoaded = true;
       state.examLoaded = true;
       if (!examById(state.examSelectedId)) {
@@ -5927,6 +5932,39 @@
     }
   }
 
+  function populateExamPathSelect(selected) {
+    const select = examFormEl ? examFormEl.querySelector('[name="prerequisitePath"]') : null;
+    if (!select) return;
+    const options = ['<option value="">No prerequisite — open to every candidate</option>'];
+    (state.examPaths || []).forEach(function (path) {
+      const count = Number(path.labCount) || 0;
+      options.push('<option value="' + S.escape(path.slug) + '">' + S.escape(path.title || path.slug) +
+        " (" + count + " " + S.plural(count, "lab") + ")</option>");
+    });
+    if (selected && !(state.examPaths || []).some(function (path) { return path.slug === selected; })) {
+      options.push('<option value="' + S.escape(selected) + '">' + S.escape(selected) + " (path missing)</option>");
+    }
+    select.innerHTML = options.join("");
+    select.value = selected || "";
+  }
+
+  function formatDifferentiators(list) {
+    return (Array.isArray(list) ? list : []).map(function (item) {
+      return (item.title || "") + " | " + (item.body || "");
+    }).join("\n");
+  }
+
+  function parseDifferentiators(raw) {
+    return String(raw || "").split(/\r?\n/).map(function (line) {
+      return line.trim();
+    }).filter(Boolean).map(function (line) {
+      const pivot = line.indexOf("|");
+      return pivot === -1
+        ? { title: line.trim(), body: "" }
+        : { title: line.slice(0, pivot).trim(), body: line.slice(pivot + 1).trim() };
+    });
+  }
+
   function openExamForm(exam) {
     if (!examFormEl) return;
     state.examEditId = exam ? exam.id : "";
@@ -5940,6 +5978,15 @@
     examFormEl.querySelector('[name="isActive"]').value = exam ? (exam.isActive ? "true" : "false") : "true";
     examFormEl.querySelector('[name="tagline"]').value = exam ? (exam.tagline || "") : "";
     examFormEl.querySelector('[name="description"]').value = exam ? (exam.description || "") : "";
+    const codeField = examFormEl.querySelector('[name="code"]');
+    if (codeField) codeField.value = exam ? (exam.code || "") : "";
+    const artField = examFormEl.querySelector('[name="artworkUrl"]');
+    if (artField) artField.value = exam ? (exam.artworkUrl || "") : "";
+    const audienceField = examFormEl.querySelector('[name="audience"]');
+    if (audienceField) audienceField.value = exam ? (exam.audience || "") : "";
+    const diffField = examFormEl.querySelector('[name="differentiators"]');
+    if (diffField) diffField.value = exam ? formatDifferentiators(exam.differentiators) : "";
+    populateExamPathSelect(exam ? (exam.prerequisitePath || "") : "");
     if (examSaveBtn) examSaveBtn.textContent = exam ? "Save changes" : "Create exam";
     setMsg(examFormMsgEl, "", "");
     if (examFormEl.scrollIntoView) {
@@ -6131,9 +6178,24 @@
         pricePkr: parseInt(fieldValue(examFormEl, "pricePkr"), 10),
         durationMinutes: parseInt(fieldValue(examFormEl, "durationMinutes"), 10),
         isActive: fieldValue(examFormEl, "isActive") !== "false",
+        code: fieldValue(examFormEl, "code").trim().toUpperCase(),
+        artworkUrl: fieldValue(examFormEl, "artworkUrl").trim(),
+        prerequisitePath: fieldValue(examFormEl, "prerequisitePath").trim(),
+        audience: fieldValue(examFormEl, "audience").trim(),
+        differentiators: parseDifferentiators(fieldValue(examFormEl, "differentiators")),
       };
       if (!payload.slug || !payload.title) {
         setMsg(examFormMsgEl, "Slug and title are required.", "bad");
+        return;
+      }
+      if (payload.differentiators.length > 8) {
+        setMsg(examFormMsgEl, "Add at most 8 key differentiators.", "bad");
+        return;
+      }
+      if (payload.differentiators.some(function (item) {
+        return !item.title || !item.body || item.title.length > 80 || item.body.length > 400;
+      })) {
+        setMsg(examFormMsgEl, "Each differentiator needs a title (80 chars max) and body (400 chars max), separated by |.", "bad");
         return;
       }
       if (!Number.isFinite(payload.pricePkr) || payload.pricePkr < 0) {

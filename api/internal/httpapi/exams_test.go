@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/skelersecurity/skeler-labs/internal/store"
 )
 
 func TestSplitExamFlags(t *testing.T) {
@@ -150,10 +152,79 @@ func TestValidateExamInput(t *testing.T) {
 		{"price too high", examBody{Slug: "ab", Title: "x", PricePKR: 1000001, DurationMinutes: 60}},
 		{"duration too short", examBody{Slug: "ab", Title: "x", DurationMinutes: 14}},
 		{"duration too long", examBody{Slug: "ab", Title: "x", DurationMinutes: 721}},
+		{"bad code", examBody{Slug: "ab", Title: "x", Code: "bad code!", DurationMinutes: 60}},
+		{"long code", examBody{Slug: "ab", Title: "x", Code: "ABCDEFGHIJKLM", DurationMinutes: 60}},
+		{"protocol relative art", examBody{Slug: "ab", Title: "x", ArtworkURL: "//evil.example/a.png", DurationMinutes: 60}},
+		{"javascript art", examBody{Slug: "ab", Title: "x", ArtworkURL: "javascript:alert(1)", DurationMinutes: 60}},
+		{"long art", examBody{Slug: "ab", Title: "x", ArtworkURL: "https://example.com/" + strings.Repeat("a", 500), DurationMinutes: 60}},
+		{"bad path", examBody{Slug: "ab", Title: "x", PrerequisitePath: "Bad Path", DurationMinutes: 60}},
+		{"long audience", examBody{Slug: "ab", Title: "x", Audience: strings.Repeat("x", 2001), DurationMinutes: 60}},
+		{"too many differentiators", examBody{Slug: "ab", Title: "x", DurationMinutes: 60,
+			Differentiators: make([]examDifferentiatorBody, 9)}},
+		{"differentiator missing body", examBody{Slug: "ab", Title: "x", DurationMinutes: 60,
+			Differentiators: []examDifferentiatorBody{{Title: "Only title"}}}},
+		{"differentiator missing title", examBody{Slug: "ab", Title: "x", DurationMinutes: 60,
+			Differentiators: []examDifferentiatorBody{{Body: "Only body"}}}},
 	}
 	for _, tc := range invalid {
 		if _, problem := validateExamInput(tc.body, true); problem == "" {
 			t.Errorf("%s: expected validation problem", tc.name)
 		}
+	}
+
+	profile, problem := validateExamInput(examBody{
+		Slug: "ab", Title: "x", DurationMinutes: 60,
+		Code:             " soc-l1 ",
+		ArtworkURL:       " /assets/img/exam.png ",
+		PrerequisitePath: " Web-Fundamentals ",
+		Audience:         " Blue teams ",
+		Differentiators: []examDifferentiatorBody{
+			{Title: " One clock ", Body: " Every machine shares a deadline. "},
+			{Title: "  ", Body: " "},
+		},
+	}, true)
+	if problem != "" {
+		t.Fatalf("profile exam rejected: %s", problem)
+	}
+	if profile.Code != "SOC-L1" || profile.ArtworkURL != "/assets/img/exam.png" ||
+		profile.PrerequisitePath != "web-fundamentals" || profile.Audience != "Blue teams" {
+		t.Fatalf("profile not normalized: %+v", profile)
+	}
+	if len(profile.Differentiators) != 1 ||
+		profile.Differentiators[0].Title != "One clock" ||
+		profile.Differentiators[0].Body != "Every machine shares a deadline." {
+		t.Fatalf("differentiators not normalized: %+v", profile.Differentiators)
+	}
+}
+
+func TestAttachExamPrerequisites(t *testing.T) {
+	exams := []store.Exam{
+		{Slug: "with-path", PrerequisitePath: "web-101"},
+		{Slug: "no-path"},
+		{Slug: "missing-path", PrerequisitePath: "gone"},
+	}
+	paths := []store.LabPath{
+		{Slug: "web-101", Title: "Web 101", LabCount: 4, SolvedCount: 2},
+		{Slug: "other", Title: "Other", LabCount: 3, SolvedCount: 3},
+	}
+	attachExamPrerequisites(exams, paths)
+	if exams[0].Prerequisite == nil || exams[0].Prerequisite.Title != "Web 101" ||
+		exams[0].Prerequisite.Completed || exams[0].Prerequisite.SolvedCount != 2 {
+		t.Fatalf("prerequisite not attached: %+v", exams[0].Prerequisite)
+	}
+	if exams[1].Prerequisite != nil || exams[2].Prerequisite != nil {
+		t.Fatalf("unexpected prerequisite attached: %+v %+v", exams[1].Prerequisite, exams[2].Prerequisite)
+	}
+
+	paths[0].SolvedCount = 4
+	attachExamPrerequisites(exams, paths)
+	if exams[0].Prerequisite == nil || !exams[0].Prerequisite.Completed {
+		t.Fatalf("complete path not detected: %+v", exams[0].Prerequisite)
+	}
+
+	paths[0].SolvedCount, paths[0].LabCount = 0, 0
+	attachExamPrerequisites(exams, paths)
+	if exams[0].Prerequisite.Completed {
+		t.Fatalf("empty path marked complete: %+v", exams[0].Prerequisite)
 	}
 }

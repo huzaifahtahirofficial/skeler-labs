@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=59">
+  <link rel="stylesheet" href="assets/css/app.css?v=60">
 </head>
 <body>
   <main class="page" id="page">
@@ -809,6 +809,29 @@
               <label class="field"><span class="field-label">Description</span>
                 <textarea name="description" rows="3" maxlength="4000" placeholder="What the exam covers, how many machines, and what the report must contain."></textarea>
               </label>
+              <div class="field-row">
+                <label class="field"><span class="field-label">Acronym <span class="field-opt">optional</span></span>
+                  <input type="text" name="code" maxlength="12" placeholder="SOC-L1" autocomplete="off" spellcheck="false">
+                  <span class="field-help">Badge shown when no artwork is set. Uppercase letters, digits and dashes.</span>
+                </label>
+                <label class="field"><span class="field-label">Artwork URL <span class="field-opt">optional</span></span>
+                  <input type="text" name="artworkUrl" maxlength="500" placeholder="/assets/img/exam.png" autocomplete="off" spellcheck="false">
+                  <span class="field-help">Root-relative path or https:// URL. Leave empty for a type-only badge.</span>
+                </label>
+              </div>
+              <label class="field"><span class="field-label">Prerequisite learning path <span class="field-opt">optional</span></span>
+                <select name="prerequisitePath">
+                  <option value="">No prerequisite — open to every candidate</option>
+                </select>
+                <span class="field-help">Candidates must solve every lab in this path before they can request a voucher.</span>
+              </label>
+              <label class="field"><span class="field-label">Who is this for <span class="field-opt">optional</span></span>
+                <textarea name="audience" rows="3" maxlength="2000" placeholder="One audience bullet per line."></textarea>
+              </label>
+              <label class="field"><span class="field-label">Key differentiators <span class="field-opt">optional</span></span>
+                <textarea name="differentiators" rows="3" maxlength="4000" placeholder="One clock for every machine | Approval starts a single countdown that covers every allocated machine."></textarea>
+                <span class="field-help">One per line as Title | Body. Leave empty to use the default five.</span>
+              </label>
             </div>
             <div class="exam-admin-form-foot">
               <p class="form-msg" data-exam-form-msg role="status"></p>
@@ -883,6 +906,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=34"></script>
   <script src="assets/js/shell.js?v=28"></script>
-  <script src="assets/js/admin.js?v=38"></script>
+  <script src="assets/js/admin.js?v=39"></script>
 </body>
 </html>

@@ -279,6 +279,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/admin/exams/{id}/machines", a.requireAdmin(a.handleAdminAddExamMachine))
 	mux.HandleFunc("DELETE /api/admin/exams/{id}/machines/{machineId}", a.requireAdmin(a.handleAdminRemoveExamMachine))
 	mux.HandleFunc("GET /api/admin/exam-labs", a.requireAdmin(a.handleAdminExamLabs))
+	mux.HandleFunc("GET /api/admin/exam-paths", a.requireAdmin(a.handleAdminExamPaths))
 	mux.HandleFunc("GET /api/admin/exam-enrollments", a.requireAdmin(a.handleAdminExamEnrollments))
 	mux.HandleFunc("GET /api/admin/exam-enrollments/{id}/receipt", a.requireAdmin(a.handleAdminExamReceipt))
 	mux.HandleFunc("GET /api/admin/exam-enrollments/{id}/report", a.requireAdmin(a.handleAdminExamReport))
@@ -491,6 +492,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/exams/{id}/machines (bearer)",
 			"DELETE /api/admin/exams/{id}/machines/{machineId} (bearer)",
 			"GET /api/admin/exam-labs (bearer)",
+			"GET /api/admin/exam-paths (bearer)",
 			"GET /api/admin/exam-enrollments (bearer)",
 			"GET /api/admin/exam-enrollments/{id}/receipt (bearer)",
 			"GET /api/admin/exam-enrollments/{id}/report (bearer)",
