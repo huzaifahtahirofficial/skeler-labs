@@ -290,6 +290,8 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/admin/exam-enrollments/{id}/report", a.requireAdmin(a.handleAdminExamReport))
 	mux.HandleFunc("POST /api/admin/exam-enrollments/{id}/approve", a.requireAdmin(a.handleAdminApproveExamEnrollment))
 	mux.HandleFunc("POST /api/admin/exam-enrollments/{id}/reject", a.requireAdmin(a.handleAdminRejectExamEnrollment))
+	mux.HandleFunc("POST /api/admin/exam-enrollments/{id}/machines/{machineId}/start", a.requireAdmin(a.handleAdminStartExamMachine))
+	mux.HandleFunc("POST /api/admin/exam-enrollments/{id}/machines/{machineId}/stop", a.requireAdmin(a.handleAdminStopExamMachine))
 
 	// Flush payment mail left over from a previous process before new requests
 	// arrive; the worker is a no-op when the outbox is empty.

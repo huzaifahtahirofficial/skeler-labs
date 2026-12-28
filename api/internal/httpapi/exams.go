@@ -1502,6 +1502,203 @@ func (a *API) handleAdminRejectExamEnrollment(w http.ResponseWriter, r *http.Req
 	})
 }
 
+// handleAdminStartExamMachine lets an operator start one machine of an
+// approved attempt. It mirrors the candidate's start endpoint but is scoped
+// to the enrollment owner and the fixed exam clock.
+func (a *API) handleAdminStartExamMachine(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	machineID := strings.TrimSpace(r.PathValue("machineId"))
+	if !uuidPattern.MatchString(id) || !uuidPattern.MatchString(machineID) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam or machine identifier.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+
+	enrollment, err := a.store.ExamEnrollmentByID(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	switch enrollment.Status {
+	case "approved":
+	case "completed":
+		writeError(w, http.StatusConflict, "exam_completed", "This exam attempt is already completed.")
+		return
+	case "expired":
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	case "rejected":
+		writeError(w, http.StatusConflict, "exam_not_approved", "This enrollment was rejected.")
+		return
+	default:
+		writeError(w, http.StatusConflict, "exam_not_approved",
+			"Approve the enrollment before starting its machines.")
+		return
+	}
+	if enrollment.ExpiresAt == nil || !enrollment.ExpiresAt.After(time.Now().UTC()) {
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	}
+
+	var machine *store.ExamMachineState
+	for i := range enrollment.Machines {
+		if enrollment.Machines[i].ID == machineID {
+			machine = &enrollment.Machines[i]
+			break
+		}
+	}
+	if machine == nil {
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	}
+
+	if err := a.examHostReady(ctx); err != nil {
+		a.writeExamHostError(w, err)
+		return
+	}
+	pool, _ := a.cfg.FlyPool(config.ProviderFlyPaid)
+
+	lab, err := a.store.ExamLabBySlug(ctx, machine.LabSlug)
+	if errors.Is(err, store.ErrExamLabNotFound) {
+		writeError(w, http.StatusUnprocessableEntity, "lab_not_runnable",
+			"This exam machine is not runnable right now. Contact the operator.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+
+	session, err := a.store.LeaseExamLabSession(ctx, store.ExamLeaseInput{
+		EnrollmentID:  enrollment.ID,
+		ExamMachineID: machine.ID,
+		UserID:        enrollment.UserID,
+		LabID:         lab.ID,
+		Slug:          lab.Slug,
+		Provider:      config.ProviderFlyPaid,
+		Region:        pool.Region,
+	}, pool.Slots, a.cfg.PaidConcurrencyCap())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	case errors.Is(err, store.ErrExamCompleted):
+		writeError(w, http.StatusConflict, "exam_completed", "This exam attempt is already completed.")
+		return
+	case errors.Is(err, store.ErrExamNotApproved):
+		writeError(w, http.StatusConflict, "exam_not_approved", "Approve the enrollment before starting its machines.")
+		return
+	case errors.Is(err, store.ErrExamExpired):
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	case errors.Is(err, store.ErrExamMachineNotFound):
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	case err != nil:
+		slog.Error("lease exam machine", "enrollment", enrollment.ID, "machine", machine.ID, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Could not reserve a lab slot.")
+		return
+	}
+
+	a.wakeLabWorkers()
+	if session.Status == "starting" && !session.Launched() {
+		a.launchSessionAsync(session, a.examLabImage(lab))
+	}
+
+	final, err := a.store.ExamEnrollmentByID(ctx, id)
+	if err != nil {
+		final = enrollment
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enrollment": a.presentEnrollment(ctx, final, false),
+		"message":    "Exam machine reserved. Provisioning started.",
+	})
+}
+
+// handleAdminStopExamMachine destroys one machine's live session and releases
+// its slot immediately. The exam clock keeps running and the machine can be
+// started again until the attempt expires.
+func (a *API) handleAdminStopExamMachine(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	machineID := strings.TrimSpace(r.PathValue("machineId"))
+	if !uuidPattern.MatchString(id) || !uuidPattern.MatchString(machineID) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam or machine identifier.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+	defer cancel()
+
+	enrollment, err := a.store.ExamEnrollmentByID(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	belongs := false
+	for _, machine := range enrollment.Machines {
+		if machine.ID == machineID {
+			belongs = true
+			break
+		}
+	}
+	if !belongs {
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	}
+
+	sessions, err := a.store.ExamEnrollmentSessions(ctx, id)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	stopped := 0
+	for _, session := range sessions {
+		if session.ExamMachineID != machineID || !session.Live() {
+			continue
+		}
+		if err := a.destroySession(ctx, session); err != nil {
+			slog.Error("admin stop exam machine",
+				"enrollment", id, "machine", machineID, "session", session.ID, "err", err)
+			writeError(w, http.StatusBadGateway, "lab_stop_failed",
+				"Could not stop the machine. It will still expire automatically.")
+			return
+		}
+		if err := a.store.CloseLabSession(ctx, session.ID, "stopped"); err != nil {
+			slog.Error("close exam machine session", "session", session.ID, "err", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "Could not close the machine session.")
+			return
+		}
+		stopped++
+	}
+	if stopped > 0 {
+		a.wakeLabWorkers()
+	}
+
+	final, err := a.store.ExamEnrollmentByID(ctx, id)
+	if err != nil {
+		final = enrollment
+	}
+	message := "Exam machine stopped."
+	if stopped == 0 {
+		message = "The machine was not running."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enrollment": a.presentEnrollment(ctx, final, false),
+		"message":    message,
+	})
+}
+
 // --------------------------------------------------------------------------
 // validation, parsing and report helpers
 

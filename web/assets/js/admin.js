@@ -5471,6 +5471,10 @@
     return state.examEnrollments.filter(function (en) { return en.id === id; })[0] || null;
   }
 
+  function examMachineById(en, machineId) {
+    return ((en && en.machines) || []).filter(function (machine) { return machine.id === machineId; })[0] || null;
+  }
+
   function examDurationLabel(minutes) {
     const total = Math.max(0, Number(minutes) || 0);
     if (total < 60) return total + " min";
@@ -5993,10 +5997,26 @@
           machines.map(function (machine, index) {
             const info = examSessionState(machine.session);
             const title = machine.title || machine.labTitle || machine.labSlug;
+            const status = String((machine.session && machine.session.status) || "");
+            const live = status === "queued" || status === "starting" || status === "running";
+            const restartable = info.key === "idle" || info.key === "failed" ||
+              info.key === "expired" || info.key === "stopped";
+            let controls = "";
+            if (live) {
+              controls = '<button class="btn btn-sm btn-ghost" type="button" data-exam-machine-stop data-id="' +
+                S.escape(en.id) + '" data-machine="' + S.escape(machine.id) + '">Stop</button>';
+            } else if (approved && restartable) {
+              controls = '<button class="btn btn-sm" type="button" data-exam-machine-start data-id="' +
+                S.escape(en.id) + '" data-machine="' + S.escape(machine.id) + '">Start</button>';
+            }
             return (
               "<li>" +
-                "<span><strong>M" + (index + 1) + "</strong> " + S.escape(title) + "</span>" +
-                '<span class="exam-machine-status is-' + S.escape(info.key) + '">' + S.escape(info.label) + "</span>" +
+                '<span class="exam-admin-machine-session-name"><strong>M' + (index + 1) + "</strong> " +
+                  S.escape(title) + "</span>" +
+                '<span class="exam-admin-machine-session-side">' +
+                  '<span class="exam-machine-status is-' + S.escape(info.key) + '">' + S.escape(info.label) + "</span>" +
+                  controls +
+                "</span>" +
               "</li>"
             );
           }).join("") +
@@ -6330,6 +6350,55 @@
     }
   }
 
+  async function startExamMachine(en, machine, button) {
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Starting…";
+    }
+    try {
+      const data = await adminApi("/api/admin/exam-enrollments/" + encodeURIComponent(en.id) +
+        "/machines/" + encodeURIComponent(machine.id) + "/start", { method: "POST" });
+      S.toast((data && data.message) || "Exam machine reserved. Provisioning started.", "ok");
+      await loadExamQueue();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not start the machine.", "warn");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Start";
+      }
+    }
+  }
+
+  async function stopExamMachine(en, machine, button) {
+    const title = machine.title || machine.labTitle || machine.labSlug || "machine";
+    const ok = await confirmDialog({
+      title: "Stop this exam machine?",
+      body: "Machine <strong>" + S.escape(title) + "</strong> for <strong>" +
+        S.escape(en.email || en.handle || "this candidate") + "</strong> is destroyed immediately. " +
+        "The exam clock keeps running and the machine can be started again.",
+      confirm: "Stop machine",
+    });
+    if (!ok) return;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Stopping…";
+    }
+    try {
+      const data = await adminApi("/api/admin/exam-enrollments/" + encodeURIComponent(en.id) +
+        "/machines/" + encodeURIComponent(machine.id) + "/stop", { method: "POST" });
+      S.toast((data && data.message) || "Exam machine stopped.", "ok");
+      await loadExamQueue();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not stop the machine.", "warn");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Stop";
+      }
+    }
+  }
+
   function openExamRejectDialog(en) {
     const scrim = document.createElement("div");
     scrim.className = "modal-scrim";
@@ -6642,6 +6711,20 @@
       const openBtn = event.target.closest("[data-exam-receipt-open]");
       if (openBtn) {
         openExamReceipt(examEnrollmentById(openBtn.getAttribute("data-id") || ""));
+        return;
+      }
+      const stopMachineBtn = event.target.closest("[data-exam-machine-stop]");
+      if (stopMachineBtn && !stopMachineBtn.disabled) {
+        const en = examEnrollmentById(stopMachineBtn.getAttribute("data-id") || "");
+        const machine = en ? examMachineById(en, stopMachineBtn.getAttribute("data-machine") || "") : null;
+        if (en && machine) stopExamMachine(en, machine, stopMachineBtn);
+        return;
+      }
+      const startMachineBtn = event.target.closest("[data-exam-machine-start]");
+      if (startMachineBtn && !startMachineBtn.disabled) {
+        const en = examEnrollmentById(startMachineBtn.getAttribute("data-id") || "");
+        const machine = en ? examMachineById(en, startMachineBtn.getAttribute("data-machine") || "") : null;
+        if (en && machine) startExamMachine(en, machine, startMachineBtn);
         return;
       }
       const approveBtn = event.target.closest("[data-exam-approve]");
