@@ -494,6 +494,94 @@ func (a *API) handleStartExamMachine(w http.ResponseWriter, r *http.Request) {
 	a.writeLabSession(w, session)
 }
 
+// handleStopExamMachine destroys one live machine session of the candidate's
+// own enrollment and releases its slot immediately. The exam clock keeps
+// running and the machine can be started again until the attempt expires.
+func (a *API) handleStopExamMachine(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	machineID := strings.TrimSpace(r.PathValue("machineId"))
+	if !uuidPattern.MatchString(id) || !uuidPattern.MatchString(machineID) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam or machine identifier.")
+		return
+	}
+	if ok, retry := a.limiter.allow("exam-machine-stop:"+user.ID, 20, 10*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited",
+			"You are stopping exam machines too quickly. Wait a moment and try again.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+	defer cancel()
+
+	enrollment, err := a.store.ExamEnrollmentByIDForUser(ctx, id, user.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	belongs := false
+	for _, machine := range enrollment.Machines {
+		if machine.ID == machineID {
+			belongs = true
+			break
+		}
+	}
+	if !belongs {
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	}
+
+	sessions, err := a.store.ExamEnrollmentSessions(ctx, id)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	stopped := 0
+	for _, session := range sessions {
+		if session.ExamMachineID != machineID || !session.Live() {
+			continue
+		}
+		if err := a.destroySession(ctx, session); err != nil {
+			slog.Error("stop exam machine",
+				"enrollment", id, "machine", machineID, "session", session.ID, "err", err)
+			writeError(w, http.StatusBadGateway, "lab_stop_failed",
+				"Could not stop the machine. It will still expire automatically.")
+			return
+		}
+		if err := a.store.CloseLabSession(ctx, session.ID, "stopped"); err != nil {
+			slog.Error("close exam machine session", "session", session.ID, "err", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "Could not close the machine session.")
+			return
+		}
+		stopped++
+	}
+	if stopped > 0 {
+		a.wakeLabWorkers()
+	}
+
+	final, err := a.store.ExamEnrollmentByID(ctx, id)
+	if err != nil {
+		final = enrollment
+	}
+	message := "Exam machine stopped."
+	if stopped == 0 {
+		message = "The machine was not running."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enrollment": a.presentEnrollment(ctx, final, true),
+		"message":    message,
+	})
+}
+
 // handleSubmitExamFlags accepts every collected flag in one field. All machine
 // flags must match for the submission to be accepted.
 func (a *API) handleSubmitExamFlags(w http.ResponseWriter, r *http.Request) {

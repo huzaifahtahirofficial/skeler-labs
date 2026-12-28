@@ -286,14 +286,21 @@
       stopped: "Stopped",
     };
     const canStart = liveEnrollment && (st === "idle" || st === "failed" || st === "expired" || st === "stopped");
+    const canStop = st === "queued" || st === "starting" || st === "running";
     let stateHtml = "";
     let actions = "";
 
     if (canStart) {
-      actions =
+      actions +=
         '<button class="btn btn-primary btn-sm" type="button" data-exam-start-machine data-enroll="' +
           S.escape(en.id) + '" data-machine="' + S.escape(machine.id) + '">' +
           (st === "idle" ? "Start machine" : "Start again") + "</button>";
+    }
+    if (canStop) {
+      actions +=
+        '<button class="btn btn-danger btn-sm" type="button" data-exam-stop-machine data-enroll="' +
+          S.escape(en.id) + '" data-machine="' + S.escape(machine.id) + '">' +
+          "Stop machine</button>";
     }
 
     if (st === "queued") {
@@ -559,14 +566,24 @@
           const st = machineSessionState(machine.session, now);
           return st === "idle" || st === "failed" || st === "expired" || st === "stopped";
         });
+        const anyLive = machines.some(function (machine) {
+          const st = machineSessionState(machine.session, now);
+          return st === "queued" || st === "starting" || st === "running";
+        });
+        let headActions = "";
+        if (anyStartable) {
+          headActions += '<button class="btn btn-sm" type="button" data-exam-start-all data-enroll="' + S.escape(en.id) + '">' +
+            S.icon("server") + "Start all machines</button>";
+        }
+        if (anyLive) {
+          headActions += '<button class="btn btn-danger btn-sm" type="button" data-exam-stop-all data-enroll="' + S.escape(en.id) + '">' +
+            "Stop all machines</button>";
+        }
         body += vpnStrip();
         body +=
           '<div class="exam-machines-head">' +
             '<span class="eyebrow">Allocated machines</span>' +
-            (anyStartable
-              ? '<button class="btn btn-sm" type="button" data-exam-start-all data-enroll="' + S.escape(en.id) + '">' +
-                  S.icon("server") + "Start all machines</button>"
-              : "") +
+            (headActions ? '<div class="exam-machines-actions">' + headActions + "</div>" : "") +
           "</div>" +
           '<div class="exam-machines">' +
             machines.map(function (machine, index) {
@@ -1460,6 +1477,58 @@
     schedulePoll();
   }
 
+  async function stopMachine(enrollmentId, machineId, button) {
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>Stopping…';
+    }
+    try {
+      const data = await S.api("/api/exams/enrollments/" + encodeURIComponent(enrollmentId) +
+        "/machines/" + encodeURIComponent(machineId) + "/stop", { method: "POST" });
+      S.toast((data && data.message) || "Exam machine stopped.", "ok");
+      await loadEnrollments({ force: true });
+    } catch (err) {
+      const message = (err && err.message) || "Could not stop the machine.";
+      S.toast(message, "warn");
+      await loadEnrollments({ force: true });
+    } finally {
+      schedulePoll();
+    }
+  }
+
+  async function stopAllMachines(enrollmentId, button) {
+    const en = state.enrollments.filter(function (item) { return item.id === enrollmentId; })[0];
+    if (!en) return;
+    const now = Date.now();
+    const live = (en.machines || []).filter(function (machine) {
+      const st = machineSessionState(machine.session, now);
+      return st === "queued" || st === "starting" || st === "running";
+    });
+    if (!live.length) {
+      S.toast("No machines are running.", "ok");
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>Stopping ' + live.length + "…";
+    }
+    let failures = 0;
+    for (let i = 0; i < live.length; i++) {
+      try {
+        await S.api("/api/exams/enrollments/" + encodeURIComponent(enrollmentId) +
+          "/machines/" + encodeURIComponent(live[i].id) + "/stop", { method: "POST" });
+      } catch (err) {
+        failures++;
+        S.toast((err && err.message) || "Could not stop a machine.", "warn");
+      }
+    }
+    if (!failures) {
+      S.toast(live.length + " " + S.plural(live.length, "machine") + " stopped.", "ok");
+    }
+    await loadEnrollments({ force: true });
+    schedulePoll();
+  }
+
   async function submitFlags(form, enrollmentId) {
     const textarea = form.querySelector("[data-exam-flags-input]");
     const msg = form.querySelector("[data-exam-flags-msg]");
@@ -1866,6 +1935,24 @@
     if (startAll && !startAll.disabled) {
       event.preventDefault();
       startAllMachines(startAll.getAttribute("data-enroll") || "", startAll);
+      return;
+    }
+    const stopBtn = event.target.closest("[data-exam-stop-machine]");
+    if (stopBtn && !stopBtn.disabled) {
+      event.preventDefault();
+      if (!window.confirm("Stop this machine? The exam clock keeps running and you can start it again until time runs out.")) return;
+      stopMachine(
+        stopBtn.getAttribute("data-enroll") || "",
+        stopBtn.getAttribute("data-machine") || "",
+        stopBtn
+      );
+      return;
+    }
+    const stopAll = event.target.closest("[data-exam-stop-all]");
+    if (stopAll && !stopAll.disabled) {
+      event.preventDefault();
+      if (!window.confirm("Stop all running machines? The exam clock keeps running and you can start them again until time runs out.")) return;
+      stopAllMachines(stopAll.getAttribute("data-enroll") || "", stopAll);
       return;
     }
     const vpnBtn = event.target.closest("[data-exam-vpn]");

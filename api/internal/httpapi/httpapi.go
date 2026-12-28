@@ -170,6 +170,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/exams/{slug}/enroll", a.requireAuth(a.handleCreateExamEnrollment))
 	mux.HandleFunc("GET /api/exams/enrollments", a.requireAuth(a.handleMyExamEnrollments))
 	mux.HandleFunc("POST /api/exams/enrollments/{id}/machines/{machineId}/start", a.requireAuth(a.handleStartExamMachine))
+	mux.HandleFunc("POST /api/exams/enrollments/{id}/machines/{machineId}/stop", a.requireAuth(a.handleStopExamMachine))
 	mux.HandleFunc("POST /api/exams/enrollments/{id}/flags", a.requireAuth(a.handleSubmitExamFlags))
 	mux.HandleFunc("POST /api/exams/enrollments/{id}/report", a.requireAuth(a.handleSubmitExamReport))
 	mux.HandleFunc("GET /api/exams/enrollments/{id}/report", a.requireAuth(a.handleDownloadExamReport))
@@ -413,6 +414,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/exams/{slug}/enroll (bearer)",
 			"GET /api/exams/enrollments (bearer)",
 			"POST /api/exams/enrollments/{id}/machines/{machineId}/start (bearer)",
+			"POST /api/exams/enrollments/{id}/machines/{machineId}/stop (bearer)",
 			"POST /api/exams/enrollments/{id}/flags (bearer)",
 			"POST /api/exams/enrollments/{id}/report (bearer)",
 			"GET /api/exams/enrollments/{id}/report (bearer)",
