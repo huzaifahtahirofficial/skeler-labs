@@ -365,7 +365,7 @@ func buildAdminInput(p adminLabPayload, isCreate bool) (store.AdminLabInput, str
 	} else if category, ok := canonicalCategory(p.Category); ok {
 		p.Category = category
 	} else {
-		return store.AdminLabInput{}, "Category must be Web, Network, Linux, Windows, Advance Labs or Enterprise Environments."
+		return store.AdminLabInput{}, "Category must be Web, Network, Linux, Windows, Advance Labs, Enterprise Environments or Exam Labs."
 	}
 
 	switch p.LabType {

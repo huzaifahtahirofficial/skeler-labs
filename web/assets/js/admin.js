@@ -30,6 +30,7 @@
     ["Windows", "Windows"],
     ["Advance Labs", "Advance Labs"],
     ["Enterprise Environments", "Enterprise Environments"],
+    ["Exam Labs", "Exam Labs"],
   ];
   const SYSTEMS = [
     ["web", "Web"],

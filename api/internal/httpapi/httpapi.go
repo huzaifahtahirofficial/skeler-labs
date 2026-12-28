@@ -348,6 +348,8 @@ func canonicalCategory(raw string) (string, bool) {
 		return "Advance Labs", true
 	case "enterprise", "enterprise environments", "enterprise-environments":
 		return "Enterprise Environments", true
+	case "exam", "exams", "exam labs", "exam-labs":
+		return "Exam Labs", true
 	default:
 		return "", false
 	}

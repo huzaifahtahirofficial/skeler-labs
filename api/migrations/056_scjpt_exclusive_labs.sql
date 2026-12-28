@@ -16,6 +16,10 @@ alter table exams
     add column if not exists report_template_name text  not null default '',
     add column if not exists report_sections      jsonb not null default '[]'::jsonb;
 
+alter table labs drop constraint if exists labs_category_check;
+alter table labs add constraint labs_category_check
+    check (category in ('Web', 'Network', 'Linux', 'Windows', 'Advance Labs', 'Enterprise Environments', 'Exam Labs'));
+
 insert into labs (
     slug, title, tagline, description, narrative, objective,
     lab_type, difficulty, os, category,
