@@ -1,7 +1,7 @@
 #!/bin/sh
-# ttyd runs as root. Drop to the backing analyst account and enter a user
-# namespace so the jump box shell pretends to be root while the emulated host
-# accounts and their proofs stay outside the namespace.
+# The jump box console runs as analyst. Enter a user namespace so the shell
+# pretends to be root while the emulated host accounts and their proofs stay
+# outside the namespace.
 set -eu
 
 BACKING_USER=analyst
@@ -13,16 +13,27 @@ LAB_INTERNAL_IP="${LAB_INTERNAL_IP:-10.20.1.10}"
 cat /etc/lab-banner
 printf '\nLab edge: %s (%s)\n\n' "$LAB_PRETTY_HOST" "$LAB_INTERNAL_IP"
 
-exec setpriv --reuid="$BACKING_UID" --regid="$BACKING_GID" --init-groups \
-  env HOME="/home/$BACKING_USER" USER="$BACKING_USER" LOGNAME="$BACKING_USER" \
-      LAB_PRETTY_HOST="$LAB_PRETTY_HOST" LAB_INTERNAL_IP="$LAB_INTERNAL_IP" \
-  sh -c '
-    cd "$HOME" 2>/dev/null || cd /tmp
-    if unshare --user --map-root-user --mount --pid --fork --mount-proc true >/dev/null 2>&1; then
-      exec unshare --user --map-root-user --mount --pid --fork --mount-proc bash -l
-    fi
-    if unshare --user --map-root-user true >/dev/null 2>&1; then
-      exec unshare --user --map-root-user bash -l
-    fi
-    exec bash -l
-  '
+if [ "$(id -u)" = "0" ]; then
+  exec setpriv --reuid="$BACKING_UID" --regid="$BACKING_GID" --init-groups \
+    env HOME="/home/$BACKING_USER" USER="$BACKING_USER" LOGNAME="$BACKING_USER" \
+        LAB_PRETTY_HOST="$LAB_PRETTY_HOST" LAB_INTERNAL_IP="$LAB_INTERNAL_IP" \
+    sh -c '
+      cd "$HOME" 2>/dev/null || cd /tmp
+      if unshare --user --map-root-user --mount --pid --fork --mount-proc true >/dev/null 2>&1; then
+        exec unshare --user --map-root-user --mount --pid --fork --mount-proc bash -l
+      fi
+      if unshare --user --map-root-user true >/dev/null 2>&1; then
+        exec unshare --user --map-root-user bash -l
+      fi
+      exec bash -l
+    '
+fi
+
+cd "$HOME" 2>/dev/null || cd /tmp
+if unshare --user --map-root-user --mount --pid --fork --mount-proc true >/dev/null 2>&1; then
+  exec unshare --user --map-root-user --mount --pid --fork --mount-proc bash -l
+fi
+if unshare --user --map-root-user true >/dev/null 2>&1; then
+  exec unshare --user --map-root-user bash -l
+fi
+exec bash -l

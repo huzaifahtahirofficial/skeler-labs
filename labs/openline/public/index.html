@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenLine Legacy Line - Meridian Field Services</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">OPENLINE</span>
+      <span class="brand-sub">MERIDIAN FIELD SERVICES // MAINTENANCE GATEWAY</span>
+    </div>
+    <div class="top-meta">
+      <span class="badge" id="conn-badge">DISCONNECTED</span>
+      <span class="target" id="target-label">TARGET —</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="terminal-pane">
+      <div class="pane-head">
+        <span>OPERATOR LINE // cleartext telnet session</span>
+        <span class="pane-meta" id="term-size">—</span>
+      </div>
+      <div class="term-host" id="term-host">
+        <canvas id="term-canvas"></canvas>
+        <textarea id="term-input" aria-label="Telnet terminal input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+      </div>
+      <div class="pane-foot">
+        <span class="hint">Click the terminal, then sign in on the legacy line.</span>
+        <button class="btn btn-ghost" id="reconnect" type="button">Reconnect</button>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>Target</h2>
+        <dl class="kv">
+          <dt>Address</dt><dd id="kv-target">—</dd>
+          <dt>Edge host</dt><dd id="kv-host">—</dd>
+          <dt>Line</dt><dd>telnet / 2323</dd>
+        </dl>
+        <p class="note">Legacy maintenance account: <code>operator</code> / <code>operator</code></p>
+      </section>
+
+      <section class="panel">
+        <h2>Engagement Notes</h2>
+        <p class="note">A 1998 field gateway was migrated in place. The telnet daemon still accepts the shared operator credential, and the filesystem still carries the last archived network configuration.</p>
+        <p class="note">Everything typed here goes directly to the real telnetd login on port 2323.</p>
+      </section>
+
+      <section class="panel grow">
+        <h2>Line Log</h2>
+        <pre id="log" class="log"></pre>
+      </section>
+    </aside>
+  </main>
+
+  <script src="/term.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -795,13 +795,21 @@
         const target = targetIp || "the target";
         let nextStep = "start with http://" + target + ":8080 and scan the host with nmap -sT -p- " + target;
         if (session.labSlug === "openline") {
-          nextStep = "run telnet " + target + " 2323 and sign in as operator / operator";
+          nextStep = "open http://" + target + ":8080 for the telnet session page, or run telnet " + target + " 2323 and sign in as operator / operator";
         } else if (session.labSlug === "anondrop") {
-          nextStep = "run ftp " + target + " 2121 (anonymous) or open http://" + target + ":8080";
+          nextStep = "open http://" + target + ":8080 for the FTP file browser, or run ftp " + target + " 2121 (anonymous)";
         } else if (session.labSlug === "memoryleak") {
-          nextStep = "run redis-cli -h " + target + " -p 6379 or open http://" + target + ":8080";
+          nextStep = "open http://" + target + ":8080 for the Redis console, or run redis-cli -h " + target + " -p 6379";
+        } else if (session.labSlug === "lightsaber") {
+          nextStep = "open http://" + target + ":8080 for the printer and feed console, then work ports 9100 and 9000";
+        } else if (session.labSlug === "scjpt-range") {
+          nextStep = "open http://" + target + ":8080 for the Asterion jump box shell and start with nmap -sT -Pn -n 10.66.10.11-15";
         }
-        actions = '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
+        actions = (targetIp
+          ? '<a class="btn btn-primary btn-block" href="http://' + S.escape(targetIp) + ':8080/" target="_blank" rel="noopener noreferrer">' +
+            S.icon("external") + "Open Target</a>"
+          : "") +
+          '<button class="btn btn-ghost btn-block" type="button" data-stop-lab>Stop lab</button>';
         if (healthState === "connected") {
           message = "Skeler VPN is connected. Attack " + target + " (" + nextStep + "). Submit the flag below.";
           kind = "ok";

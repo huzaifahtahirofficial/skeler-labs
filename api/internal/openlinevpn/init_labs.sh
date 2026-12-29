@@ -1,5 +1,6 @@
 #!/bin/sh
-# Skeler Labs - VPN bootstrap for anondrop, memoryleak, lightsaber and scjpt-range.
+# Skeler Labs - VPN bootstrap for openline, anondrop, memoryleak, lightsaber
+# and scjpt-range.
 #
 # One Fly Machine per session and a WireGuard client of the shared hub at
 # 10.20.<slot>.10/32. The lab's real service ports listen on that address, and
@@ -10,7 +11,7 @@ umask 077
 
 LAB_SLUG="${LAB_SLUG:-}"
 case "$LAB_SLUG" in
-  anondrop|memoryleak|lightsaber|scjpt-range) ;;
+  openline|anondrop|memoryleak|lightsaber|scjpt-range) ;;
   *) echo "bad LAB_SLUG"; exit 1 ;;
 esac
 
@@ -207,6 +208,7 @@ start_relay() {
 }
 
 echo "step lab entrypoint"
+export LAB_WG_IP
 export LAB_INTERNAL_IP="$LAB_WG_IP"
 export LAB_PRETTY_HOST="$(printf '%s' "$LAB_WG_IP" | tr '.' '-').sslip.io"
 # The AnonDrop entrypoint waits on loopback 2121; vsftpd itself listens on the
@@ -222,6 +224,11 @@ LAB_PID=$!
 unset LAB_FLAG
 
 case "$LAB_SLUG" in
+  openline)
+    wait_port 127.0.0.1 8080
+    wait_listen "$LAB_WG_IP" 2323
+    WG_PORT_SET="{ 8080, 2323 }"
+    ;;
   anondrop)
     wait_port 127.0.0.1 8080
     wait_listen "$LAB_WG_IP" 2121

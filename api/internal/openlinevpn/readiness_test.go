@@ -14,7 +14,6 @@ func TestBootstrapsAddHubPeerAfterServiceAndFirewall(t *testing.T) {
 		script    string
 		serviceOK string
 	}{
-		{name: "openline", script: InitScript, serviceOK: `${LAB_WG_IP}:2323`},
 		{name: "specialized", script: LabInitScript, serviceOK: `wait_listen "$LAB_WG_IP" 22`},
 		{name: "web", script: WebInitScript, serviceOK: "wait_http"},
 	}
@@ -46,7 +45,6 @@ func TestBootstrapsRejectInternetEgress(t *testing.T) {
 		name   string
 		script string
 	}{
-		{name: "openline", script: InitScript},
 		{name: "specialized", script: LabInitScript},
 		{name: "web", script: WebInitScript},
 	}

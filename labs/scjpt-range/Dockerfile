@@ -1,18 +1,15 @@
 # Skeler Labs - scjpt-range
 #
 # SCJPT Phase 1 exclusive range: five Asterion Corp hosts (WEB01, NIX01, NIX02,
-# WIN01, WIN02) emulated inside one Pro-tier container. ttyd serves the jump
-# box shell on 8080; the five host addresses are bound to loopback and every
-# host service runs under its own account so the attack shell cannot read the
-# proofs directly.
+# WIN01, WIN02) emulated inside one Pro-tier container. A browser jump-box
+# console serves the framed PTY shell on 8080; the five host addresses are
+# bound to loopback and every host service runs under its own account so the
+# attack shell cannot read the proofs directly.
 #
-# TTL: entrypoint.sh runs ttyd under `timeout` (LAB_TTL_SECONDS, default 3600).
+# TTL: entrypoint.sh runs the console under `timeout` (LAB_TTL_SECONDS, default 3600).
 # On Fly, auto_destroy then deletes the Machine.
 
 FROM node:24-bookworm-slim
-
-ARG TTYD_VERSION=1.7.7
-ARG TTYD_SHA256=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
 
 LABEL org.opencontainers.image.title="skeler-lab-scjpt-range" \
       org.opencontainers.image.description="SCJPT Phase 1 exclusive range: five-host gray-box engagement" \
@@ -23,10 +20,6 @@ RUN apt-get update \
       busybox-static ca-certificates curl dnsutils file iproute2 iputils-ping \
       less nano netcat-openbsd nmap openssh-client openssh-server passwd \
       php-cli procps psmisc python3 socat sshpass sudo nftables wireguard-tools \
- && curl -fsSL -o /usr/local/bin/ttyd \
-      "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}/ttyd.x86_64" \
- && echo "${TTYD_SHA256}  /usr/local/bin/ttyd" | sha256sum -c - \
- && chmod 755 /usr/local/bin/ttyd \
  && rm -rf /var/lib/apt/lists/*
 
 RUN if ! getent passwd sshd >/dev/null; then \
@@ -134,12 +127,14 @@ RUN chown win02root:win02root /srv/win02/winhost.py \
  && chmod 700 /srv/win02/winhost.py
 
 WORKDIR /app
+COPY server.js pty_bridge.py ./
+COPY public/ ./public/
 COPY entrypoint.sh ./
-RUN chmod 755 entrypoint.sh
+RUN chmod 755 entrypoint.sh pty_bridge.py
 
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:8080/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 ENTRYPOINT ["/app/entrypoint.sh"]

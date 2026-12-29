@@ -25,27 +25,11 @@ func TestAddresses(t *testing.T) {
 	}
 }
 
-func TestInitScriptIsParameterized(t *testing.T) {
-	if InitScript == "" {
-		t.Fatal("embedded init script is empty")
-	}
-	for _, want := range []string{"LAB_WG_IP", "LAB_WG_PEER", "LAB_WG_PRIVATE_KEY", "VPN_HUB_PUBLIC_KEY", "VPN_HUB_ENDPOINT"} {
-		if !strings.Contains(InitScript, want) {
-			t.Fatalf("init script missing %q", want)
-		}
-	}
-	for _, banned := range []string{"chisel", "VPN_TOKEN", "PUBLIC_HOST"} {
-		if strings.Contains(InitScript, banned) {
-			t.Fatalf("init script must not reference legacy %q", banned)
-		}
-	}
-}
-
 func TestLabInitScriptIsParameterized(t *testing.T) {
 	if LabInitScript == "" {
 		t.Fatal("embedded lab init script is empty")
 	}
-	for _, want := range []string{"LAB_WG_IP", "LAB_WG_PEER", "LAB_WG_PRIVATE_KEY", "VPN_HUB_PUBLIC_KEY", "VPN_HUB_ENDPOINT", "anondrop", "memoryleak", "lightsaber", "scjpt-range"} {
+	for _, want := range []string{"LAB_WG_IP", "LAB_WG_PEER", "LAB_WG_PRIVATE_KEY", "VPN_HUB_PUBLIC_KEY", "VPN_HUB_ENDPOINT", "openline", "anondrop", "memoryleak", "lightsaber", "scjpt-range"} {
 		if !strings.Contains(LabInitScript, want) {
 			t.Fatalf("lab init script missing %q", want)
 		}
@@ -79,11 +63,7 @@ func TestWebInitScriptIsParameterized(t *testing.T) {
 }
 
 func TestSpecCoversVPNLabs(t *testing.T) {
-	openline, ok := Spec("openline")
-	if !ok || openline.Image != MachineImage || openline.InternalPort != 8080 || openline.InitScript != InitScript {
-		t.Fatalf("openline spec = %+v, ok = %v", openline, ok)
-	}
-	for _, slug := range []string{"anondrop", "memoryleak", "lightsaber", "scjpt-range"} {
+	for _, slug := range []string{"openline", "anondrop", "memoryleak", "lightsaber", "scjpt-range"} {
 		spec, ok := Spec(slug)
 		if !ok || spec.Image != "" || spec.InternalPort != 8081 || spec.InitScript != LabInitScript {
 			t.Fatalf("%s spec = %+v, ok = %v", slug, spec, ok)

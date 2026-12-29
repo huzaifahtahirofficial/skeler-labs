@@ -4,7 +4,7 @@
 # Seeds per-session proofs and secrets, removes the flag from the environment,
 # binds the five Asterion Corp host addresses to loopback, then starts the
 # WEB01 portal, NIX01/NIX02 SSH chroots, the NIX01 deploy agent, the two WinRM
-# emulators and the jump box ttyd shell under a hard TTL.
+# emulators and the browser jump box console under a hard TTL.
 set -eu
 
 if [ -z "${LAB_FLAG:-}" ]; then
@@ -173,6 +173,11 @@ wait_port 10.66.10.14 5985 || { cat /var/log/lab/win01.log >&2; exit 1; }
 ) &
 wait_port 10.66.10.15 5985 || { cat /var/log/lab/win02.log >&2; exit 1; }
 
-# Jump box shell on the published port.
+# Jump box console on the published port, running as analyst.
+ANALYST_UID="$(id -u analyst)"
+ANALYST_GID="$(id -g analyst)"
 exec timeout "${LAB_TTL_SECONDS:-3600}" \
-  ttyd -p 8080 -i 0.0.0.0 -W /usr/local/bin/lab-shell
+  setpriv --reuid="$ANALYST_UID" --regid="$ANALYST_GID" --init-groups \
+  env HOME=/home/analyst USER=analyst LOGNAME=analyst \
+      LAB_INTERNAL_IP="$LAB_INTERNAL_IP" LAB_PRETTY_HOST="$LAB_PRETTY_HOST" \
+      node /app/server.js

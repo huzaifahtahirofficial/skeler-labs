@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnonDrop Public File Exchange</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">ANONDROP</span>
+      <span class="brand-sub">PUBLIC FILE EXCHANGE // DROP ZONE</span>
+    </div>
+    <div class="top-meta">
+      <span class="badge" id="status-badge">ANONYMOUS</span>
+      <span class="target" id="target-label">TARGET —</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>Connection</h2>
+        <dl class="kv">
+          <dt>Target</dt><dd id="kv-target">—</dd>
+          <dt>Edge host</dt><dd id="kv-host">—</dd>
+          <dt>Service</dt><dd>ftp / 2121</dd>
+          <dt>Login</dt><dd>anonymous</dd>
+        </dl>
+        <p class="note">Every listing and download here is a live anonymous FTP session against the real vsftpd service.</p>
+      </section>
+      <section class="panel grow">
+        <h2>FTP Session Log</h2>
+        <pre id="log" class="log"></pre>
+      </section>
+    </aside>
+
+    <section class="browser">
+      <div class="pane-head">
+        <div class="crumbs" id="crumbs">/</div>
+        <div class="pane-actions">
+          <button class="btn btn-ghost" id="up-btn" type="button">Up</button>
+          <button class="btn btn-ghost" id="refresh-btn" type="button">Refresh</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="file-table" aria-label="FTP directory listing">
+          <thead>
+            <tr>
+              <th class="col-name">Name</th>
+              <th class="col-type">Type</th>
+              <th class="col-size">Size</th>
+              <th class="col-time">Modified</th>
+              <th class="col-act">Action</th>
+            </tr>
+          </thead>
+          <tbody id="entries"></tbody>
+        </table>
+        <div class="empty" id="empty" hidden>Directory is empty.</div>
+      </div>
+      <div class="browser-foot">
+        <span class="hint" id="status-line">Ready.</span>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal" id="preview-modal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+      <div class="modal-head">
+        <div>
+          <h3 id="preview-title">—</h3>
+          <span class="modal-sub" id="preview-meta">—</span>
+        </div>
+        <button class="btn btn-ghost" id="preview-close" type="button">Close</button>
+      </div>
+      <pre class="preview-body" id="preview-body"></pre>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="preview-copy" type="button">Copy contents</button>
+        <a class="btn btn-primary" id="preview-download" href="#" download>Download file</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

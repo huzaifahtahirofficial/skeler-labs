@@ -1,24 +1,22 @@
 # Skeler Labs - lightsaber
 #
-# Hard multi-stage terminal lab: PJL printer -> encrypted queued job -> gRPC
-# feed engine SSRF/gopher -> Solr Velocity RCE -> feed account -> nested build
-# container -> host root. ttyd serves a full root attack shell on 8080; every
-# internal service binds loopback behind it.
+# Hard multi-stage lab: PJL printer -> encrypted queued job -> gRPC feed engine
+# SSRF/gopher -> Solr Velocity RCE -> feed account -> nested build container ->
+# host root. A browser printer/feed operations console runs on 8080; the real
+# services stay behind it on loopback (and are relayed over WireGuard for local
+# tooling).
 #
 # The Go API derives a per-session pretty hostname (LAB_PRETTY_HOST) that the
-# entrypoint maps to loopback alongside printer.laserinternal.skeler. The shell
-# starts from analyst inside a root user namespace, so the host accounts and
-# proofs stay outside it.
+# entrypoint maps to loopback alongside printer.laserinternal.skeler.
 #
-# This image holds a shell, so it is Pro-tier: free Fly slots never run it.
+# This image holds a live console into the host services, so it is Pro-tier:
+# free Fly slots never run it.
 #
-# TTL: entrypoint.sh runs ttyd under `timeout` (LAB_TTL_SECONDS, default 3600).
+# TTL: entrypoint.sh runs the console under `timeout` (LAB_TTL_SECONDS, default 3600).
 # On Fly, auto_destroy then deletes the Machine.
 
 FROM node:24-bookworm-slim
 
-ARG TTYD_VERSION=1.7.7
-ARG TTYD_SHA256=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
 ARG PRET_COMMIT=a04bd04b5490ea6a88d11951a55997113f526b77
 
 LABEL org.opencontainers.image.title="skeler-lab-lightsaber" \
@@ -30,10 +28,6 @@ RUN apt-get update \
       ca-certificates curl dnsutils file git iproute2 iputils-ping less nano \
       netcat-openbsd nmap openssh-client openssh-server passwd \
       poppler-utils procps psmisc python3 python3-pip socat sshpass sudo \
- && curl -fsSL -o /usr/local/bin/ttyd \
-      "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}/ttyd.x86_64" \
- && echo "${TTYD_SHA256}  /usr/local/bin/ttyd" | sha256sum -c - \
- && chmod 755 /usr/local/bin/ttyd \
  && curl -fsSL -o /tmp/pret.tar.gz \
       "https://github.com/RUB-NDS/PRET/archive/${PRET_COMMIT}.tar.gz" \
  && mkdir -p /opt/PRET \
@@ -52,8 +46,8 @@ RUN if ! getent passwd sshd >/dev/null; then \
     fi
 
 # Lab accounts. printer owns the PJL queue, solr owns the feed engine and its
-# proof, inner owns the nested build container tree, analyst is the backing
-# account for the root shell.
+# proof, inner owns the nested build container tree, analyst runs the 8080
+# console.
 RUN groupadd --system printer \
  && useradd --system --gid printer --no-create-home --home-dir /opt/printer --shell /usr/sbin/nologin printer \
  && groupadd --system solr \
@@ -62,14 +56,8 @@ RUN groupadd --system printer \
  && useradd --system --gid inner --no-create-home --home-dir /srv/inner --shell /usr/sbin/nologin inner \
  && useradd -m -u 10002 -U -s /bin/bash analyst
 
-RUN printf '%s\n' \
-      'Defaults !requiretty' \
-      'analyst ALL=(ALL) NOPASSWD:ALL' \
-      > /etc/sudoers.d/lab \
- && chmod 440 /etc/sudoers.d/lab
-
-# Strip setuid helpers so the analyst shell cannot use the leaked root
-# password locally.
+# Strip setuid helpers so the leaked root password only works against the
+# emulated endpoints.
 RUN for f in /usr/bin/su /usr/bin/passwd /usr/bin/chsh /usr/bin/chfn \
              /usr/bin/newgrp /usr/bin/gpasswd /usr/bin/mount /usr/bin/umount \
              /usr/bin/login; do \
@@ -88,10 +76,6 @@ COPY inner/inner_sshd.py /srv/inner/inner_sshd.py
 COPY inner/bin/ /srv/inner/bin/
 COPY inner/bashrc /srv/inner/root/.bashrc
 COPY update/ /opt/updates/
-
-COPY lab-shell /usr/local/bin/lab-shell
-COPY lab-banner /etc/lab-banner
-RUN chmod 755 /usr/local/bin/lab-shell
 
 RUN cd /home/solr/feed_engine/src \
  && python3 -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. laser.proto
@@ -116,12 +100,14 @@ RUN chmod 755 /root/clear.sh /usr/local/bin/sshpass /opt/lab/mgmt_sshd.py /opt/l
  && chmod 644 /opt/updates/files/*
 
 WORKDIR /app
+COPY server.js ./
+COPY public/ ./public/
 COPY entrypoint.sh ./
 RUN chmod 755 entrypoint.sh
 
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:8080/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 ENTRYPOINT ["/app/entrypoint.sh"]

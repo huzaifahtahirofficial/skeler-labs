@@ -11,13 +11,6 @@ import (
 // Slug is the catalogue row that owns the original VPN lab runtime.
 const Slug = "openline"
 
-// MachineImage is the base image for the inline VPN bootstrap. node:24-bookworm-slim
-// ships Node.js, which the one-time script backend and port checks rely on.
-const MachineImage = "node:24-bookworm-slim"
-
-//go:embed init.sh
-var InitScript string
-
 //go:embed init_labs.sh
 var LabInitScript string
 
@@ -35,18 +28,12 @@ type LabSpec struct {
 }
 
 // Spec returns the VPN bootstrap configuration for a lab slug. Every hosted
-// lab plays over WireGuard; the four wrapper labs that need special service
-// wiring have dedicated bootstraps, and every other web lab uses the generic
+// lab plays over WireGuard; the wrapper labs that bundle an in-image browser
+// surface share the lab bootstrap, and every other web lab uses the generic
 // HTTP bootstrap that supports Debian and Alpine base images.
 func Spec(slug string) (LabSpec, bool) {
 	switch slug {
-	case Slug:
-		return LabSpec{
-			Image:        MachineImage,
-			InternalPort: 8080,
-			InitScript:   InitScript,
-		}, true
-	case "anondrop", "memoryleak":
+	case Slug, "anondrop", "memoryleak":
 		return LabSpec{
 			InternalPort: 8081,
 			InitScript:   LabInitScript,

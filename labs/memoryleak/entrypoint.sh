@@ -3,7 +3,7 @@
 #
 # Starts the loopback Redis service, seeds the per-session proof as the `flag`
 # key, removes it from the environment, maps the per-session pretty hostname to
-# loopback, then starts the public ttyd terminal under a hard TTL.
+# loopback, then starts the browser Redis console under a hard TTL.
 set -eu
 
 if [ -z "${LAB_FLAG:-}" ]; then
@@ -90,7 +90,13 @@ if [ "$(/usr/bin/redis-cli -h 127.0.0.1 --raw GET flag)" != "$(cat /run/lab/flag
 fi
 rm -rf /run/lab
 
-# ttyd runs as root on the published port; lab-shell drops into the backing
-# lab account inside a root user namespace before handing over bash.
+# The console runs as operator, which cannot read the redis data dir or its
+# memory; every command goes over the live unauthenticated port instead.
+OPERATOR_UID="$(id -u operator)"
+OPERATOR_GID="$(id -g operator)"
 exec timeout "${LAB_TTL_SECONDS:-3600}" \
-  ttyd -p 8080 -i 0.0.0.0 -W /usr/local/bin/lab-shell
+  setpriv --reuid="$OPERATOR_UID" --regid="$OPERATOR_GID" --init-groups \
+  env HOME=/home/operator USER=operator LOGNAME=operator \
+      LAB_INTERNAL_IP="$LAB_INTERNAL_IP" LAB_PRETTY_HOST="$LAB_PRETTY_HOST" \
+      REDIS_HOST=127.0.0.1 REDIS_PORT=6379 \
+      node /app/server.js

@@ -4,7 +4,7 @@
 # Seeds the per-session proofs, removes the flag from the environment, maps the
 # per-session pretty hostname to loopback, then starts the printer, feed engine,
 # search service, host SSH endpoints, nested build container and update loop,
-# followed by the public ttyd root attack shell under a hard TTL.
+# followed by the browser printer/feed console under a hard TTL.
 set -eu
 
 if [ -z "${LAB_FLAG:-}" ]; then
@@ -202,7 +202,12 @@ wait_port 127.0.0.2 2222 || { cat /var/log/lab/inner-sshd.log >&2; exit 1; }
 # Legacy feed sync loop.
 /bin/sh /opt/updates/run.sh >>/var/log/lab/updates.log 2>&1 &
 
-# ttyd runs as root on the published port; lab-shell drops into the backing
-# lab account inside a root user namespace before handing over bash.
+# The console runs as analyst, which cannot read the printer queue, NVRAM or
+# proofs; every panel talks to the live loopback services on 9100 and 9000.
 exec timeout "${LAB_TTL_SECONDS:-3600}" \
-  ttyd -p 8080 -i 0.0.0.0 -W /usr/local/bin/lab-shell
+  setpriv --reuid="$ANALYST_UID" --regid="$ANALYST_GID" --init-groups \
+  env HOME=/home/analyst USER=analyst LOGNAME=analyst \
+      LAB_INTERNAL_IP="$LAB_INTERNAL_IP" LAB_PRETTY_HOST="$LAB_PRETTY_HOST" \
+      PRINTER_HOST=127.0.0.1 PRINTER_PORT=9100 \
+      FEED_HOST=127.0.0.1 FEED_PORT=9000 \
+      node /app/server.js

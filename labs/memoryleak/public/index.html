@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MemoryLeak Session Store Console</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">MEMORYLEAK</span>
+      <span class="brand-sub">SESSION STORE VIEWER // REDIS CONSOLE</span>
+    </div>
+    <div class="top-meta">
+      <span class="badge" id="status-badge">OPEN REDIS</span>
+      <span class="target" id="target-label">TARGET —</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>Connection</h2>
+        <dl class="kv">
+          <dt>Target</dt><dd id="kv-target">—</dd>
+          <dt>Edge host</dt><dd id="kv-host">—</dd>
+          <dt>Service</dt><dd id="kv-service">redis / 6379</dd>
+          <dt>Auth</dt><dd>none</dd>
+        </dl>
+        <p class="note">Every command below is a live RESP request to the unauthenticated redis-server on port 6379.</p>
+      </section>
+      <section class="panel grow">
+        <div class="panel-head">
+          <h2>Keyspace</h2>
+          <button class="btn btn-ghost btn-sm" id="keys-refresh" type="button">Refresh</button>
+        </div>
+        <div class="keys-wrap">
+          <table class="keys-table" aria-label="Redis keys">
+            <thead>
+              <tr><th>Key</th><th>Type</th><th class="num">TTL</th></tr>
+            </thead>
+            <tbody id="keys-body"></tbody>
+          </table>
+          <div class="empty" id="keys-empty" hidden>No keys.</div>
+        </div>
+        <div class="keys-meta" id="keys-meta">—</div>
+      </section>
+    </aside>
+
+    <section class="console">
+      <div class="pane-head">
+        <span>Redis command session</span>
+        <span id="elapsed">—</span>
+      </div>
+      <div class="console-out" id="console-out" aria-live="polite"></div>
+      <div class="quick" id="quick">
+        <button class="chip" type="button" data-cmd="PING">PING</button>
+        <button class="chip" type="button" data-cmd="DBSIZE">DBSIZE</button>
+        <button class="chip" type="button" data-cmd="KEYS *">KEYS *</button>
+        <button class="chip" type="button" data-cmd="INFO server">INFO server</button>
+        <button class="chip" type="button" data-cmd="INFO keyspace">INFO keyspace</button>
+        <button class="chip" type="button" data-cmd="GET flag">GET flag</button>
+      </div>
+      <form class="prompt" id="prompt-form" autocomplete="off">
+        <label class="prompt-label" for="prompt-input">redis&gt;</label>
+        <input id="prompt-input" class="prompt-input" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Type a command, e.g. GET flag" />
+        <button class="btn btn-primary" id="send-btn" type="submit">Send</button>
+      </form>
+      <div class="console-foot">
+        <span class="hint" id="status-line">Ready.</span>
+        <button class="btn btn-ghost btn-sm" id="clear-btn" type="button">Clear</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -3,7 +3,9 @@
 #
 # Seeds the per-session proof into the anonymous FTP root, removes it from the
 # environment, maps the per-session pretty hostname to loopback, then starts the
-# loopback FTP service and the public ttyd terminal under a hard TTL.
+# vulnerable FTP service and the browser FTP file browser on 8080 under a hard
+# TTL. The browser server runs as operator and cannot read the ftp-owned proof
+# directly; every listing and download goes through the anonymous FTP login.
 set -eu
 
 if [ -z "${LAB_FLAG:-}" ]; then
@@ -34,7 +36,7 @@ if ! grep -Fq " ${LAB_PRETTY_HOST}" /etc/hosts 2>/dev/null; then
 fi
 export LAB_INTERNAL_IP LAB_PRETTY_HOST
 
-# The proof belongs to ftp so the namespaced operator shell cannot cat it; only
+# The proof belongs to ftp so the operator browser server cannot cat it; only
 # an anonymous FTP download can.
 install -d -o root -g root -m 755 /srv/ftp/pub
 printf '%s\n' "$LAB_FLAG" > /srv/ftp/pub/flag.txt
@@ -80,7 +82,15 @@ chmod 755 /var/run/vsftpd/empty
 
 wait_port 2121 || { cat /tmp/vsftpd.log >&2; exit 1; }
 
-# ttyd runs as root on the published port; lab-shell drops into the backing
-# lab account inside a root user namespace before handing over bash.
+OPERATOR_UID="$(id -u operator)"
+OPERATOR_GID="$(id -g operator)"
+
+# The web file browser runs as operator and connects to vsftpd over loopback
+# (in production the VPN bootstrap relays 127.0.0.1:2121 to the WireGuard
+# address where vsftpd binds).
 exec timeout "${LAB_TTL_SECONDS:-3600}" \
-  ttyd -p 8080 -i 0.0.0.0 -W /usr/local/bin/lab-shell
+  setpriv --reuid="$OPERATOR_UID" --regid="$OPERATOR_GID" --init-groups \
+  env HOME=/home/operator USER=operator LOGNAME=operator \
+      LAB_INTERNAL_IP="$LAB_INTERNAL_IP" LAB_PRETTY_HOST="$LAB_PRETTY_HOST" \
+      FTP_HOST=127.0.0.1 FTP_PORT=2121 \
+      node /app/server.js

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LaserCorp Print &amp; Feed Operations</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">LIGHTSABER</span>
+      <span class="brand-sub">LASERCORP PRINT &amp; FEED OPERATIONS // DEVICE CONSOLE</span>
+    </div>
+    <div class="top-meta">
+      <span class="badge" id="status-badge">PRINTER ONLINE</span>
+      <span class="target" id="target-label">TARGET —</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>Connection</h2>
+        <dl class="kv">
+          <dt>Target</dt><dd id="kv-target">—</dd>
+          <dt>Edge host</dt><dd id="kv-host">—</dd>
+          <dt>Printer</dt><dd>pjl / 9100</dd>
+          <dt>Feed engine</dt><dd>gRPC / 9000</dd>
+        </dl>
+        <p class="note">Device panels here talk to the real PJL interpreter and feed engine. Other services on this host are reachable over the VPN from your terminal.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Device Status</h2>
+          <button class="btn btn-ghost btn-sm" id="status-refresh" type="button">Refresh</button>
+        </div>
+        <div id="status-sections" class="status-sections"></div>
+      </section>
+
+      <section class="panel grow">
+        <div class="panel-head">
+          <h2>NVRAM Diagnostics</h2>
+        </div>
+        <form class="inline-form" id="nvram-form">
+          <label>Start
+            <input id="nvram-start" type="text" value="0x1040" spellcheck="false" />
+          </label>
+          <label>Length
+            <input id="nvram-length" type="text" value="0x40" spellcheck="false" />
+          </label>
+          <button class="btn btn-primary btn-sm" type="submit">Dump</button>
+        </form>
+        <div class="nvram-presets">
+          <button class="chip" type="button" data-start="0x1000" data-len="0x200">0x1000 / 0x200</button>
+          <button class="chip" type="button" data-start="0x1040" data-len="0x40">0x1040 / 0x40</button>
+          <button class="chip" type="button" data-start="0x1100" data-len="0x40">0x1100 / 0x40</button>
+        </div>
+        <pre id="nvram-out" class="dump">No dump yet.</pre>
+      </section>
+    </aside>
+
+    <section class="main-col">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Job Queue</h2>
+          <button class="btn btn-ghost btn-sm" id="jobs-refresh" type="button">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table class="jobs-table" aria-label="Printer job queue">
+            <thead>
+              <tr>
+                <th>Job</th>
+                <th class="num">Size</th>
+                <th class="num">Action</th>
+              </tr>
+            </thead>
+            <tbody id="jobs-body"></tbody>
+          </table>
+          <div class="empty" id="jobs-empty" hidden>Queue is empty.</div>
+        </div>
+        <div class="panel-foot" id="jobs-meta">—</div>
+      </section>
+
+      <section class="panel">
+        <h2>Feed Engine</h2>
+        <p class="note tight">Submits a feed descriptor to the LaserCorp feed engine over gRPC. The engine extracts <code>feed_url</code> from the payload and fetches it.</p>
+        <form class="feed-form" id="feed-form">
+          <div class="feed-row">
+            <label class="grow-label" for="feed-url">Feed URL</label>
+            <input id="feed-url" class="text-input" type="text" spellcheck="false" placeholder="http://printer.laserinternal.skeler/feeds/updates.json" />
+            <button class="btn btn-primary" type="submit">Push feed</button>
+          </div>
+          <details class="raw-payload">
+            <summary>Raw payload override</summary>
+            <textarea id="feed-payload" class="text-area" rows="3" spellcheck="false" placeholder='Leave empty to send {"feed_url":"<Feed URL>"}'></textarea>
+          </details>
+        </form>
+        <pre id="feed-out" class="output">Idle.</pre>
+      </section>
+
+      <section class="panel grow">
+        <div class="panel-head">
+          <h2>Raw PJL Console</h2>
+          <button class="btn btn-ghost btn-sm" id="pjl-clear" type="button">Clear</button>
+        </div>
+        <div class="quick">
+          <button class="chip" type="button" data-pjl="INFO ID">INFO ID</button>
+          <button class="chip" type="button" data-pjl="INFO STATUS">INFO STATUS</button>
+          <button class="chip" type="button" data-pjl="INFO CONFIG">INFO CONFIG</button>
+          <button class="chip" type="button" data-pjl="FSDIRLIST NAME=&quot;0:/pjl/jobs&quot;">FSDIRLIST jobs</button>
+          <button class="chip" type="button" data-pjl="ECHO probe">ECHO probe</button>
+        </div>
+        <div class="pjl-layout">
+          <div class="pjl-input-col">
+            <label class="field-label" for="pjl-command">PJL commands (one per line, @PJL optional)</label>
+            <textarea id="pjl-command" class="text-area" rows="4" spellcheck="false">@PJL INFO ID</textarea>
+            <button class="btn btn-primary" id="pjl-send" type="button">Send to printer</button>
+          </div>
+          <pre id="pjl-out" class="output grow-output">Ready.</pre>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

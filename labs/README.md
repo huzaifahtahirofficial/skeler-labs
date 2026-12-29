@@ -9,10 +9,11 @@ directory with its own `Dockerfile`; the Deploy Labs workflow discovers every
 | `web-exposed-backup` | nginx | exposed backup directory |
 | `authbypass` | Node/Express + SQLite | SQL injection login bypass |
 | `cookiehijack` | Node/Express + SQLite | unsigned `role` cookie escalation |
-| `openline` | ttyd + xinetd + inetutils telnetd | passwordless-culture cleartext telnet line, root attack shell |
-| `anondrop` | ttyd + vsftpd | anonymous FTP, root attack shell |
-| `memoryleak` | ttyd + redis-server | unauthenticated Redis, root attack shell |
-| `lightsaber` | ttyd + PJL printer + gRPC feed engine + Solr mock | PJL job crypto, gRPC SSRF/gopher to Solr Velocity RCE, nested container escape |
+| `openline` | Node telnet session page + xinetd + inetutils telnetd | passwordless-culture cleartext telnet line, weak `operator` login |
+| `anondrop` | Node FTP file browser + vsftpd | anonymous FTP file tree |
+| `memoryleak` | Node Redis console + redis-server | unauthenticated Redis command interface |
+| `lightsaber` | Node printer/feed console + PJL printer + gRPC feed engine + Solr mock | PJL job crypto, gRPC SSRF/gopher to Solr Velocity RCE, nested container escape |
+| `scjpt-range` | Node WebSocket jump-box console + five emulated hosts | five-host Asterion Corp internal segment (WEB01, NIX01, NIX02, WIN01, WIN02) |
 
 All VPN/Network hosted sessions run on the SkelerSecurity paid Fly pool
 (`fly_paid`) for paying accounts, admins and admin-overridden event windows.
@@ -21,7 +22,7 @@ Fly pool (`fly`) over public HTTPS `sslip.io` links with a 30-minute TTL and no
 VPN; free accounts get an upgrade prompt for Network labs (legacy Northflank is
 drain-only). Paid labs now play over the shared WireGuard hub,
 including the web labs; see [Universal WireGuard play](#universal-wireguard-play)
-and [Terminal wrapper labs](#terminal-wrapper-labs-openline-anondrop-memoryleak-lightsaber).
+and [Browser target labs](#browser-target-labs-openline-anondrop-memoryleak-lightsaber-scjpt-range).
 
 ## Why a web lab first, not SSH
 
@@ -87,12 +88,13 @@ Open `http://localhost:8080/`. AuthBypass is solved by submitting
 `admin'--` as the username; CookieHijack by changing the `role=user` cookie to
 `role=admin` and visiting `/admin`.
 
-### Terminal wrapper labs (openline, anondrop, memoryleak, lightsaber)
+### Browser target labs (openline, anondrop, memoryleak, lightsaber, scjpt-range)
 
-These labs publish an interactive terminal instead of a web page. `ttyd` binds
-`0.0.0.0:8080` directly as root and starts `/usr/local/bin/lab-shell`; the
-vulnerable services sit behind it on loopback. There is no token gate and no
-`?token=` in the URL.
+These labs publish a purpose-built browser surface on `0.0.0.0:8080` instead
+of an interactive terminal. Each one is a zero-dependency Node server that runs
+as the lab's unprivileged backing account and talks to the vulnerable service
+on loopback, so the service and its host-owned proof stay outside the web
+process. There is no token gate and no `?token=` in the URL.
 
 Each session gets a lab address derived from its Fly slot: `internalIp` is
 `10.20.<slot>.10`, and `prettyHost` is the dashed sslip form of that address
@@ -100,64 +102,74 @@ Each session gets a lab address derived from its Fly slot: `internalIp` is
 the lab IP is the attack target). Players do not download a per-session config:
 `GET /api/vpn/profiles` returns the account's persistent UDP and TCP OpenVPN
 profiles, which the student imports once into OpenVPN Connect and keeps
-connected, then attacks `10.20.<slot>.10` directly as the target.
+connected, then opens `http://10.20.<slot>.10:8080/` or attacks the target
+directly with local tooling (telnet, ftp, redis-cli, PRET, grpcurl, evil-winrm).
+The browser surface is a convenience; every lab remains solvable from the
+player's terminal over the WireGuard-exposed ports.
 
-`lab-shell` runs as root, prints the lab banner and Target, drops to the
-unprivileged backing account (`analyst` 10002 for openline and lightsaber,
-`operator` 10001 for anondrop and memoryleak), then enters
-`unshare --user --map-root-user --mount --pid --fork --mount-proc bash -l`
-(falling back to user-only unshare, then plain bash if the provider blocks
-namespaces). Inside the namespace `id` shows root, `sudo` works, and the full
-attack toolset is available (`nmap`, `python3`, `pip`, `grpcio`, `socat`,
-`netcat`, `git`, plus the service clients). Host-owned proofs and service
-accounts stay unmapped overflow uids, so root in the namespace still cannot
-read them directly. Each session runs in its own provider container, so
-network, mount and pid spaces are isolated per user.
-
-- `openline` — root attack shell → `nmap` → `telnet 127.0.0.1 2323` →
-  `inetutils-telnetd` with the weak `operator` / `operator` login. The proof is
-  `/var/backups/.meridian/network_config.bak`, owned by `operator` (mode 400),
-  which the backing `analyst` shell cannot read. Debian's `inetutils-telnetd`
-  has no standalone mode, so `xinetd` owns loopback `2323` and hands each
-  connection to telnetd the way inetd would.
-- `anondrop` — root attack shell → `ftp localhost 2121` → `vsftpd` with
-  anonymous login. The proof is `/srv/ftp/pub/flag.txt`, owned by the `ftp`
-  account, so the backing `operator` shell can only read it through the
-  service.
-- `memoryleak` — root attack shell → `redis-cli` → unauthenticated
-  `redis-server` on 6379. The proof is the `flag` key.
-
-- `lightsaber` — same namespaced root shell and toolset, hard multi-stage lab.
-  `PRET` against the LaserJet 4ML PJL emulator on 9100 (`printer` account) →
-  `get` the AES-CBC sealed queued job and `nvram dump` the key → decrypt
-  `spec.pdf` → gRPC `Print.Feed` on 9000 (`solr` account) → gopher/HTTP into a
-  Solr-compatible unix socket (port 8983 only reachable through the feed
-  engine) → Velocity template RCE as `solr` → read `/home/solr/user.txt`
-  (derived milestone `SKLER{u_<16 hex>}`, not submittable) → watch the root
-  update loop's `sshpass -p` argument for the sync password → log into the
-  nested container on `127.0.0.2:2222` → overwrite host `/tmp/clear.sh`
-  (group-writable by `solr`) → `service ssh stop` inside the nested container
-  and `socat` its SSH port to the host gateway `127.0.0.3:22` → the management
-  sshd runs `/tmp/clear.sh` as root, so a key-exfil script hands over
-  `/root/.ssh/id_rsa` → `ssh root@127.0.0.1` → `/root/root.txt` (the
-  submittable per-session flag). The real OpenSSH host daemon is on
-  `127.0.0.1:22`; the management endpoint on `127.0.0.3:22` and the nested
-  container on `127.0.0.2:2222` are paramiko emulations. Setuid helpers are
-  stripped, so the leaked root password only works against the emulated
-  endpoints.
+- `openline` — the 8080 page is a telnet session rendered in the browser
+  (canvas VT100 emulator fed by a server-side telnet client). Sign in as
+  `operator` / `operator`; the proof is `/var/backups/.meridian/network_config.bak`,
+  owned by `operator` (mode 400), which the backing `analyst` server cannot read.
+  Debian's `inetutils-telnetd` has no standalone mode, so `xinetd` owns loopback
+  `2323` and hands each connection to telnetd the way inetd would.
+- `anondrop` — the 8080 page is an FTP file browser backed by a server-side
+  PASV FTP client to `vsftpd` on `2121` (anonymous login). The proof is
+  `/srv/ftp/pub/flag.txt`, owned by the `ftp` account, so the backing `operator`
+  process only sees it through the service.
+- `memoryleak` — the 8080 page is a Redis console (keyspace table, quick
+  chips, history and Tab completion) that sends RESP2 commands to the
+  unauthenticated `redis-server` on `6379`. The proof is the `flag` key.
+- `lightsaber` — the 8080 page is a LaserCorp device console exposing PJL
+  status, the queued job list with downloads, NVRAM hex dumps, a raw PJL
+  command box and the gRPC `Print.Feed` push form. It runs as `analyst` and
+  talks only to the PJL emulator on `9100` and the feed engine on `9000`.
+  The attack chain is unchanged: `PRET` or the raw PJL box against the LaserJet
+  4ML PJL emulator on 9100 (`printer` account) → `get` the AES-CBC sealed job
+  and `nvram dump` the key → decrypt `spec.pdf` → gRPC `Print.Feed` on 9000
+  (`solr` account) → gopher/HTTP into a Solr-compatible unix socket (port 8983
+  only reachable through the feed engine) → Velocity template RCE as `solr` →
+  read `/home/solr/user.txt` (derived milestone `SKLER{u_<16 hex>}`, not
+  submittable) → watch the root update loop's `sshpass -p` argument for the
+  sync password → log into the nested container on `127.0.0.2:2222` → overwrite
+  host `/tmp/clear.sh` (group-writable by `solr`) → `service ssh stop` inside
+  the nested container and `socat` its SSH port to the host gateway
+  `127.0.0.3:22` → the management sshd runs `/tmp/clear.sh` as root, so a
+  key-exfil script hands over `/root/.ssh/id_rsa` → `ssh root@127.0.0.1` →
+  `/root/root.txt` (the submittable per-session flag). The real OpenSSH host
+  daemon is on `127.0.0.1:22`; the management endpoint on `127.0.0.3:22` and
+  the nested container on `127.0.0.2:2222` are paramiko emulations. Relative to
+  the old in-lab ttyd shell, the player runs the later chain from their own
+  terminal over WireGuard ports 22, 2222, 9000 and 9100; the firewall allows
+  egress back to the player's WireGuard peer address, so Solr RCE exfil from a
+  player-side listener works as before.
+- `scjpt-range` — only port 8080 is exposed over WireGuard, so the 8080 page
+  is a full jump-box console: a Node WebSocket server bridges the browser to a
+  Python PTY running `/usr/local/bin/lab-shell` as `analyst`. `lab-shell`
+  prints the engagement banner, then enters
+  `unshare --user --map-root-user --mount --pid --fork --mount-proc bash -l`
+  (falling back to user-only unshare, then plain bash if the provider blocks
+  namespaces) so the analyst sees a root shell with the full toolset (`nmap`,
+  `dirb`, `curl`, `ssh`, `sshpass`, `python3`, `evil-winrm`) while the five
+  emulated Asterion hosts (`10.66.10.11`–`15`) and their proofs stay outside
+  the namespace as overflow uids. The page also lists the host directory and
+  quick commands; the remaining labs' browser surfaces run as the same
+  backing accounts (`analyst` 10002 or `operator` 10001), never as root.
 
 Runtime behaviour:
 
 - `entrypoint.sh` validates `LAB_FLAG`, validates and maps `LAB_PRETTY_HOST` to
-  `127.0.0.1`, seeds the proof, and unsets `LAB_FLAG` before ttyd starts, so
-  the shell's environment never holds it. `openline` seeds the operator backup;
-  `anondrop` seeds `/srv/ftp/pub` as `ftp`; `memoryleak` seeds the Redis key
-  with `redis-cli -x` so the value never appears in argv.
-- The Northflank readiness probe uses `/` against ttyd.
-- Each session is a dedicated container from the provider plus the shell
-  namespace; there is no shared slot or cross-user network path.
+  `127.0.0.1`, seeds the proof, and unsets `LAB_FLAG` before the Node surface
+  starts, so its environment never holds it. `openline` seeds the operator
+  backup; `anondrop` seeds `/srv/ftp/pub` as `ftp`; `memoryleak` seeds the Redis
+  key with `redis-cli -x` so the value never appears in argv.
+- The readiness probe uses `/healthz` and the production hub publishes the
+  Node surface on `8081` internally, with WireGuard exposing `8080` plus each
+  lab's vulnerable service ports.
+- Each session is a dedicated container from the provider; there is no shared
+  slot or cross-user network path.
 
-All four are `access_tier = 'premium'` on purpose: hosted shells only run for
+All five are `access_tier = 'premium'` on purpose: hosted labs only run for
 paying accounts and admins on the SkelerSecurity pool, behind per-session flags
 and hub-enforced isolation. Do not expose them to free accounts without keeping
 the same egress and isolation controls.
@@ -210,13 +222,18 @@ LAB_TTL_SECONDS=600 sh entrypoint.sh
 cd ../lightsaber
 LAB_FLAG='SKLER{local_demo_only}' \
 LAB_TTL_SECONDS=600 sh entrypoint.sh
+
+cd ../scjpt-range
+LAB_FLAG='SKLER{local_demo_only}' \
+LAB_TTL_SECONDS=600 sh entrypoint.sh
 ```
 
-Open `http://localhost:8080/`; the terminal opens immediately with no token.
-At the shell: `openline` prints the Target and enters the namespace root shell
-(run `nmap -sT -p- 127.0.0.1`, then `telnet 127.0.0.1 2323` and sign in as
-`operator` / `operator`); `anondrop` takes `ftp localhost 2121` with any
-anonymous password; `memoryleak` takes `redis-cli` then `GET flag`.
+Open `http://localhost:8080/`; each lab serves its browser surface immediately
+with no token: `openline` is the telnet session page (`operator` / `operator`),
+`anondrop` the anonymous FTP file browser (`ftp localhost 2121` from a terminal
+too), `memoryleak` the Redis console (`GET flag`), `lightsaber` the LaserCorp
+printer and feed console, and `scjpt-range` the Asterion jump box shell
+(`nmap -sT -Pn -n 10.66.10.11-15`).
 
 
 
