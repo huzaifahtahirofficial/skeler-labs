@@ -1875,8 +1875,8 @@ func validateExamInput(body examBody, defaultActive bool) (store.ExamInput, stri
 		return store.ExamInput{}, "List at most 8 report sections."
 	case in.PricePKR < 0 || in.PricePKR > 1000000:
 		return store.ExamInput{}, "Price must be between 0 and 1,000,000 PKR."
-	case in.DurationMinutes < 15 || in.DurationMinutes > 720:
-		return store.ExamInput{}, "Duration must be between 15 and 720 minutes."
+	case in.DurationMinutes < 15:
+		return store.ExamInput{}, "Duration must be at least 15 minutes."
 	case len(body.Differentiators) > 8:
 		return store.ExamInput{}, "List at most 8 key differentiators."
 	}

@@ -138,6 +138,13 @@ func TestValidateExamInput(t *testing.T) {
 		t.Fatalf("explicit false isActive not honoured: %+v (%s)", in, problem)
 	}
 
+	long, problem := validateExamInput(examBody{
+		Slug: "web-101", Title: "Web", DurationMinutes: 43200,
+	}, true)
+	if problem != "" || long.DurationMinutes != 43200 {
+		t.Fatalf("long duration rejected: %+v (%s)", long, problem)
+	}
+
 	invalid := []struct {
 		name string
 		body examBody
@@ -151,7 +158,6 @@ func TestValidateExamInput(t *testing.T) {
 		{"negative price", examBody{Slug: "ab", Title: "x", PricePKR: -1, DurationMinutes: 60}},
 		{"price too high", examBody{Slug: "ab", Title: "x", PricePKR: 1000001, DurationMinutes: 60}},
 		{"duration too short", examBody{Slug: "ab", Title: "x", DurationMinutes: 14}},
-		{"duration too long", examBody{Slug: "ab", Title: "x", DurationMinutes: 721}},
 		{"bad code", examBody{Slug: "ab", Title: "x", Code: "bad code!", DurationMinutes: 60}},
 		{"long code", examBody{Slug: "ab", Title: "x", Code: "ABCDEFGHIJKLM", DurationMinutes: 60}},
 		{"protocol relative art", examBody{Slug: "ab", Title: "x", ArtworkURL: "//evil.example/a.png", DurationMinutes: 60}},
