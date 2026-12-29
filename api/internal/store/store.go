@@ -122,11 +122,11 @@ type LabFilter struct {
 }
 
 func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
-	where := []string{"l.is_active"}
+	where := []string{"l.is_active", "not l.exam_exclusive"}
 	if f.Admin {
 		where = append(where, "(l.admin_only or l.release_at <= now() or l.public_open)")
 	} else {
-		where = append(where, "not l.admin_only", "not l.exam_exclusive", "(l.release_at <= now() or l.public_open)")
+		where = append(where, "not l.admin_only", "(l.release_at <= now() or l.public_open)")
 	}
 	args := make([]any, 0, 8)
 
@@ -227,9 +227,9 @@ func (s *Store) ListLabs(ctx context.Context, f LabFilter) ([]Lab, int, error) {
 // admin widens the visibility filter for the operator: an admin can open an
 // admin-only lab that ordinary viewers never see.
 func (s *Store) GetLab(ctx context.Context, slug, clientID string, admin bool) (Lab, error) {
-	visibility := "l.is_active and not l.admin_only and not l.exam_exclusive and (l.release_at <= now() or l.public_open)"
+	visibility := "l.is_active and not l.exam_exclusive and not l.admin_only and (l.release_at <= now() or l.public_open)"
 	if admin {
-		visibility = "l.is_active and (l.admin_only or l.release_at <= now() or l.public_open)"
+		visibility = "l.is_active and not l.exam_exclusive and (l.admin_only or l.release_at <= now() or l.public_open)"
 	}
 
 	row := s.pool.QueryRow(ctx, `
@@ -280,7 +280,7 @@ func (s *Store) GetLab(ctx context.Context, slug, clientID string, admin bool) (
 func (s *Store) Stats(ctx context.Context, admin bool) (Stats, error) {
 	visibility := "not admin_only and not exam_exclusive and (release_at <= now() or public_open)"
 	if admin {
-		visibility = "(admin_only or release_at <= now() or public_open)"
+		visibility = "not exam_exclusive and (admin_only or release_at <= now() or public_open)"
 	}
 	var st Stats
 	err := s.pool.QueryRow(ctx, `

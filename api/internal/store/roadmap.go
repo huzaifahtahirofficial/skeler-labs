@@ -49,7 +49,7 @@ func (s *Store) Months(ctx context.Context) ([]Month, error) {
 func (s *Store) Roadmap(ctx context.Context, clientID, plan string, admin bool) ([]Lab, error) {
 	visibility := "l.is_active and not l.admin_only and not l.exam_exclusive"
 	if admin {
-		visibility = "l.is_active"
+		visibility = "l.is_active and not l.exam_exclusive"
 	}
 	rows, err := s.pool.Query(ctx, `
 		select `+labColumns+`
