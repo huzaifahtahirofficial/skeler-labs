@@ -318,6 +318,25 @@
     el.innerHTML = S.icon(TAB_ICONS[el.getAttribute("data-tab-icon")] || "grid");
   });
 
+  // Keep only the active view in the document. Hidden views render into detached
+  // nodes via the element refs above, so they never cost style/layout/paint work.
+  const viewSections = {};
+  const viewSlots = {};
+  document.querySelectorAll("[data-admin-view]").forEach(function (section) {
+    const name = section.getAttribute("data-admin-view");
+    const slot = document.createComment("admin-view:" + name);
+    section.parentNode.insertBefore(slot, section);
+    viewSections[name] = section;
+    viewSlots[name] = slot;
+  });
+
+  function detachHiddenViews() {
+    Object.keys(viewSections).forEach(function (name) {
+      const section = viewSections[name];
+      if (section.hidden && section.isConnected) section.remove();
+    });
+  }
+
   function viewFromHash() {
     const name = String(window.location.hash || "").replace(/^#/, "");
     return VIEWS.indexOf(name) !== -1 ? name : "overview";
@@ -326,8 +345,16 @@
   function setView(name) {
     if (VIEWS.indexOf(name) === -1) name = "overview";
     state.view = name;
-    document.querySelectorAll("[data-admin-view]").forEach(function (section) {
-      section.hidden = section.getAttribute("data-admin-view") !== name;
+    const activeSection = viewSections[name];
+    if (activeSection && !activeSection.isConnected) {
+      const slot = viewSlots[name];
+      if (slot && slot.parentNode) slot.parentNode.insertBefore(activeSection, slot);
+    }
+    Object.keys(viewSections).forEach(function (viewName) {
+      const section = viewSections[viewName];
+      const active = viewName === name;
+      section.hidden = !active;
+      if (!active && section.isConnected) section.remove();
     });
     document.querySelectorAll("[data-admin-tab]").forEach(function (tab) {
       const active = tab.getAttribute("data-admin-tab") === name;
@@ -6958,6 +6985,7 @@
   /* ---------------------------------------------------------------- startup */
 
   async function boot() {
+    detachHiddenViews();
     if (S.isAdmin()) {
       state.token = "";
       showApp();

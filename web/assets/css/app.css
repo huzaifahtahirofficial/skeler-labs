@@ -398,8 +398,7 @@ strong { color: var(--white); font-weight: 600; }
   height: var(--topbar-h);
   padding: 0 28px;
   border-bottom: 1px solid var(--line-soft);
-  background: rgba(18, 18, 21, 0.9);
-  backdrop-filter: blur(12px);
+  background: rgba(18, 18, 21, 0.97);
 }
 
 .nav-toggle {
