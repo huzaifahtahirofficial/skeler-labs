@@ -261,7 +261,7 @@
       '<div class="exam-vpn">' +
         '<div class="exam-vpn-copy">' +
           '<span class="exam-vpn-title">' + S.icon("shield") + "Skeler VPN</span>" +
-          "<span>Import your persistent OpenVPN profile, connect, then reach every target IP below. One profile covers all exam machines.</span>" +
+          "<span>Import your OpenVPN profile and connect to reach every target IP below.</span>" +
         "</div>" +
         '<div class="exam-vpn-actions">' +
           '<button class="btn btn-sm" type="button" data-exam-vpn="udp">' + S.icon("download") + "UDP profile</button>" +
@@ -323,8 +323,8 @@
         tags += '<span class="exam-machine-host">Host <code>' + S.escape(session.prettyHost) + "</code></span>";
       }
       if (tags) stateHtml += '<div class="exam-machine-tags">' + tags + "</div>";
-      stateHtml += '<p class="exam-machine-state">Connect Skeler VPN, attack <strong class="mono">' +
-        S.escape(targetIp || "the target") + "</strong> from your terminal, or open the in-browser target on port 8080.</p>";
+      stateHtml += '<p class="exam-machine-state">Connect Skeler VPN and attack <strong class="mono">' +
+        S.escape(targetIp || "the target") + "</strong>, or open the browser target on port 8080.</p>";
     } else if (st === "failed") {
       stateHtml = '<p class="exam-machine-state is-bad">' +
         S.escape((session && session.error) || "The machine failed to start.") + "</p>";
@@ -386,8 +386,8 @@
         '<div class="exam-panel-head">' +
           '<div><span class="eyebrow">Flags</span><h4>Submit all flags in one field</h4></div>' + progress +
         "</div>" +
-        '<p class="exam-panel-note">Paste every machine\'s flag below — one per line, or separated by spaces, commas or semicolons. ' +
-          "Every machine must be running and every flag must match before the report unlocks.</p>" +
+        '<p class="exam-panel-note">Paste every machine\'s flag here — one per line or separated by spaces. ' +
+          "Every machine must be running and every flag must match.</p>" +
         '<textarea class="exam-flags-input" name="flags" rows="4" maxlength="8000" spellcheck="false" autocomplete="off" ' +
           'placeholder="flag{...}&#10;flag{...}" data-exam-flags-input data-enroll="' + S.escape(en.id) + '">' + S.escape(draft) + "</textarea>" +
         '<div class="exam-panel-actions">' +
@@ -398,51 +398,23 @@
     );
   }
 
-  function reportSectionsFor(exam) {
-    if (!exam || !Array.isArray(exam.reportSections)) return [];
-    return exam.reportSections.filter(function (section) {
-      return section && (section.title || section.body);
-    });
-  }
-
   function reportBriefHTML(exam) {
     if (!exam) return "";
     const url = exam.reportTemplateUrl || "";
     const name = exam.reportTemplateName || (url ? "Report template" : "");
-    const sections = reportSectionsFor(exam);
-    if (!url && !sections.length) return "";
-    let html = '<div class="exam-report-brief">';
-    if (url) {
-      html +=
+    if (!url) return "";
+    return (
+      '<div class="exam-report-brief">' +
         '<div class="exam-report-template">' +
           '<div class="exam-report-template-copy">' +
             '<span class="eyebrow">Report template</span>' +
             "<strong>" + S.escape(name || "Report template") + "</strong>" +
-            "<span>Fill in the official template and export it as PDF or DOCX for upload.</span>" +
           "</div>" +
           '<a class="btn btn-sm" href="' + S.escape(url) + '" download>' +
             S.icon("download") + "Download template</a>" +
-        "</div>";
-    }
-    if (sections.length) {
-      html +=
-        '<div class="exam-report-sections">' +
-          '<span class="eyebrow">Required report sections · exact order</span>' +
-          '<ol class="exam-report-section-list">' +
-            sections.map(function (section, index) {
-              return (
-                "<li>" +
-                  '<span class="exam-report-section-n">' + String(index + 1).padStart(2, "0") + "</span>" +
-                  "<div><strong>" + S.escape(section.title || "") + "</strong>" +
-                    (section.body ? "<span>" + S.escape(section.body) + "</span>" : "") +
-                  "</div>" +
-                "</li>"
-              );
-            }).join("") +
-          "</ol>" +
-        "</div>";
-    }
-    return html + "</div>";
+        "</div>" +
+      "</div>"
+    );
   }
 
   function renderReportPanel(en) {
@@ -455,7 +427,7 @@
           '<div><span class="eyebrow">Report</span><h4>Upload your written report</h4></div>' +
           '<span class="exam-flags-progress">PDF or DOCX · kept ' + S.escape(String(state.reportRetentionDays)) + " days</span>" +
         "</div>" +
-        '<p class="exam-panel-note">Attach a PDF or DOCX file up to 20 MB. Submitting the report completes the exam and destroys every machine. ' +
+        '<p class="exam-panel-note">PDF or DOCX up to 20 MB. Submitting completes the exam and stops every machine. ' +
           "The file is deleted " + S.escape(String(state.reportRetentionDays)) + " days after submission.</p>" +
         brief +
         '<label class="exam-file-pick">' +
@@ -479,14 +451,16 @@
   function renderCompletedPanel(en, sub) {
     let flags = "";
     if (sub) {
-      flags =
-        '<div class="exam-done-row">' +
-          '<span class="eyebrow">Flags</span>' +
-          "<strong>" + S.escape(String(sub.flagsMatched)) + " / " + S.escape(String(sub.flagsTotal)) + " matched</strong>" +
-          '<span class="exam-done-meta">' +
-            (sub.flagsSubmittedAt ? "Submitted " + S.escape(S.shortDateTime(sub.flagsSubmittedAt)) : "") +
-          "</span>" +
-        "</div>";
+      flags = sub.flagsSubmittedAt
+        ? '<div class="exam-done-row">' +
+            '<span class="eyebrow">Flags</span>' +
+            "<strong>" + S.escape(String(sub.flagsMatched)) + " / " + S.escape(String(sub.flagsTotal)) + " matched</strong>" +
+            '<span class="exam-done-meta">Submitted ' + S.escape(S.shortDateTime(sub.flagsSubmittedAt)) + "</span>" +
+          "</div>"
+        : '<div class="exam-done-row">' +
+            '<span class="eyebrow">Flags</span>' +
+            "<strong>Not submitted</strong>" +
+          "</div>";
     }
     let report = "";
     if (sub && sub.reportSubmittedAt) {
@@ -534,7 +508,7 @@
       note = '<p class="exam-attempt-note is-bad">' + S.escape(en.reviewNote || "The payment could not be verified.") + "</p>";
     } else if (en.status === "approved") {
       note = liveEnrollment
-        ? '<p class="exam-attempt-note">The exam clock is running. Every machine shares one deadline — start them all, collect each flag and submit everything in the single flags field before time runs out.</p>'
+        ? '<p class="exam-attempt-note">The exam clock is running. Start every machine, collect the flags and submit them in the single flags field before time runs out.</p>'
         : '<p class="exam-attempt-note is-bad">The time window for this attempt has ended.</p>';
     } else if (en.status === "expired") {
       note = '<p class="exam-attempt-note is-bad">The exam time window ended' +
@@ -543,7 +517,7 @@
     } else if (en.status === "completed") {
       note = '<p class="exam-attempt-note is-ok">Exam completed' +
         (en.completedAt ? " on " + S.escape(S.shortDateTime(en.completedAt)) : "") +
-        ". All flags were accepted and the report was received.</p>";
+        ". The report was received.</p>";
     }
 
     const facts = [
@@ -595,7 +569,7 @@
       }
       if (liveEnrollment) {
         body += renderFlagsPanel(en, sub);
-        if (sub && sub.flagsAccepted) body += renderReportPanel(en);
+        body += renderReportPanel(en);
       }
     } else if (en.status === "completed") {
       body += renderCompletedPanel(en, sub);
@@ -789,24 +763,23 @@
     return [
       {
         title: "One clock for every machine",
-        body: "Approval starts a single countdown that covers every allocated machine. Plan the order and manage the remaining time across the whole exam.",
+        body: "Approval starts one countdown that covers every allocated machine.",
       },
       {
         title: "All flags in one field",
-        body: "Collect every flag and submit them together in a single field. Every flag must match before the written report unlocks.",
+        body: "Collect every flag and submit them together in a single field.",
       },
       {
         title: "Written report required",
-        body: "Finish with a PDF or DOCX report up to 20 MB. Submitting it completes the exam, stops every machine and starts the " +
-          state.reportRetentionDays + "-day retention window.",
+        body: "Upload a PDF or DOCX report up to 20 MB. It can be submitted at any time and completes the exam.",
       },
       {
         title: "Operator-verified payments",
-        body: "Voucher requests are reviewed manually. A person verifies your receipt before the clock starts and your machines are provisioned.",
+        body: "A person verifies your receipt before the clock starts.",
       },
       {
         title: "VPN-isolated targets",
-        body: "Each machine is a dedicated lab target reachable only over your Skeler VPN profile. One profile covers every machine in the attempt.",
+        body: "Each machine is a dedicated lab target reachable over your Skeler VPN profile.",
       },
     ];
   }
@@ -955,11 +928,10 @@
       : '<p class="exam-detail-note">Machines are attached by an operator before approval. You will see the exact targets and flags in My attempts once your voucher is active.</p>';
 
     const steps = [
-      ["Get the voucher", "Request a voucher for this exam and pay the fee shown in the facts panel. Attach the payment receipt screenshot with your reference."],
-      ["Wait for approval", "An operator checks the receipt manually. Approval activates the voucher and starts your " + durationLabel(exam.durationMinutes) + " clock."],
-      ["Start your machines", "Every allocated machine is provisioned from the voucher. Start them all and import your Skeler VPN profile once."],
-      ["Collect and submit flags", "Each machine holds one flag. Paste every flag into the single flags field — all of them must match."],
-      ["Upload the report", "Attach your written report as PDF or DOCX up to 20 MB. Submission completes the exam and starts the " + String(state.reportRetentionDays) + "-day retention window."],
+      ["Get the voucher", "Request a voucher and upload your payment receipt."],
+      ["Start your machines", "Once an operator approves it, the " + durationLabel(exam.durationMinutes) + " clock starts and your machines can be launched."],
+      ["Submit flags", "Paste every machine's flag into the single flags field."],
+      ["Upload the report", "Attach your PDF or DOCX report whenever you're ready. It completes the exam."],
     ];
     const stepsHtml = '<ol class="cert-steps">' + steps.map(function (step, index) {
       return (
@@ -1050,9 +1022,7 @@
           (reportBrief
             ? '<section class="cert-section" id="exam-report">' +
                 '<span class="eyebrow">Report</span>' +
-                "<h2>Report template &amp; required sections</h2>" +
-                '<p class="cert-section-lead">Write your report in the official template and keep the sections in the exact order below. ' +
-                  "The uploaded PDF or DOCX is the final deliverable of the exam.</p>" +
+                "<h2>Report template</h2>" +
                 reportBrief +
               "</section>"
             : "") +
@@ -1155,7 +1125,7 @@
           '<ul class="exam-pay-facts">' +
             "<li>Time frame: <strong>" + S.escape(durationLabel(exam.durationMinutes)) + "</strong> — starts when an operator approves your voucher.</li>" +
             "<li>Machines allocated on approval: <strong>" + S.escape(String(machines)) + "</strong>.</li>" +
-            "<li>Collect every flag, submit them in one field, then upload your PDF or DOCX report.</li>" +
+            "<li>Submit flags in a single field and upload your PDF or DOCX report.</li>" +
             "<li>Receipt screenshots are deleted after " + S.escape(String(state.receiptRetentionDays)) + " business days.</li>" +
           "</ul>" +
         "</div>" +

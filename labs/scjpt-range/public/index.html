@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Asterion Corp - Engagement Jump Box (SCJPT Phase 1)</title>
+  <title>Asterion Corp - Engagement Jump Box</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -29,7 +29,7 @@
         <textarea id="term-input" aria-label="Jump box terminal input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
       </div>
       <div class="pane-foot">
-        <span class="hint" id="foot-hint">Click the terminal and start scanning the in-scope segment.</span>
+        <span class="hint">Click the terminal to focus.</span>
         <button class="btn btn-ghost" id="reconnect" type="button">New session</button>
       </div>
     </section>
@@ -42,36 +42,14 @@
           <dt>Edge host</dt><dd id="kv-host">—</dd>
           <dt>Segment</dt><dd>10.66.10.0/24</dd>
         </dl>
-        <p class="note">The shell is unprivileged and can reach the five in-scope hosts only.</p>
-      </section>
-
-      <section class="panel">
-        <h2>In-Scope Hosts</h2>
-        <table class="hosts">
-          <thead><tr><th>Host</th><th>Address</th><th>Role</th></tr></thead>
-          <tbody id="host-rows"></tbody>
-        </table>
-        <p class="note">Narrative runs WEB01 &rarr; NIX01/NIX02 &rarr; WIN01 &rarr; WIN02. Submit the final proof from WIN02 on the exam portal.</p>
-      </section>
-
-      <section class="panel">
-        <h2>Tools on This Box</h2>
-        <p class="note tools-line">nmap &middot; dirb &middot; curl &middot; ssh &middot; sshpass &middot; python3 &middot; evil-winrm</p>
       </section>
 
       <section class="panel grow">
-        <h2>Quick Commands</h2>
-        <div class="cmd-grid" id="quick-cmds">
-          <button class="chip" type="button" data-cmd="nmap -sT -Pn -n 10.66.10.11-15">nmap sweep</button>
-          <button class="chip" type="button" data-cmd="dirb http://10.66.10.11/">dirb WEB01</button>
-          <button class="chip" type="button" data-cmd="curl -s http://10.66.10.11/ | head">curl WEB01</button>
-          <button class="chip" type="button" data-cmd="ssh devops@10.66.10.12">ssh NIX01</button>
-          <button class="chip" type="button" data-cmd="ssh devops@10.66.10.13">ssh NIX02</button>
-          <button class="chip" type="button" data-cmd="evil-winrm -i 10.66.10.14">winrm WIN01</button>
-          <button class="chip" type="button" data-cmd="evil-winrm -i 10.66.10.15">winrm WIN02</button>
-          <button class="chip" type="button" data-cmd="clear">clear</button>
-        </div>
-        <pre id="log" class="log"></pre>
+        <h2>In-Scope Hosts</h2>
+        <table class="hosts">
+          <thead><tr><th>Host</th><th>Address</th></tr></thead>
+          <tbody id="host-rows"></tbody>
+        </table>
       </section>
     </aside>
   </main>

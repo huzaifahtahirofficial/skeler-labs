@@ -3,24 +3,12 @@
 
   var host = document.getElementById('term-host');
   var badge = document.getElementById('conn-badge');
-  var logEl = document.getElementById('log');
   var sizeEl = document.getElementById('term-size');
   var reconnectBtn = document.getElementById('reconnect');
-  var quick = document.getElementById('quick-cmds');
 
   var socket = null;
   var ready = false;
   var pending = [];
-  var logLines = [];
-
-  function log(message) {
-    var now = new Date();
-    var stamp = now.toTimeString().slice(0, 8);
-    logLines.push('[' + stamp + '] ' + message);
-    if (logLines.length > 80) logLines.shift();
-    logEl.textContent = logLines.join('\n');
-    logEl.scrollTop = logEl.scrollHeight;
-  }
 
   function setStatus(state, text) {
     badge.textContent = text;
@@ -81,17 +69,11 @@
     closeSocket();
     term.reset();
     setStatus('waiting', 'CONNECTING');
-    log('opening jump box session');
 
     var proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
     var ws = new WebSocket(proto + window.location.host + '/ws');
     ws.binaryType = 'arraybuffer';
     socket = ws;
-
-    ws.onopen = function () {
-      if (ws !== socket) return;
-      log('socket connected, waiting for shell');
-    };
 
     ws.onmessage = function (ev) {
       if (ws !== socket) return;
@@ -104,11 +86,9 @@
           var dims = term.dimensions();
           ws.send(JSON.stringify({ type: 'resize', cols: dims.cols, rows: dims.rows }));
           setStatus('connected', 'CONNECTED');
-          log('jump box shell ready');
           term.focus();
         } else if (msg.type === 'exit') {
           setStatus('error', 'DISCONNECTED');
-          log('session ended' + (msg.message ? ': ' + msg.message : ''));
         }
         return;
       }
@@ -118,32 +98,18 @@
 
     ws.onclose = function () {
       if (ws !== socket) return;
-      var wasReady = ready;
       ready = false;
       socket = null;
-      if (wasReady) log('session closed - press New session to start another');
       setStatus('', 'DISCONNECTED');
     };
 
     ws.onerror = function () {
       if (ws !== socket) return;
-      log('websocket error');
+      setStatus('error', 'DISCONNECTED');
     };
   }
 
-  function runCommand(cmd) {
-    if (!socket || socket.readyState !== 1) return;
-    if (!ready) return;
-    term.focus();
-    sendInput(new TextEncoder().encode(cmd + '\r'));
-  }
-
   reconnectBtn.addEventListener('click', connect);
-  quick.addEventListener('click', function (ev) {
-    var btn = ev.target.closest('button[data-cmd]');
-    if (!btn) return;
-    runCommand(btn.getAttribute('data-cmd'));
-  });
 
   fetch('/api/info')
     .then(function (r) { return r.json(); })
@@ -161,13 +127,8 @@
         var ip = document.createElement('td');
         ip.className = 'h-ip';
         ip.textContent = h.ip;
-        var role = document.createElement('td');
-        role.className = 'h-role';
-        role.textContent = h.role;
-        role.title = h.fqdn || '';
         tr.appendChild(name);
         tr.appendChild(ip);
-        tr.appendChild(role);
         rows.appendChild(tr);
       });
     })

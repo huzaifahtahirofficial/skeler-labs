@@ -279,9 +279,6 @@
       '<div class="kv"><span class="kv-label">Alert ID</span><span class="kv-value mono">' +
       esc(alert.id) +
       '</span></div>' +
-      '<div class="kv wide"><span class="kv-label">Suggested query</span><span class="kv-value mono">' +
-      esc(alert.query) +
-      '</span></div>' +
       '</div>' +
       '<div class="detail-actions">' +
       '<button type="button" class="btn btn-verdict-tp' +
@@ -292,8 +289,7 @@
       '" data-verdict="fp">Mark False Positive</button>' +
       '<button type="button" class="btn btn-ghost" data-action="open-discover">Open in Discover</button>' +
       '<button type="button" class="btn btn-ghost" data-action="copy-alert-link">Copy link</button>' +
-      '</div>' +
-      '<div class="detail-note">Correlate the suggested query with host telemetry, Windows Event IDs and network logs in Discover before recording a TP or FP verdict. Verdicts are submitted only when you close the investigation.</div>';
+      '</div>';
   }
 
   function renderResults() {
@@ -311,7 +307,7 @@
       els.resultsBody.innerHTML =
         '<tr class="empty-row"><td colspan="7">No events matched <span class="mono">' +
         esc(state.query) +
-        '</span>. Broaden the query or check the field names listed above.</td></tr>';
+        '</span>. Try a broader query.</td></tr>';
       return;
     }
 
@@ -474,7 +470,7 @@
       esc(state.flag) +
       '</code>' +
       '<button type="button" class="btn" id="closure-copy-btn">Copy flag</button>' +
-      '<span class="muted">Submit this flag in the SCJPT exam portal together with your Phase 1 proofs.</span>';
+      '<span class="muted">Submit this flag in the exam portal\'s flags field.</span>';
   }
 
   function setSubmitting(busy) {
@@ -556,7 +552,7 @@
               '<button type="button" class="btn btn-primary" id="copy-flag-btn" data-flag="' +
               esc(data.flag) +
               '">Copy flag</button></div>' +
-              '<p class="modal-note">Submit this flag in the SCJPT exam portal together with the Phase 1 range proofs, and attach your completed report.</p>' +
+              '<p class="modal-note">Submit this flag in the exam portal\'s flags field with your Phase 1 flag.</p>' +
               '<div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Close</button></div>'
           );
           return;
@@ -568,7 +564,7 @@
             ' of ' +
             esc(data.total) +
             '</strong> verdicts were correct.</p>' +
-            '<p class="modal-note">At least one classification is wrong. Correlate each alert with the raw events in Discover \u2014 check the process tree, source IP, approved changes and allowlisted scripts \u2014 then resubmit.</p>' +
+            '<p class="modal-note">At least one classification is wrong. Review the evidence in Discover and resubmit.</p>' +
             '<div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Review alerts</button></div>'
         );
       })

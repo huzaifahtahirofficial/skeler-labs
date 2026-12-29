@@ -671,13 +671,13 @@ func (a *API) handleSubmitExamFlags(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"submission": sub,
-		"message":    "All flags accepted. Submit your written report to complete the exam.",
+		"message":    "All flags accepted.",
 	})
 }
 
-// handleSubmitExamReport stores the written report (PDF or DOCX) after all flags
-// are accepted and completes the attempt. The report stays downloadable for
-// seven days from submission.
+// handleSubmitExamReport stores the written report and completes the attempt.
+// The report can be submitted without all flags accepted; it stays downloadable
+// for seven days from submission.
 func (a *API) handleSubmitExamReport(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	if user == nil {
@@ -754,10 +754,6 @@ func (a *API) handleSubmitExamReport(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, store.ErrExamExpired):
 		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
-		return
-	case errors.Is(err, store.ErrExamFlagsRequired):
-		writeError(w, http.StatusConflict, "flags_required",
-			"All flags must be accepted before you submit the report.")
 		return
 	case err != nil:
 		a.fail(w, err)

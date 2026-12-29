@@ -55,18 +55,10 @@
         <form id="search-form" class="search-form">
           <label class="sr-only" for="search-input">Search query</label>
           <input id="search-input" name="q" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
-                 placeholder="e.g. host:WEB01 and event.action:process_exec">
+                 placeholder="Search logs">
           <button class="btn btn-primary" type="submit">Search</button>
           <button class="btn" type="button" id="copy-url-btn">Copy URL</button>
         </form>
-        <div class="query-hints">
-          Fields: <span class="mono">host</span> <span class="mono">user</span> <span class="mono">process</span>
-          <span class="mono">cmd</span> <span class="mono">parent</span> <span class="mono">event.code</span>
-          <span class="mono">event.action</span> <span class="mono">source.ip</span>
-          <span class="mono">destination.ip</span> <span class="mono">url</span> <span class="mono">file.name</span>
-          <span class="mono">port</span> &middot; operators: <span class="mono">and</span> <span class="mono">or</span>
-          <span class="mono">not</span> <span class="mono">( )</span> <span class="mono">*</span> &middot; free text matches any field
-        </div>
       </div>
       <div class="results-head">
         <div id="results-summary" class="results-summary">Enter a query to search the log corpus.</div>

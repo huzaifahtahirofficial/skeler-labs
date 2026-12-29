@@ -38,7 +38,6 @@ var (
 	ErrExamMachineNotFound   = errors.New("exam machine not found")
 	ErrExamLabNotFound       = errors.New("exam machine lab is not runnable")
 	ErrExamMachineNotReady   = errors.New("every exam machine must be running before flags can be submitted")
-	ErrExamFlagsRequired     = errors.New("all flags must be accepted before submitting a report")
 	ErrExamReportExists      = errors.New("report has already been submitted")
 	ErrExamReportUnavailable = errors.New("report not found or its retention window has passed")
 	ErrExamPathNotFound      = errors.New("prerequisite learning path not found")
@@ -1283,8 +1282,8 @@ func (s *Store) ExamEnrollmentSessions(ctx context.Context, enrollmentID string)
 }
 
 // SubmitExamFlags checks every flag collected from the attempt's machines in a
-// single submission. All machine flags must match before the attempt accepts
-// them; the written report can only be submitted after that.
+// single submission. All machine flags must match for the submission to be
+// accepted; submitting the report does not depend on flag acceptance.
 func (s *Store) SubmitExamFlags(ctx context.Context, enrollmentID, userID string, tokens []string) (ExamSubmission, error) {
 	hashes := make([]string, 0, len(tokens))
 	seenHash := map[string]bool{}
@@ -1430,7 +1429,8 @@ func (s *Store) SubmitExamFlags(ctx context.Context, enrollmentID, userID string
 }
 
 // SubmitExamReport stores the written report and completes the enrollment.
-// The report bytes are retained for seven days from submission.
+// The report can be submitted independently of flag submission. Report bytes
+// are retained for seven days from submission.
 func (s *Store) SubmitExamReport(ctx context.Context, enrollmentID, userID, filename, mime string, data []byte) (ExamSubmission, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -1464,33 +1464,32 @@ func (s *Store) SubmitExamReport(ctx context.Context, enrollmentID, userID, file
 		return ExamSubmission{}, ErrExamExpired
 	}
 
-	var accepted bool
 	var hasReport bool
 	err = tx.QueryRow(ctx, `
-		select flags_accepted, report_submitted_at is not null
+		select report_submitted_at is not null
 		  from exam_submissions
 		 where enrollment_id = $1::uuid
-		 for update`, enrollmentID).Scan(&accepted, &hasReport)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ExamSubmission{}, ErrExamFlagsRequired
-	}
-	if err != nil {
+		 for update`, enrollmentID).Scan(&hasReport)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return ExamSubmission{}, fmt.Errorf("lock exam submission: %w", err)
-	}
-	if !accepted {
-		return ExamSubmission{}, ErrExamFlagsRequired
 	}
 	if hasReport {
 		return ExamSubmission{}, ErrExamReportExists
 	}
 
 	if _, err := tx.Exec(ctx, `
-		update exam_submissions set
-			report_filename = $2, report_mime = $3, report_size_bytes = $4,
-			report_data = $5, report_submitted_at = now(),
-			report_purge_after = now() + make_interval(days => $6),
-			report_purged_at = null, updated_at = now()
-		where enrollment_id = $1::uuid`,
+		insert into exam_submissions
+			(enrollment_id, report_filename, report_mime, report_size_bytes,
+			 report_data, report_submitted_at, report_purge_after)
+		values ($1::uuid, $2, $3, $4, $5, now(), now() + make_interval(days => $6))
+		on conflict (enrollment_id) do update set
+			report_filename = excluded.report_filename,
+			report_mime = excluded.report_mime,
+			report_size_bytes = excluded.report_size_bytes,
+			report_data = excluded.report_data,
+			report_submitted_at = excluded.report_submitted_at,
+			report_purge_after = excluded.report_purge_after,
+			report_purged_at = null, updated_at = now()`,
 		enrollmentID, filename, mime, len(data), data, ExamReportRetentionDays); err != nil {
 		return ExamSubmission{}, fmt.Errorf("store exam report: %w", err)
 	}
