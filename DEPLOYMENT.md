@@ -47,12 +47,10 @@ SkelerSecurity org pulls each lab's GHCR package directly through the lab's
 
 Create pre-created slot apps in the SkelerSecurity org — one per concurrent
 session, because each slot app runs one Machine at a time. Keep about 50 paid
-slot apps listed in `FLY_PAID_LAB_SLOTS`, but do **not** advertise 50 concurrent
-seats: the SkelerSecurity Developer org returned `422` "Your organization has
-reached its machine limit" after 23 live lab Machines plus the hub in `fra`.
-New paid launches queue at `PAID_MAX_CONCURRENT_SESSIONS` (default 23) instead
-of hitting that Fly error, and larger events run in waves of at most 23 until
-Fly raises the org machine limit. Use the script instead of creating apps by
+slot apps listed in `FLY_PAID_LAB_SLOTS`; concurrency is bounded only by the
+number of slot apps and the `FLY_PAID_MONTHLY_POOL_HOURS` ceiling. New paid
+launches queue while every slot app is busy and promote automatically as
+sessions stop or expire. Use the script instead of creating apps by
 hand; it is idempotent, allocates a **shared** IPv4 plus IPv6 per app, refuses
 to continue if any slot app has a dedicated IPv4, and prints
 `FLY_PAID_LAB_SLOTS`:
@@ -87,7 +85,6 @@ FLY_LAB_START_TIMEOUT_SECONDS=90
 FLY_LAB_QUEUE_ESTIMATE_SECONDS=300
 MONTHLY_LAB_QUOTA_SECONDS=144000
 FLY_PAID_MONTHLY_POOL_HOURS=200
-PAID_MAX_CONCURRENT_SESSIONS=23
 EVENT_PAID_OVERRIDE_MAX_MINUTES=480
 VPN_HUB_URL=https://skeler-vpn-hub.fly.dev:8443
 VPN_HUB_CONTROL_TOKEN=<same token set on the hub, see section 3>
@@ -153,16 +150,12 @@ launches with `503 paid_pool_budget_reached` and pauses queue promotion; existin
 sessions still expire at their TTL. Raise or lower it with your budget — the
 admin Hosting panel shows used/cap hours live.
 
-`PAID_MAX_CONCURRENT_SESSIONS` (default 23, clamped to 1–200) bounds how many
-paid sessions may be `starting` or `running` at once. It exists because the
-SkelerSecurity Developer org refused the 27th additional launch with Fly `422`
-machine-limit errors at 23 live lab Machines plus the hub. At the cap, a new
-paid launch is **queued** (HTTP `202`, `queued: true`, queue position and wait
-estimate) with the player message "All lab seats are busy", and queue promotion
-also stops at the cap. The 50 slot apps remain provisioned so raising this
-value (after Fly raises the org limit) takes only an env change and restart.
-The admin **Overview → Lab hosting** panel shows the cap and live session count
-(`paidLiveSessions / paidMaxConcurrentSessions`).
+A new paid launch is **queued** (HTTP `202`, `queued: true`, queue position
+and wait estimate) only when every configured slot app is in use, and queue
+promotion runs as soon as a slot frees up. The admin **Overview → Lab hosting**
+panel shows the slot count and live session count
+(`paidLiveSessions`). If Fly rejects a launch at the org machine limit
+(`422`), either raise the limit with Fly or trim `FLY_PAID_LAB_SLOTS`.
 
 The SkelerSecurity org has no Free-plan allowance or under-$5 waiver, so also
 set a Fly usage/spend alert for the organisation. An alert is notification-only;
@@ -179,11 +172,10 @@ while pre-cutover sessions may still need teardown; see
 
 Free accounts start browser Web labs on the personal pool by default (no VPN),
 and get an upgrade prompt for Network labs, so a university demo runs on the
-paid pool through one of two supported paths. Both still keep about 50 paid slot
-apps listed in `FLY_PAID_LAB_SLOTS` (`scripts/create-paid-slots.sh --org <slug>
---count 50`), but concurrency is bounded by `PAID_MAX_CONCURRENT_SESSIONS`
-(default 23) until Fly raises the org machine limit — run larger audiences in
-waves of at most 23 concurrent sessions.
+paid pool through one of two supported paths. Both keep about 50 paid slot apps
+listed in `FLY_PAID_LAB_SLOTS` (`scripts/create-paid-slots.sh --org <slug>
+--count 50`), so up to 50 sessions can run concurrently, bounded by the
+`FLY_PAID_MONTHLY_POOL_HOURS` budget.
 
 The 50-slot-app layout is a demo-only bridge. After the demo, move hosting to
 one paid Fly app running many Machines (one Machine per session), because one
@@ -375,10 +367,9 @@ Consequences for the paid org:
   ~15 paying users to **~7 paying users**. If Vercel Pro ($20) is added later,
   fixed hosting returns to **~$33.05/month** and break-even to ~16. Machine
   hours flow through `FLY_PAID_MONTHLY_POOL_HOURS`.
-- Keep `FLY_PAID_LAB_SLOTS` around 50 slot apps, but size **advertised
-  concurrency** to `PAID_MAX_CONCURRENT_SESSIONS` (23 while the Fly org machine
-  limit blocks further launches). Larger events run in waves of ≤23. After the
-  demo, refactor lab hosting to **one paid app running many Machines** (one
+- Keep `FLY_PAID_LAB_SLOTS` around 50 slot apps, which caps concurrency at one
+  session per app. Size `FLY_PAID_MONTHLY_POOL_HOURS` for the event hours. After
+  the demo, refactor lab hosting to **one paid app running many Machines** (one
   Machine per session) before scaling to 200 paying users.
 
 ### Invoice and egress-region finding
@@ -541,12 +532,12 @@ These are deliberate and should not be "simplified":
 Keep this short checklist next to the event:
 
 1. **Raise the Fly limit request.** Ask Fly support to raise the SkelerSecurity
-   org machine limit above the current 23 live lab Machines + hub. Until it is
-   granted, plan the audience in waves of at most 23 concurrent sessions.
-2. **Set the concurrency cap.** Confirm Render `PAID_MAX_CONCURRENT_SESSIONS=23`
-   (or lower) and `FLY_PAID_MONTHLY_POOL_HOURS` covers the event hours
-   (`waves × 2h`). The admin **Overview → Lab hosting** panel should show the
-   cap, live count and monthly budget. If the event needs free accounts, start
+   org machine limit so it covers the planned concurrent sessions plus the hub.
+   If the limit is still lower than `FLY_PAID_LAB_SLOTS`, trim the slot list to
+   match until the request is granted.
+2. **Set the pool budget.** Confirm `FLY_PAID_MONTHLY_POOL_HOURS` covers the
+   event hours. The admin **Overview → Lab hosting** panel should show live
+   sessions and monthly budget. If the event needs free accounts, start
    the time-boxed **Event override**; it expires on its own at the timestamp.
 3. **Readiness check.** Start one paid/admin session and confirm it stays
    provisioning until the lab service and firewall are ready, then flips to
@@ -611,11 +602,11 @@ that is not from an active free Web session should be destroyed with
 `fly machines list -a skeler-lab-slot-N` / `fly machine destroy`.
 
 **A paid session comes back `queued` (HTTP 202) instead of `starting`**
-The pool is at `PAID_MAX_CONCURRENT_SESSIONS` or all slots are busy. That is the
-intended guard; the player sees "All lab seats are busy" and the queue promotes
-automatically as sessions stop or expire. In the admin panel confirm the live
-count against the cap. Do not raise the cap above ~23 until Fly raises the org
-machine limit, or launches will fail with Fly `422`.
+All slot apps are busy. That is expected; the player sees "All lab seats are
+busy" and the queue promotes automatically as sessions stop or expire. In the
+admin panel confirm the live count against the slot count. If Fly rejects a
+launch with `422` before the slot apps are full, the org machine limit is lower
+than the slot list — raise it with Fly or trim `FLY_PAID_LAB_SLOTS`.
 
 **A VPN lab launch fails with `503 vpn_hub_unavailable` or `vpn tunnel did not become ready`**
 Confirm Render has `VPN_HUB_URL` and `VPN_HUB_CONTROL_TOKEN` and that the token

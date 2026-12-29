@@ -110,12 +110,6 @@ type Config struct {
 	// queue fails, and refuses new paid launches once reached.
 	FlyPaidMonthlyPoolHours int
 
-	// PaidMaxConcurrentSessions bounds how many paid Fly lab sessions may be
-	// starting or running at once. Fly's org machine limit stopped launches at
-	// 23 live lab machines plus the hub even though 50 slot apps exist, so
-	// launches queue at this cap instead of failing with a Fly 422.
-	PaidMaxConcurrentSessions int
-
 	// VPNHubURL is the base HTTPS URL of the shared WireGuard hub in the
 	// SkelerSecurity org (for example https://skeler-vpn-hub.fly.dev:8443) and
 	// VPNHubControlToken authenticates the control API. Lab launches fail
@@ -245,9 +239,6 @@ func Load() Config {
 
 		EventOverrideMaxMinutes: envInt("EVENT_PAID_OVERRIDE_MAX_MINUTES", 480),
 		FlyPaidMonthlyPoolHours: envInt("FLY_PAID_MONTHLY_POOL_HOURS", defaultFlyPaidMonthlyPoolHours),
-		PaidMaxConcurrentSessions: clampInt(
-			envInt("PAID_MAX_CONCURRENT_SESSIONS", defaultPaidMaxConcurrentSessions),
-			1, maxFlyPaidLabSlots),
 
 		VPNHubURL:          strings.TrimRight(strings.TrimSpace(os.Getenv("VPN_HUB_URL")), "/"),
 		VPNHubControlToken: strings.TrimSpace(os.Getenv("VPN_HUB_CONTROL_TOKEN")),
@@ -425,20 +416,6 @@ func (c Config) PaidPoolMonthlyPoolSeconds() int {
 	return hours * 3600
 }
 
-// PaidConcurrencyCap is the number of paid Fly lab sessions allowed to be
-// starting or running at once. A zero/negative value falls back to the default
-// cap so a misconfigured environment cannot disable the guard.
-func (c Config) PaidConcurrencyCap() int {
-	limit := c.PaidMaxConcurrentSessions
-	if limit <= 0 {
-		limit = defaultPaidMaxConcurrentSessions
-	}
-	if limit > maxFlyPaidLabSlots {
-		limit = maxFlyPaidLabSlots
-	}
-	return limit
-}
-
 // EventOverrideMaxDuration bounds how long one admin override can route free
 // accounts to the paid pool.
 func (c Config) EventOverrideMaxDuration() time.Duration {
@@ -523,9 +500,6 @@ const (
 	defaultEventOverrideMaxMinutes = 480 // 8 hours
 	// 200h covers the first event; raise toward ~4,800h for 200 paying users.
 	defaultFlyPaidMonthlyPoolHours = 200
-	// Fly's Developer org accepted 23 live lab machines plus the hub before
-	// returning 422 "organization has reached its machine limit".
-	defaultPaidMaxConcurrentSessions = 23
 )
 
 func flyLabSlots(raw string) []string {

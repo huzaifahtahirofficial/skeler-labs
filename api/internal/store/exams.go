@@ -1130,7 +1130,7 @@ func (s *Store) ExpireExamEnrollments(ctx context.Context) (int64, error) {
 // LeaseExamLabSession reserves a paid pool slot for one exam machine. Every
 // session of an attempt shares the enrollment's fixed expiry: promotion and
 // launch never extend it.
-func (s *Store) LeaseExamLabSession(ctx context.Context, in ExamLeaseInput, slots []string, maxConcurrent int) (LabSession, error) {
+func (s *Store) LeaseExamLabSession(ctx context.Context, in ExamLeaseInput, slots []string) (LabSession, error) {
 	if in.EnrollmentID == "" || in.ExamMachineID == "" || in.UserID == "" || in.LabID == "" || in.Slug == "" {
 		return LabSession{}, errors.New("lease exam lab session: missing identity")
 	}
@@ -1229,11 +1229,7 @@ func (s *Store) LeaseExamLabSession(ctx context.Context, in ExamLeaseInput, slot
 		if err != nil {
 			return LabSession{}, err
 		}
-		live, err := liveSessionCount(ctx, tx, in.Provider)
-		if err != nil {
-			return LabSession{}, err
-		}
-		slot = nextPaidSlot(slots, used, live, maxConcurrent)
+		slot = firstFreeSlot(slots, used)
 		if slot == "" {
 			statusOut = "queued"
 			if err := tx.QueryRow(ctx,

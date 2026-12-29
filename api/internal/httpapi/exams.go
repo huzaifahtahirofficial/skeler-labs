@@ -464,7 +464,7 @@ func (a *API) handleStartExamMachine(w http.ResponseWriter, r *http.Request) {
 		Slug:          lab.Slug,
 		Provider:      config.ProviderFlyPaid,
 		Region:        pool.Region,
-	}, pool.Slots, a.cfg.PaidConcurrencyCap())
+	}, pool.Slots)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
@@ -897,7 +897,6 @@ func (a *API) startExamMachines(ctx context.Context, en store.ExamEnrollment) {
 	if !ok || len(en.Machines) == 0 {
 		return
 	}
-	maxConcurrent := a.cfg.PaidConcurrencyCap()
 	now := time.Now().UTC()
 	for _, machine := range en.Machines {
 		if machine.Session != nil && machine.Session.Live() && machine.Session.ExpiresAt.After(now) {
@@ -921,7 +920,7 @@ func (a *API) startExamMachines(ctx context.Context, en store.ExamEnrollment) {
 			Slug:          lab.Slug,
 			Provider:      config.ProviderFlyPaid,
 			Region:        pool.Region,
-		}, pool.Slots, maxConcurrent)
+		}, pool.Slots)
 		if err != nil {
 			slog.Error("lease exam machine", "enrollment", en.ID, "machine", machine.ID, "err", err)
 			continue
@@ -1672,7 +1671,7 @@ func (a *API) handleAdminStartExamMachine(w http.ResponseWriter, r *http.Request
 		Slug:          lab.Slug,
 		Provider:      config.ProviderFlyPaid,
 		Region:        pool.Region,
-	}, pool.Slots, a.cfg.PaidConcurrencyCap())
+	}, pool.Slots)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")

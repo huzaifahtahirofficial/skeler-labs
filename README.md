@@ -860,8 +860,8 @@ nor Fly budget; machines launched during an admin event override bill the same o
 The SkelerSecurity org bills all `fly_paid` sessions, so the API also enforces a pool-wide monthly
 machine-hour ceiling (`FLY_PAID_MONTHLY_POOL_HOURS`, default 200). Size it to the campaign and change
 it with the budget:
-- 200h: the first event (50 users x 2h = 100h fits in waves of at most 23 concurrent sessions).
-- 400–500h: a schedule of 8 events x 23 users x 2h = 368h.
+- 200h: the first event (50 users x 2h = 100h).
+- 400–500h: a schedule of 8 events x 50 users x 2h = 800h.
 - ~4,800h: 200 paying users x 20h = 4,000h.
 
 The per-account 40h quota remains the individual cap in every case. Once the pool ceiling is
@@ -869,12 +869,10 @@ reached, new paid launches answer `503 paid_pool_budget_reached` and queue promo
 the next calendar month. Usage and the current cap are shown in the admin portal's **Lab hosting
 pools** panel.
 
-Paid concurrency is capped by `PAID_MAX_CONCURRENT_SESSIONS` (default 23, clamped 1–200) because
-the SkelerSecurity Developer org returned Fly `422` machine-limit errors after 23 live lab Machines
-plus the hub. The 50 slot apps stay provisioned, but launches beyond the cap queue (HTTP `202`
-`queued: true`) instead of failing, and paid queue promotion stops at the same cap; advertise
-waves of at most 23 concurrent seats until Fly raises the org machine limit. The admin hosting
-panel shows the cap and live session count.
+There is no platform concurrency cap: up to one session runs per configured slot app (about 50),
+bounded by `FLY_PAID_MONTHLY_POOL_HOURS`. Launches queue (HTTP `202` `queued: true`) only when
+every slot app is busy, and promote automatically as sessions stop. The admin hosting panel shows
+the slot count and live session count.
 
 A session is marked `running` only after a readiness gate: each lab bootstrap starts its service,
 waits for the listening port and loads nftables before adding the WireGuard hub peer, so the hub
@@ -943,10 +941,9 @@ except the four wrapper labs with their specialized bootstraps.
 Only the hub app needs a dedicated IPv4; slot apps keep shared IPv4 + IPv6 (both free), so the 50
 slot apps add no per-app IPv4 charges. Use `scripts/create-paid-slots.sh --org <SkelerSecurity org slug>
 --count 50` to create them; it is idempotent, allocates shared IPv4 + IPv6 only, and stops if any
-slot app has a dedicated IPv4. Each slot app runs one concurrent session, so 50 apps is a demo-only
-layout whose effective concurrency is capped at `PAID_MAX_CONCURRENT_SESSIONS` (23); after the
-demo, refactor lab hosting to one paid app running many Machines (one per session) before scaling
-toward 200 paying users.
+slot app has a dedicated IPv4. Each slot app runs one concurrent session, so about 50 apps allow up
+to 50 concurrent paid sessions; after the demo, refactor lab hosting to one paid app running many
+Machines (one per session) before scaling toward 200 paying users.
 
 Fixed hosting with Vercel Free: hub 512 MB `fra` ~$4.00 + dedicated IPv4 $2.00 + hub volume ~$0.15
 + paid database $6.00 + domain amortised $0.90 + Vercel Free $0 = **~$13.05/month (~PKR 3,620)**,

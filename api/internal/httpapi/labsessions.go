@@ -284,10 +284,6 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	maxConcurrent := 0
-	if provider == config.ProviderFlyPaid {
-		maxConcurrent = a.cfg.PaidConcurrencyCap()
-	}
 	session, err := a.store.LeaseLabSession(ctx, store.LabSessionInput{
 		UserID:   user.ID,
 		LabID:    lab.ID,
@@ -295,7 +291,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		Provider: provider,
 		Region:   region,
 		TTL:      ttl,
-	}, slots, maxConcurrent)
+	}, slots)
 	if errors.Is(err, store.ErrSessionAlreadyActive) {
 		message := "You already have a live lab session. Stop that session before starting another lab."
 		if session.Slug != "" {
@@ -1120,13 +1116,9 @@ func (a *API) promoteFlyPool(ctx context.Context, provider string) bool {
 			"provider", provider, "used_seconds", used, "limit_seconds", limit)
 		return false
 	}
-	maxConcurrent := 0
-	if provider == config.ProviderFlyPaid {
-		maxConcurrent = a.cfg.PaidConcurrencyCap()
-	}
 	promoted := false
 	for i := 0; i < len(pool.Slots); i++ {
-		session, ok, err := a.store.ClaimNextQueuedLabSession(ctx, provider, pool.Slots, pool.TTL, maxConcurrent)
+		session, ok, err := a.store.ClaimNextQueuedLabSession(ctx, provider, pool.Slots, pool.TTL)
 		if err != nil {
 			slog.Error("promote queued lab", "provider", provider, "err", err)
 			return promoted

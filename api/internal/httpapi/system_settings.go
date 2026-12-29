@@ -20,7 +20,6 @@ type adminSettingsPayload struct {
 	FreePoolBudgetReached     bool   `json:"freePoolBudgetReached"`
 	FlyPaidConfigured         bool   `json:"flyPaidConfigured"`
 	PaidPoolSlots             int    `json:"paidPoolSlots"`
-	PaidMaxConcurrentSessions int    `json:"paidMaxConcurrentSessions"`
 	PaidLiveSessions          int    `json:"paidLiveSessions"`
 	PaidPoolUsedSeconds       int    `json:"paidPoolUsedSeconds"`
 	PaidPoolMonthlySeconds    int    `json:"paidPoolMonthlySeconds"`
@@ -46,7 +45,6 @@ func (a *API) settingsPayload() adminSettingsPayload {
 		FreePoolMonthlySeconds:    a.cfg.FreePoolMonthlyPoolSeconds(),
 		FlyPaidConfigured:         a.cfg.FlyPaidLabsEnabled(),
 		PaidPoolSlots:             len(a.cfg.FlyPaidLabSlots),
-		PaidMaxConcurrentSessions: a.cfg.PaidConcurrencyCap(),
 		PaidPoolMonthlySeconds:    a.cfg.PaidPoolMonthlyPoolSeconds(),
 		EventOverrideMaxMinutes:   int(a.cfg.EventOverrideMaxDuration() / time.Minute),
 	}
