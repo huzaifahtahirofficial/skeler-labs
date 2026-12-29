@@ -506,7 +506,7 @@ func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) 
 			 where s.id = $1::uuid and s.status in ('queued', 'starting', 'running')
 			   and not s.usage_recorded
 			returning s.user_id, s.provider, s.started_at, s.expires_at, s.exam_enrollment_id,
-			          least(s.ended_at, s.expires_at) as ended_at
+			          s.exam_machine_id, least(s.ended_at, s.expires_at) as ended_at
 		)
 		update users u
 		   set lab_usage_month = date_trunc('month', now())::date,
