@@ -5494,6 +5494,149 @@
     return { key: "idle", label: status || "Not started" };
   }
 
+  let examTestPoll = 0;
+
+  function examTestTarget(machine, session) {
+    if (!session || session.status !== "running" || !session.internalIp) return "";
+    const port = machine.labSlug === "sceh-medium-web" ? "" : 8080;
+    return "http://" + session.internalIp + (port ? ":" + port : "") + "/";
+  }
+
+  function syncExamTestPoll() {
+    let pending = false;
+    (state.exams || []).forEach(function (exam) {
+      (exam.machines || []).forEach(function (machine) {
+        const ts = machine.testSession;
+        if (ts && (ts.status === "queued" || ts.status === "starting")) pending = true;
+      });
+    });
+    if (pending && !examTestPoll) {
+      examTestPoll = window.setInterval(refreshExamTests, 3000);
+    } else if (!pending && examTestPoll) {
+      window.clearInterval(examTestPoll);
+      examTestPoll = 0;
+    }
+  }
+
+  async function refreshExamTests() {
+    try {
+      const data = await adminApi("/api/admin/exams");
+      const fresh = {};
+      ((data && data.items) || []).forEach(function (exam) { fresh[exam.id] = exam; });
+      (state.exams || []).forEach(function (exam) {
+        const updated = fresh[exam.id];
+        if (!updated) return;
+        (exam.machines || []).forEach(function (machine) {
+          const match = (updated.machines || []).find(function (m) { return m.id === machine.id; });
+          if (match) machine.testSession = match.testSession || null;
+        });
+      });
+      renderExamMachines();
+      syncExamTestPoll();
+    } catch (err) {
+      if (err && err.status === 401 && examTestPoll) {
+        window.clearInterval(examTestPoll);
+        examTestPoll = 0;
+      }
+    }
+  }
+
+  async function startExamMachineTest(examId, machineId, button) {
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Starting…";
+    }
+    try {
+      const data = await adminApi("/api/admin/exams/" + encodeURIComponent(examId) +
+        "/machines/" + encodeURIComponent(machineId) + "/start", { method: "POST" });
+      S.toast((data && data.message) || "Test machine reserved. Provisioning started.", "ok");
+      await loadExams();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not start the test machine.", "warn");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Start test";
+      }
+    }
+  }
+
+  async function stopExamMachineTest(examId, machineId, title, button) {
+    const ok = await confirmDialog({
+      title: "Stop this test machine?",
+      body: "The admin test machine <strong>" + S.escape(title || "machine") +
+        "</strong> is destroyed immediately and its slot is released.",
+      confirm: "Stop test machine",
+    });
+    if (!ok) return;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Stopping…";
+    }
+    try {
+      const data = await adminApi("/api/admin/exams/" + encodeURIComponent(examId) +
+        "/machines/" + encodeURIComponent(machineId) + "/stop", { method: "POST" });
+      S.toast((data && data.message) || "Test machine stopped.", "ok");
+      await loadExams();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not stop the test machine.", "warn");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Stop test";
+      }
+    }
+  }
+
+  async function downloadAdminVPNProfile(transport, button) {
+    const original = button ? button.innerHTML : "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Preparing…";
+    }
+    try {
+      const profile = await adminApi("/api/admin/vpn/profile");
+      const config = transport === "tcp" ? profile.tcpConfig : profile.udpConfig;
+      if (!config) throw new Error("The VPN hub did not return a " + transport.toUpperCase() + " profile.");
+      const blob = new Blob([config], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "skeler-admin-vpn-" + transport + ".ovpn";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+      S.toast(transport.toUpperCase() + " admin VPN profile downloaded.", "ok");
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not download the admin VPN profile.", "warn");
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = original;
+        S.icons(button);
+      }
+    }
+  }
+
+  function copyExamTarget(target, button) {
+    function done() {
+      S.toast("Test target copied.", "ok");
+      if (button) {
+        const original = button.innerHTML;
+        button.innerHTML = S.icon("check");
+        window.setTimeout(function () {
+          button.innerHTML = original;
+          S.icons(button);
+        }, 1400);
+      }
+    }
+    S.copyText(target).then(done, function () {
+      S.toast("Could not copy the target.", "warn");
+    });
+  }
+
   function renderAdminExams() {
     if (!examsListEl) return;
     const totalPending = state.exams.reduce(function (sum, exam) { return sum + (exam.pendingCount || 0); }, 0);
@@ -5551,6 +5694,7 @@
       if (examMachinesCountEl) examMachinesCountEl.textContent = "—";
       examMachinesEl.innerHTML =
         '<p class="muted exam-admin-machines-empty">Select an exam above to manage its machines.</p>';
+      syncExamTestPoll();
       return;
     }
     const machines = (exam.machines || []).slice().sort(function (a, b) {
@@ -5566,10 +5710,58 @@
 
     let list = "";
     if (machines.length) {
-      list = '<div class="exam-admin-machine-list">' + machines.map(function (machine, index) {
+      const vpnBar =
+        '<div class="exam-admin-test-vpn">' +
+          '<span class="exam-admin-machine-test-label">' + S.icon("shield") + "Admin VPN</span>" +
+          '<span class="exam-admin-machine-test-meta">Profiles for reaching test targets over the hub</span>' +
+          '<span class="exam-admin-test-vpn-actions">' +
+            '<button class="btn btn-sm" type="button" data-admin-vpn="udp">' + S.icon("download") + "UDP profile</button>" +
+            '<button class="btn btn-sm" type="button" data-admin-vpn="tcp">' + S.icon("download") + "TCP profile</button>" +
+          "</span>" +
+        "</div>";
+      list = vpnBar + '<div class="exam-admin-machine-list">' + machines.map(function (machine, index) {
         const labLine = machine.labSlug +
           (machine.labTitle && machine.title ? " · " + machine.labTitle : "") +
           " · pos " + (machine.position || 0);
+        const testSession = machine.testSession || null;
+        const testInfo = examSessionState(testSession);
+        const testStatus = String((testSession && testSession.status) || "");
+        const testLive = testStatus === "queued" || testStatus === "starting" || testStatus === "running";
+        const machineTitle = machine.title || machine.labTitle || machine.labSlug || "machine";
+        let testHtml =
+          '<div class="exam-admin-machine-test">' +
+            '<span class="exam-admin-machine-test-label">Test lane</span>' +
+            '<span class="exam-machine-status is-' + S.escape(testInfo.key) + '">' + S.escape(testInfo.label) + "</span>";
+        if (testLive) {
+          testHtml +=
+            '<button class="btn btn-sm btn-danger" type="button" data-exam-test-stop data-exam-id="' +
+              S.escape(exam.id) + '" data-machine="' + S.escape(machine.id) + '" data-title="' +
+              S.escape(machineTitle) + '">' + S.icon("x") + "Stop test</button>";
+        } else {
+          testHtml +=
+            '<button class="btn btn-sm" type="button" data-exam-test-start data-exam-id="' +
+              S.escape(exam.id) + '" data-machine="' + S.escape(machine.id) + '">' +
+              S.icon("server") + "Start test</button>";
+        }
+        if (testSession && testStatus === "running") {
+          const targetUrl = examTestTarget(machine, testSession);
+          if (targetUrl) {
+            const display = targetUrl.replace(/^http:\/\//, "").replace(/\/$/, "");
+            testHtml +=
+              '<span class="exam-admin-test-target">' +
+                "<code>" + S.escape(display) + "</code>" +
+                '<button class="btn btn-sm" type="button" data-exam-copy-target="' + S.escape(targetUrl) +
+                  '" aria-label="Copy test target ' + S.escape(display) + '">' + S.icon("copy") + "Copy</button>" +
+                '<a class="btn btn-sm" href="' + S.escape(targetUrl) + '" target="_blank" rel="noopener noreferrer">' +
+                  S.icon("external") + "Open</a>" +
+              "</span>";
+          }
+        }
+        if (testLive && testSession.expiresAt) {
+          testHtml += '<span class="exam-admin-machine-test-meta">expires ' +
+            S.escape(S.shortDateTime(testSession.expiresAt)) + "</span>";
+        }
+        testHtml += "</div>";
         return (
           '<div class="exam-admin-machine">' +
             '<span class="exam-admin-machine-n">M' + (index + 1) + "</span>" +
@@ -5584,6 +5776,7 @@
               ? ""
               : '<button class="btn btn-sm btn-danger" type="button" data-exam-machine-remove data-exam-id="' +
                   S.escape(exam.id) + '" data-machine="' + S.escape(machine.id) + '">Remove</button>') +
+            testHtml +
           "</div>"
         );
       }).join("") + "</div>";
@@ -5628,6 +5821,7 @@
 
     examMachinesEl.innerHTML = list + form;
     S.icons(examMachinesEl);
+    syncExamTestPoll();
   }
 
   function populateExamFilter() {
@@ -6644,6 +6838,35 @@
     });
 
     examMachinesEl.addEventListener("click", async function (event) {
+      const startBtn = event.target.closest("[data-exam-test-start]");
+      if (startBtn) {
+        startExamMachineTest(
+          startBtn.getAttribute("data-exam-id") || "",
+          startBtn.getAttribute("data-machine") || "",
+          startBtn
+        );
+        return;
+      }
+      const stopBtn = event.target.closest("[data-exam-test-stop]");
+      if (stopBtn) {
+        stopExamMachineTest(
+          stopBtn.getAttribute("data-exam-id") || "",
+          stopBtn.getAttribute("data-machine") || "",
+          stopBtn.getAttribute("data-title") || "machine",
+          stopBtn
+        );
+        return;
+      }
+      const copyBtn = event.target.closest("[data-exam-copy-target]");
+      if (copyBtn) {
+        copyExamTarget(copyBtn.getAttribute("data-exam-copy-target") || "", copyBtn);
+        return;
+      }
+      const vpnBtn = event.target.closest("[data-admin-vpn]");
+      if (vpnBtn) {
+        downloadAdminVPNProfile(vpnBtn.getAttribute("data-admin-vpn") || "udp", vpnBtn);
+        return;
+      }
       const removeBtn = event.target.closest("[data-exam-machine-remove]");
       if (!removeBtn) return;
       const examId = removeBtn.getAttribute("data-exam-id") || "";

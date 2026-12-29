@@ -80,3 +80,62 @@ func TestHandleVPNProfilesRequiresAuthAndHub(t *testing.T) {
 		t.Fatalf("unauthenticated request reached hub for %q", hub.playerID())
 	}
 }
+
+func TestHandleAdminVPNProfileUsesSignedInAdmin(t *testing.T) {
+	hub := newFakeVPNServer(t, func(int) vpnhub.Status { return vpnhub.Status{Active: true} })
+	api := &API{
+		cfg: config.Config{
+			VPNHubURL:          hub.server.URL,
+			VPNHubControlToken: "0123456789abcdef0123456789abcdef",
+		},
+		vpnHub: vpnhub.New(vpnhub.Options{BaseURL: hub.server.URL, Token: "0123456789abcdef0123456789abcdef"}),
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/vpn/profile", nil)
+	req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, authContext{
+		User: store.User{ID: "admin-actor", Role: "admin"},
+	}))
+	rec := httptest.NewRecorder()
+	api.requireAdmin(api.handleAdminVPNProfile)(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := hub.playerID(); got != "admin-actor" {
+		t.Fatalf("hub player id = %q, want admin-actor", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+}
+
+func TestHandleAdminVPNProfileRequiresAdmin(t *testing.T) {
+	hub := newFakeVPNServer(t, func(int) vpnhub.Status { return vpnhub.Status{Active: true} })
+	api := &API{
+		cfg: config.Config{
+			AdminToken:         "admin-shared-token",
+			VPNHubURL:          hub.server.URL,
+			VPNHubControlToken: "0123456789abcdef0123456789abcdef",
+		},
+		vpnHub: vpnhub.New(vpnhub.Options{BaseURL: hub.server.URL, Token: "0123456789abcdef0123456789abcdef"}),
+	}
+
+	anon := httptest.NewRecorder()
+	api.requireAdmin(api.handleAdminVPNProfile)(anon, httptest.NewRequest(http.MethodGet, "/api/admin/vpn/profile", nil))
+	if anon.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d", anon.Code)
+	}
+
+	memberReq := httptest.NewRequest(http.MethodGet, "/api/admin/vpn/profile", nil)
+	memberReq = memberReq.WithContext(context.WithValue(memberReq.Context(), authContextKey{}, authContext{
+		User: store.User{ID: "member-1", Role: "member"},
+	}))
+	member := httptest.NewRecorder()
+	api.requireAdmin(api.handleAdminVPNProfile)(member, memberReq)
+	if member.Code != http.StatusForbidden {
+		t.Fatalf("member status = %d", member.Code)
+	}
+	if hub.playerID() != "" {
+		t.Fatalf("rejected request reached hub for %q", hub.playerID())
+	}
+}

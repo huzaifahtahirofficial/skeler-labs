@@ -36,6 +36,7 @@ var (
 	ErrExamAlreadyReviewed   = errors.New("enrollment has already been reviewed")
 	ErrExamNoMachines        = errors.New("exam has no machines configured")
 	ErrExamMachineNotFound   = errors.New("exam machine not found")
+	ErrExamMachineTestLive   = errors.New("a live admin test session is attached to this exam machine")
 	ErrExamLabNotFound       = errors.New("exam machine lab is not runnable")
 	ErrExamMachineNotReady   = errors.New("every exam machine must be running before flags can be submitted")
 	ErrExamReportExists      = errors.New("report has already been submitted")
@@ -71,41 +72,44 @@ type ExamPrerequisite struct {
 // Exam is one certification exam definition: a price, a duration window and a
 // fixed group of machines that all belong to the same attempt.
 type Exam struct {
-	ID               string               `json:"id"`
-	Slug             string               `json:"slug"`
-	Title            string               `json:"title"`
-	Tagline          string               `json:"tagline"`
-	Description      string               `json:"description"`
-	Code             string               `json:"code,omitempty"`
-	ArtworkURL       string               `json:"artworkUrl,omitempty"`
-	PrerequisitePath string               `json:"prerequisitePath,omitempty"`
-	Audience         string               `json:"audience,omitempty"`
-	Differentiators  []ExamDifferentiator `json:"differentiators"`
+	ID                 string               `json:"id"`
+	Slug               string               `json:"slug"`
+	Title              string               `json:"title"`
+	Tagline            string               `json:"tagline"`
+	Description        string               `json:"description"`
+	Code               string               `json:"code,omitempty"`
+	ArtworkURL         string               `json:"artworkUrl,omitempty"`
+	PrerequisitePath   string               `json:"prerequisitePath,omitempty"`
+	Audience           string               `json:"audience,omitempty"`
+	Differentiators    []ExamDifferentiator `json:"differentiators"`
 	ReportTemplateURL  string               `json:"reportTemplateUrl,omitempty"`
 	ReportTemplateName string               `json:"reportTemplateName,omitempty"`
 	ReportSections     []ExamReportSection  `json:"reportSections"`
-	Prerequisite     *ExamPrerequisite    `json:"prerequisite,omitempty"`
-	PricePKR         int                  `json:"pricePkr"`
-	DurationMinutes  int                  `json:"durationMinutes"`
-	IsActive         bool                 `json:"isActive"`
-	MachineCount     int                  `json:"machineCount"`
-	Machines         []ExamMachine        `json:"machines"`
-	EnrollmentCount  int                  `json:"enrollmentCount,omitempty"`
-	PendingCount     int                  `json:"pendingCount,omitempty"`
-	CreatedAt        time.Time            `json:"createdAt"`
-	UpdatedAt        time.Time            `json:"updatedAt"`
+	Prerequisite       *ExamPrerequisite    `json:"prerequisite,omitempty"`
+	PricePKR           int                  `json:"pricePkr"`
+	DurationMinutes    int                  `json:"durationMinutes"`
+	IsActive           bool                 `json:"isActive"`
+	MachineCount       int                  `json:"machineCount"`
+	Machines           []ExamMachine        `json:"machines"`
+	EnrollmentCount    int                  `json:"enrollmentCount,omitempty"`
+	PendingCount       int                  `json:"pendingCount,omitempty"`
+	CreatedAt          time.Time            `json:"createdAt"`
+	UpdatedAt          time.Time            `json:"updatedAt"`
 }
 
 // ExamMachine binds one catalog lab to an exam position. Title and description
-// are optional admin overrides; the catalog title is the fallback.
+// are optional admin overrides; the catalog title is the fallback. TestSession
+// is only populated for the admin portal: it is the live admin test launch for
+// this machine, independent of any candidate enrollment.
 type ExamMachine struct {
-	ID          string `json:"id"`
-	ExamID      string `json:"-"`
-	LabSlug     string `json:"labSlug"`
-	LabTitle    string `json:"labTitle,omitempty"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Position    int    `json:"position"`
+	ID          string      `json:"id"`
+	ExamID      string      `json:"-"`
+	LabSlug     string      `json:"labSlug"`
+	LabTitle    string      `json:"labTitle,omitempty"`
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	Position    int         `json:"position"`
+	TestSession *LabSession `json:"testSession,omitempty"`
 }
 
 // ExamMachineState is a machine plus the candidate's current lab session.
@@ -172,21 +176,21 @@ type ExamEnrollment struct {
 
 // ExamInput is the admin payload for creating or updating an exam.
 type ExamInput struct {
-	Slug             string
-	Title            string
-	Tagline          string
-	Description      string
-	Code             string
-	ArtworkURL       string
-	PrerequisitePath string
-	Audience         string
-	Differentiators  []ExamDifferentiator
+	Slug               string
+	Title              string
+	Tagline            string
+	Description        string
+	Code               string
+	ArtworkURL         string
+	PrerequisitePath   string
+	Audience           string
+	Differentiators    []ExamDifferentiator
 	ReportTemplateURL  string
 	ReportTemplateName string
 	ReportSections     []ExamReportSection
-	PricePKR         int
-	DurationMinutes  int
-	IsActive         bool
+	PricePKR           int
+	DurationMinutes    int
+	IsActive           bool
 }
 
 // ExamVoucher is an admin-issued code that grants one exam attempt without a
@@ -546,6 +550,19 @@ func (s *Store) DeleteExam(ctx context.Context, id string) error {
 	if enrollments > 0 {
 		return ErrExamInUse
 	}
+	var liveTests int
+	if err := tx.QueryRow(ctx, `
+		select count(*)::int
+		  from lab_sessions ls
+		  join exam_machines m on m.id = ls.exam_machine_id
+		 where m.exam_id = $1::uuid
+		   and ls.exam_enrollment_id is null
+		   and ls.status in ('queued', 'starting', 'running')`, id).Scan(&liveTests); err != nil {
+		return fmt.Errorf("exam live test sessions: %w", err)
+	}
+	if liveTests > 0 {
+		return ErrExamMachineTestLive
+	}
 	if _, err := tx.Exec(ctx, `delete from exams where id = $1::uuid`, id); err != nil {
 		return fmt.Errorf("delete exam: %w", err)
 	}
@@ -637,6 +654,18 @@ func (s *Store) DeleteExamMachine(ctx context.Context, examID, machineID string)
 	}
 	if enrollments > 0 {
 		return ErrExamInUse
+	}
+	var liveTests int
+	if err := tx.QueryRow(ctx, `
+		select count(*)::int
+		  from lab_sessions
+		 where exam_machine_id = $1::uuid
+		   and exam_enrollment_id is null
+		   and status in ('queued', 'starting', 'running')`, machineID).Scan(&liveTests); err != nil {
+		return fmt.Errorf("machine live test sessions: %w", err)
+	}
+	if liveTests > 0 {
+		return ErrExamMachineTestLive
 	}
 	tag, err := tx.Exec(ctx,
 		`delete from exam_machines where id = $1::uuid and exam_id = $2::uuid`, machineID, examID)
@@ -1278,6 +1307,185 @@ func (s *Store) ExamEnrollmentSessions(ctx context.Context, enrollmentID string)
 		sess, err := scanLabSession(rows)
 		if err != nil {
 			return nil, fmt.Errorf("scan exam session: %w", err)
+		}
+		out = append(out, sess)
+	}
+	return out, rows.Err()
+}
+
+// AdminExamLeaseInput describes one direct admin test launch of an exam
+// machine. It is not tied to a candidate enrollment.
+type AdminExamLeaseInput struct {
+	ExamID        string
+	ExamMachineID string
+	UserID        string
+	LabID         string
+	Slug          string
+	Provider      string
+	Region        string
+	TTL           time.Duration
+}
+
+// LeaseAdminExamMachineSession reserves a paid pool slot for an admin test
+// launch of one exam machine. The row carries no enrollment, so it runs on the
+// normal pool TTL and counts against the pool budget rather than a user quota.
+func (s *Store) LeaseAdminExamMachineSession(ctx context.Context, in AdminExamLeaseInput, slots []string) (LabSession, error) {
+	if in.ExamID == "" || in.ExamMachineID == "" || in.UserID == "" || in.LabID == "" || in.Slug == "" {
+		return LabSession{}, errors.New("lease admin exam session: missing identity")
+	}
+	if in.Provider != "fly" && in.Provider != "fly_paid" && in.Provider != "northflank" {
+		return LabSession{}, errors.New("lease admin exam session: unknown provider")
+	}
+	if in.Provider == "fly" || in.Provider == "fly_paid" {
+		slots = cleanSlots(slots)
+		if len(slots) == 0 {
+			return LabSession{}, errors.New("lease admin exam session: no slots configured")
+		}
+	}
+	if in.TTL <= 0 {
+		in.TTL = 35 * time.Minute
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return LabSession{}, fmt.Errorf("lease admin exam begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('skeler-lab-slot-lease'))`); err != nil {
+		return LabSession{}, fmt.Errorf("lease admin exam lock: %w", err)
+	}
+
+	var belongs int
+	if err := tx.QueryRow(ctx, `
+		select count(*)::int from exam_machines m
+		 where m.id = $1::uuid and m.exam_id = $2::uuid`,
+		in.ExamMachineID, in.ExamID).Scan(&belongs); err != nil {
+		return LabSession{}, fmt.Errorf("admin exam machine check: %w", err)
+	}
+	if belongs == 0 {
+		return LabSession{}, ErrExamMachineNotFound
+	}
+
+	if _, err := tx.Exec(ctx, `
+		update lab_sessions
+		   set status = 'expired', ended_at = coalesce(ended_at, now()),
+		       vpn_conf = '', vpn_relay_conf = '', vpn_relay_endpoint = '', vpn_relay_token = '',
+		       launch_claimed_at = null, updated_at = now(), usage_recorded = true
+		 where exam_enrollment_id is null and exam_machine_id = $1::uuid
+		   and status in ('queued', 'starting', 'running')
+		   and expires_at <= now()`, in.ExamMachineID); err != nil {
+		return LabSession{}, fmt.Errorf("lease admin exam expire stale: %w", err)
+	}
+
+	existing, err := scanLabSession(tx.QueryRow(ctx, `
+		select `+labSessionColumns+`
+		from lab_sessions s
+		where s.exam_enrollment_id is null and s.exam_machine_id = $1::uuid
+		  and s.status in ('queued', 'starting', 'running')
+		  and s.expires_at > now()
+		order by s.created_at desc
+		limit 1`, in.ExamMachineID))
+	if err == nil {
+		if err := tx.Commit(ctx); err != nil {
+			return LabSession{}, fmt.Errorf("lease admin exam commit: %w", err)
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return LabSession{}, fmt.Errorf("lease admin exam existing: %w", err)
+	}
+
+	slot := ""
+	statusOut := "starting"
+	position := 0
+	if in.Provider == "fly" || in.Provider == "fly_paid" {
+		used, err := usedSlots(ctx, tx, in.Provider)
+		if err != nil {
+			return LabSession{}, err
+		}
+		slot = firstFreeSlot(slots, used)
+		if slot == "" {
+			statusOut = "queued"
+			if err := tx.QueryRow(ctx,
+				`select count(*)::int from lab_sessions where status = 'queued' and provider = $1`,
+				in.Provider,
+			).Scan(&position); err != nil {
+				return LabSession{}, fmt.Errorf("lease admin exam queue count: %w", err)
+			}
+			position++
+		}
+	}
+
+	session, err := scanLabSession(tx.QueryRow(ctx, `
+		insert into lab_sessions as s
+			(user_id, lab_id, slug, status, provider, slot_app, region, queue_position,
+			 expires_at, exam_machine_id)
+		values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10::uuid)
+		returning `+labSessionColumns,
+		in.UserID, in.LabID, in.Slug, statusOut, in.Provider, nullableSlot(slot), in.Region, position,
+		time.Now().UTC().Add(in.TTL), in.ExamMachineID,
+	))
+	if err != nil {
+		return LabSession{}, fmt.Errorf("lease admin exam insert: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return LabSession{}, fmt.Errorf("lease admin exam commit: %w", err)
+	}
+	return session, nil
+}
+
+// LiveAdminExamMachineSessions returns the live direct admin test session for
+// each requested exam machine, keyed by machine id.
+func (s *Store) LiveAdminExamMachineSessions(ctx context.Context, machineIDs []string) (map[string]LabSession, error) {
+	out := map[string]LabSession{}
+	if len(machineIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		select `+labSessionColumns+`
+		from lab_sessions s
+		where s.exam_enrollment_id is null
+		  and s.exam_machine_id is not null
+		  and s.exam_machine_id::text = any($1::text[])
+		  and s.status in ('queued', 'starting', 'running')
+		  and s.expires_at > now()
+		order by s.created_at desc`, machineIDs)
+	if err != nil {
+		return nil, fmt.Errorf("admin exam machine sessions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		sess, err := scanLabSession(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan admin exam session: %w", err)
+		}
+		if _, ok := out[sess.ExamMachineID]; !ok {
+			out[sess.ExamMachineID] = sess
+		}
+	}
+	return out, rows.Err()
+}
+
+// AdminExamMachineLiveSessions lists the live direct admin test sessions for
+// one exam machine.
+func (s *Store) AdminExamMachineLiveSessions(ctx context.Context, machineID string) ([]LabSession, error) {
+	rows, err := s.pool.Query(ctx, `
+		select `+labSessionColumns+`
+		from lab_sessions s
+		where s.exam_enrollment_id is null
+		  and s.exam_machine_id = $1::uuid
+		  and s.status in ('queued', 'starting', 'running')
+		order by s.created_at desc`, machineID)
+	if err != nil {
+		return nil, fmt.Errorf("admin exam machine live sessions: %w", err)
+	}
+	defer rows.Close()
+	var out []LabSession
+	for rows.Next() {
+		sess, err := scanLabSession(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan admin exam live session: %w", err)
 		}
 		out = append(out, sess)
 	}

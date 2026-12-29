@@ -140,6 +140,25 @@ func NewClientID() string {
 	return "sk_" + hex.EncodeToString(buf)
 }
 
+// AdminOwnerID resolves an administrator account to own admin-only artifacts
+// that require a user row (such as direct exam machine test sessions) when the
+// caller authenticated with the shared admin token instead of an account.
+func (s *Store) AdminOwnerID(ctx context.Context) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, `
+		select id::text from users
+		 where role = 'admin'
+		 order by (status = 'active') desc, created_at asc
+		 limit 1`).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("admin owner: %w", err)
+	}
+	return id, nil
+}
+
 // EnsureAdmin creates the bootstrap administrator when it does not exist and
 // promotes it when it does. Existing passwords are never overwritten, so an
 // administrator who rotates their password keeps the new one across restarts.

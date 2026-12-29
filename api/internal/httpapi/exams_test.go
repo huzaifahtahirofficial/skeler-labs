@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/skelersecurity/skeler-labs/internal/config"
 	"github.com/skelersecurity/skeler-labs/internal/store"
 )
 
@@ -232,5 +234,28 @@ func TestAttachExamPrerequisites(t *testing.T) {
 	attachExamPrerequisites(exams, paths)
 	if exams[0].Prerequisite.Completed {
 		t.Fatalf("empty path marked complete: %+v", exams[0].Prerequisite)
+	}
+}
+
+func TestPresentAdminTestSessionStripsVPNAndMarksExpired(t *testing.T) {
+	api := &API{cfg: config.Config{}}
+	now := time.Now().UTC()
+	sess := store.LabSession{
+		ID:               "11111111-1111-1111-1111-111111111111",
+		Status:           "running",
+		Provider:         config.ProviderFlyPaid,
+		VPNConf:          "private-key-material",
+		VPNRelayConf:     "relay-config",
+		VPNRelayEndpoint: "relay.example:443",
+		VPNRelayToken:    "relay-token",
+		ExpiresAt:        now.Add(-time.Minute),
+	}
+	got := api.presentAdminTestSession(sess)
+	if got.Status != "expired" {
+		t.Fatalf("status = %q, want expired", got.Status)
+	}
+	if got.VPNConf != "" || got.VPNRelayConf != "" || got.VPNRelayEndpoint != "" ||
+		got.VPNRelayToken != "" || got.VPNRelay != nil || got.VPNHealth != nil || got.Transport != "" {
+		t.Fatalf("vpn material leaked: %+v", got)
 	}
 }

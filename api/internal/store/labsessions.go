@@ -50,10 +50,10 @@ type LabSession struct {
 	// InternalIP and PrettyHost are derived from the session id by the HTTP
 	// layer. They are not stored in Postgres; the container receives the same
 	// values as LAB_INTERNAL_IP and LAB_PRETTY_HOST.
-	InternalIP string `json:"internalIp,omitempty"`
-	PrettyHost string `json:"prettyHost,omitempty"`
-	FlagSHA256  string     `json:"-"`
-	Flag2SHA256 string     `json:"-"`
+	InternalIP  string `json:"internalIp,omitempty"`
+	PrettyHost  string `json:"prettyHost,omitempty"`
+	FlagSHA256  string `json:"-"`
+	Flag2SHA256 string `json:"-"`
 	// ExamEnrollmentID and ExamMachineID tie a session to a certification exam
 	// machine. They are empty for ordinary catalog lab sessions.
 	ExamEnrollmentID string     `json:"-"`
@@ -199,6 +199,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 			   and s.expires_at <= now()
 			   and not s.usage_recorded
 			   and s.exam_enrollment_id is null
+			   and s.exam_machine_id is null
 			returning s.user_id, s.provider, s.started_at, s.expires_at,
 			          least(s.ended_at, s.expires_at) as ended_at
 		)
@@ -222,6 +223,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		  and s.status in ('queued', 'starting', 'running')
 		  and s.expires_at > now()
 		  and s.exam_enrollment_id is null
+		  and s.exam_machine_id is null
 		order by s.created_at desc
 		limit 1`, in.UserID, in.LabID))
 	if err == nil {
@@ -240,6 +242,7 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		where s.user_id = $1::uuid and s.status in ('queued', 'starting', 'running')
 		  and s.expires_at > now()
 		  and s.exam_enrollment_id is null
+		  and s.exam_machine_id is null
 		order by s.created_at desc
 		limit 1`, in.UserID))
 	if err == nil {
@@ -512,6 +515,7 @@ func (s *Store) closeLabSession(ctx context.Context, id, status, reason string) 
 		                then u.monthly_lab_seconds else 0 end
 		           + case when c.provider in ('northflank', 'fly_paid') and c.started_at is not null
 		                   and c.exam_enrollment_id is null
+		                   and c.exam_machine_id is null
 		                  then greatest(0, extract(epoch from (c.ended_at - c.started_at))::int)
 		                  else 0 end
 		  from closed c
@@ -629,6 +633,7 @@ func (s *Store) ListLabSessions(ctx context.Context, userID string, limit int) (
 		from lab_sessions s
 		where s.user_id = $1::uuid
 		  and s.exam_enrollment_id is null
+		  and s.exam_machine_id is null
 		order by s.created_at desc
 		limit $2`, userID, limit)
 	if err != nil {
@@ -736,6 +741,7 @@ func (s *Store) SessionFlagHash(ctx context.Context, labID, clientID string) (st
 			where ls.lab_id = $1::uuid
 			  and u.client_id = $2
 			  and ls.exam_enrollment_id is null
+			  and ls.exam_machine_id is null
 			  and ls.status in ('starting', 'running')
 			  and ls.expires_at > now()
 			  and ls.flag_sha256 <> ''

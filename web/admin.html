@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=64">
+  <link rel="stylesheet" href="assets/css/app.css?v=65">
 </head>
 <body>
   <main class="page" id="page">
@@ -869,7 +869,8 @@
           <p class="admin-note">
             Each machine maps to one runnable lab and provisions one target on the paid VPN pool.
             Every machine carries its own flag; the candidate submits all of them in one field.
-            Machines lock once the first candidate enrolls.
+            Machines lock once the first candidate enrolls. Use Start test to launch any machine
+            directly as admin without an enrollment; test lanes run on the pool TTL.
           </p>
           <div class="exam-admin-machines" data-exam-machines>
             <p class="muted exam-admin-machines-empty">Select an exam above to manage its machines.</p>
@@ -941,6 +942,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=35"></script>
   <script src="assets/js/shell.js?v=29"></script>
-  <script src="assets/js/admin.js?v=46"></script>
+  <script src="assets/js/admin.js?v=48"></script>
 </body>
 </html>

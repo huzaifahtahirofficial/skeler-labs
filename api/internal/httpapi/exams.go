@@ -973,6 +973,25 @@ func (a *API) handleAdminExams(w http.ResponseWriter, r *http.Request) {
 		a.adminFail(w, err)
 		return
 	}
+	machineIDs := make([]string, 0, 8)
+	for i := range items {
+		for j := range items[i].Machines {
+			machineIDs = append(machineIDs, items[i].Machines[j].ID)
+		}
+	}
+	sessions, err := a.store.LiveAdminExamMachineSessions(ctx, machineIDs)
+	if err != nil {
+		slog.Error("admin exam test sessions", "err", err)
+	} else {
+		for i := range items {
+			for j := range items[i].Machines {
+				if sess, ok := sessions[items[i].Machines[j].ID]; ok {
+					presented := a.presentAdminTestSession(sess)
+					items[i].Machines[j].TestSession = &presented
+				}
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
@@ -1072,6 +1091,10 @@ func (a *API) handleAdminDeleteExam(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "exam_in_use",
 			"Exams with enrollments cannot be deleted. Deactivate the exam instead.")
 		return
+	case errors.Is(err, store.ErrExamMachineTestLive):
+		writeError(w, http.StatusConflict, "test_machine_live",
+			"Stop the live admin test machine on this exam before deleting it.")
+		return
 	case err != nil:
 		a.adminFail(w, err)
 		return
@@ -1163,6 +1186,10 @@ func (a *API) handleAdminRemoveExamMachine(w http.ResponseWriter, r *http.Reques
 	case errors.Is(err, store.ErrExamInUse):
 		writeError(w, http.StatusConflict, "exam_in_use",
 			"Machines are locked once candidates have enrolled in this exam.")
+		return
+	case errors.Is(err, store.ErrExamMachineTestLive):
+		writeError(w, http.StatusConflict, "test_machine_live",
+			"Stop the live admin test session on this machine before removing it.")
 		return
 	case err != nil:
 		a.adminFail(w, err)
@@ -1783,6 +1810,210 @@ func (a *API) handleAdminStopExamMachine(w http.ResponseWriter, r *http.Request)
 }
 
 // --------------------------------------------------------------------------
+// admin direct exam machine tests
+
+// presentAdminTestSession renders an admin-only test session the same way an
+// enrollment session is rendered for admins: expired rows are marked expired
+// and VPN key material is stripped.
+func (a *API) presentAdminTestSession(sess store.LabSession) store.LabSession {
+	now := time.Now().UTC()
+	if sess.Live() && !sess.ExpiresAt.After(now) {
+		sess.Status = "expired"
+	}
+	sess = a.presentLabSession(sess)
+	sess.VPNConf = ""
+	sess.VPNRelayConf = ""
+	sess.VPNRelayEndpoint = ""
+	sess.VPNRelayToken = ""
+	sess.VPNRelay = nil
+	sess.VPNHealth = nil
+	sess.Transport = ""
+	return sess
+}
+
+// adminTestOwnerID picks the user row that owns admin-only artifacts. Signed-in
+// administrators own their own; shared-token requests fall back to the primary
+// admin account.
+func (a *API) adminTestOwnerID(ctx context.Context, r *http.Request) (string, error) {
+	if user := userFrom(r); user != nil {
+		return user.ID, nil
+	}
+	return a.store.AdminOwnerID(ctx)
+}
+
+// handleAdminStartExamMachineTest boots any exam machine directly, without a
+// candidate enrollment, so operators can verify the exact student challenge.
+func (a *API) handleAdminStartExamMachineTest(w http.ResponseWriter, r *http.Request) {
+	examID := strings.TrimSpace(r.PathValue("id"))
+	machineID := strings.TrimSpace(r.PathValue("machineId"))
+	if !uuidPattern.MatchString(examID) || !uuidPattern.MatchString(machineID) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam or machine identifier.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	exam, err := a.store.ExamByID(ctx, examID)
+	if errors.Is(err, store.ErrExamNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Exam not found.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	var machine *store.ExamMachine
+	for i := range exam.Machines {
+		if exam.Machines[i].ID == machineID {
+			machine = &exam.Machines[i]
+			break
+		}
+	}
+	if machine == nil {
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	}
+
+	ownerID, err := a.adminTestOwnerID(ctx, r)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusForbidden, "admin_account_required",
+			"Sign in with an administrator account before launching test machines.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+
+	if err := a.examHostReady(ctx); err != nil {
+		a.writeExamHostError(w, err)
+		return
+	}
+	pool, _ := a.cfg.FlyPool(config.ProviderFlyPaid)
+
+	lab, err := a.store.ExamLabBySlug(ctx, machine.LabSlug)
+	if errors.Is(err, store.ErrExamLabNotFound) {
+		writeError(w, http.StatusUnprocessableEntity, "lab_not_runnable",
+			"This exam machine is not runnable right now.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+
+	session, err := a.store.LeaseAdminExamMachineSession(ctx, store.AdminExamLeaseInput{
+		ExamID:        exam.ID,
+		ExamMachineID: machine.ID,
+		UserID:        ownerID,
+		LabID:         lab.ID,
+		Slug:          lab.Slug,
+		Provider:      config.ProviderFlyPaid,
+		Region:        pool.Region,
+		TTL:           pool.TTL,
+	}, pool.Slots)
+	switch {
+	case errors.Is(err, store.ErrExamMachineNotFound):
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	case err != nil:
+		slog.Error("lease admin exam test", "exam", examID, "machine", machineID, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Could not reserve a lab slot.")
+		return
+	}
+
+	a.wakeLabWorkers()
+	if session.Status == "starting" && !session.Launched() {
+		a.launchSessionAsync(session, a.examLabImage(lab))
+	}
+
+	message := "Test machine reserved. Provisioning started."
+	switch session.Status {
+	case "queued":
+		message = "Test machine queued. It will provision as soon as a slot frees up."
+	case "running":
+		message = "Test machine is already running."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"session": a.presentAdminTestSession(session),
+		"message": message,
+	})
+}
+
+// handleAdminStopExamMachineTest destroys any live admin test session on one
+// exam machine and releases its slot immediately.
+func (a *API) handleAdminStopExamMachineTest(w http.ResponseWriter, r *http.Request) {
+	examID := strings.TrimSpace(r.PathValue("id"))
+	machineID := strings.TrimSpace(r.PathValue("machineId"))
+	if !uuidPattern.MatchString(examID) || !uuidPattern.MatchString(machineID) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid exam or machine identifier.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+	defer cancel()
+
+	exam, err := a.store.ExamByID(ctx, examID)
+	if errors.Is(err, store.ErrExamNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Exam not found.")
+		return
+	}
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	belongs := false
+	for _, machine := range exam.Machines {
+		if machine.ID == machineID {
+			belongs = true
+			break
+		}
+	}
+	if !belongs {
+		writeError(w, http.StatusNotFound, "machine_not_found", "Machine not found in this exam.")
+		return
+	}
+
+	sessions, err := a.store.AdminExamMachineLiveSessions(ctx, machineID)
+	if err != nil {
+		a.adminFail(w, err)
+		return
+	}
+	stopped := 0
+	for _, session := range sessions {
+		if !session.Live() {
+			continue
+		}
+		if err := a.destroySession(ctx, session); err != nil {
+			slog.Error("admin stop exam test machine",
+				"exam", examID, "machine", machineID, "session", session.ID, "err", err)
+			writeError(w, http.StatusBadGateway, "lab_stop_failed",
+				"Could not stop the test machine. It will still expire automatically.")
+			return
+		}
+		if err := a.store.CloseLabSession(ctx, session.ID, "stopped"); err != nil {
+			slog.Error("close admin exam test session", "session", session.ID, "err", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "Could not close the test session.")
+			return
+		}
+		stopped++
+	}
+	if stopped > 0 {
+		a.wakeLabWorkers()
+	}
+
+	message := "Test machine stopped."
+	if stopped == 0 {
+		message = "No test machine was running."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"stopped": stopped > 0,
+		"message": message,
+	})
+}
+
+// --------------------------------------------------------------------------
 // validation, parsing and report helpers
 
 type examDifferentiatorBody struct {
@@ -1829,19 +2060,19 @@ func validExamArtworkURL(raw string) bool {
 
 func validateExamInput(body examBody, defaultActive bool) (store.ExamInput, string) {
 	in := store.ExamInput{
-		Slug:             strings.ToLower(strings.TrimSpace(body.Slug)),
-		Title:            strings.TrimSpace(body.Title),
-		Tagline:          strings.TrimSpace(body.Tagline),
-		Description:      strings.TrimSpace(body.Description),
-		Code:             strings.ToUpper(strings.TrimSpace(body.Code)),
-		ArtworkURL:       strings.TrimSpace(body.ArtworkURL),
-		PrerequisitePath: strings.ToLower(strings.TrimSpace(body.PrerequisitePath)),
-		Audience:         strings.TrimSpace(body.Audience),
+		Slug:               strings.ToLower(strings.TrimSpace(body.Slug)),
+		Title:              strings.TrimSpace(body.Title),
+		Tagline:            strings.TrimSpace(body.Tagline),
+		Description:        strings.TrimSpace(body.Description),
+		Code:               strings.ToUpper(strings.TrimSpace(body.Code)),
+		ArtworkURL:         strings.TrimSpace(body.ArtworkURL),
+		PrerequisitePath:   strings.ToLower(strings.TrimSpace(body.PrerequisitePath)),
+		Audience:           strings.TrimSpace(body.Audience),
 		ReportTemplateName: strings.TrimSpace(body.ReportTemplateName),
 		ReportTemplateURL:  strings.TrimSpace(body.ReportTemplateURL),
-		PricePKR:         body.PricePKR,
-		DurationMinutes:  body.DurationMinutes,
-		IsActive:         defaultActive,
+		PricePKR:           body.PricePKR,
+		DurationMinutes:    body.DurationMinutes,
+		IsActive:           defaultActive,
 	}
 	if body.IsActive != nil {
 		in.IsActive = *body.IsActive
