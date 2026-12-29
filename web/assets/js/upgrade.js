@@ -1116,7 +1116,7 @@
     trustEl.setAttribute("aria-busy", "false");
     if (!user) {
       trustEl.innerHTML =
-        '<div class="card-head"><h2>Muhammad SAW Trust</h2><span>Sponsored seats</span></div>' +
+        '<div class="card-head"><h2>Prophet Muhammad SAW <small>(Rehmat ulil Alameen) Trust</small></h2><span>Sponsored seats</span></div>' +
         '<div class="upgrade-auth">' +
           '<span class="upgrade-auth-icon">' + S.icon("heart") + "</span>" +
           "<p>Charity seats for operators who cannot pay. Sign in to submit a short application; " +
@@ -1169,7 +1169,7 @@
       body = rejectedNote + trustFormHTML();
     }
     trustEl.innerHTML =
-      '<div class="card-head"><h2>Muhammad SAW Trust</h2><span>Sponsored · short application</span></div>' +
+      '<div class="card-head"><h2>Prophet Muhammad SAW <small>(Rehmat ulil Alameen) Trust</small></h2><span>Sponsored · short application</span></div>' +
       '<p class="trust-intro">Charity seats for operators who cannot pay. Approved applications grant plan ' +
         "access at no cost; there is no payment step.</p>" +
       body;
