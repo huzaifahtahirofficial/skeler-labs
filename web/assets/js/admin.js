@@ -139,6 +139,21 @@
   const examVouchersEl = document.querySelector("[data-admin-exam-vouchers]");
   const examVouchersCountEl = document.querySelector("[data-admin-exam-vouchers-count]");
   const examVoucherNewBtn = document.querySelector("[data-exam-voucher-new]");
+  const huntsListEl = document.querySelector("[data-admin-hunts]");
+  const huntsCountEl = document.querySelector("[data-admin-hunts-count]");
+  const huntNewBtn = document.querySelector("[data-hunt-new]");
+  const huntFormEl = document.querySelector("[data-hunt-form]");
+  const huntFormModeEl = document.querySelector("[data-hunt-form-mode]");
+  const huntFormTitleEl = document.querySelector("[data-hunt-form-title]");
+  const huntFormMsgEl = document.querySelector("[data-hunt-form-msg]");
+  const huntSaveBtn = document.querySelector("[data-hunt-save]");
+  const huntLabSelect = document.querySelector("[data-hunt-lab-select]");
+  const huntSeatsEl = document.querySelector("[data-admin-hunt-seats]");
+  const huntSeatsCountEl = document.querySelector("[data-admin-hunt-seats-count]");
+  const huntSeatsRefreshBtn = document.querySelector("[data-hunt-seats-refresh]");
+  const trustListEl = document.querySelector("[data-admin-trust]");
+  const trustCountEl = document.querySelector("[data-admin-trust-count]");
+  const trustRefreshBtn = document.querySelector("[data-trust-refresh]");
 
   if (lockEl) lockEl.innerHTML = S.icon("lock");
   if (searchIconEl) searchIconEl.innerHTML = S.icon("search");
@@ -165,6 +180,13 @@
     examEditId: "",
     examLoaded: false,
     examLabsLoaded: false,
+    hunts: [],
+    huntSeats: [],
+    huntShots: {},
+    huntLoaded: false,
+    huntEditId: "",
+    trustApps: [],
+    trustLoaded: false,
     users: [],
     plans: [],
     subs: [],
@@ -278,7 +300,7 @@
 
   /* ------------------------------------------------------------- sub-pages */
 
-  const VIEWS = ["overview", "labs", "plans", "subscriptions", "billing", "exams", "vouchers", "users", "avatars", "ranks", "paths", "slider", "universities", "onboarding", "community"];
+  const VIEWS = ["overview", "labs", "plans", "subscriptions", "billing", "exams", "vouchers", "hunts", "trust", "users", "avatars", "ranks", "paths", "slider", "universities", "onboarding", "community"];
   const TAB_ICONS = {
     overview: "grid",
     labs: "layers",
@@ -287,6 +309,8 @@
     billing: "receipt",
     exams: "flag",
     vouchers: "badge",
+    hunts: "flame",
+    trust: "heart",
     users: "users",
     avatars: "fingerprint",
     ranks: "shield",
@@ -304,6 +328,8 @@
     billing: "Billing",
     exams: "Exams",
     vouchers: "Exam vouchers",
+    hunts: "Machine Hunts",
+    trust: "Trust",
     users: "Accounts",
     avatars: "Avatars",
     ranks: "Ranks",
@@ -375,6 +401,8 @@
     if (name === "billing" && !state.billingLoaded) loadBilling();
     if (name === "exams" && !state.examLoaded) loadExams();
     if (name === "vouchers" && !state.examLoaded) loadExams();
+    if (name === "hunts" && !state.huntLoaded) loadHunts();
+    if (name === "trust" && !state.trustLoaded) loadTrust();
     if (name === "ranks" && !state.ranksLoaded) loadRanks();
     if (name === "paths" && !state.pathsLoaded) loadPathsAdmin();
     if (name === "slider" && !state.pathsLoaded) loadPathsAdmin();
@@ -416,7 +444,7 @@
       writeToken(token);
       gateInput.value = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams()]);
+      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams(), loadHunts(), loadTrust()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";
@@ -496,6 +524,18 @@
       : liveExamVouchers
         ? liveExamVouchers + " live"
         : S.formatCount(state.examVouchers.length));
+    const pendingHuntSeats = state.huntSeats.filter(function (seat) { return seat.status === "pending"; }).length;
+    setTabCount("hunts", !state.huntLoaded && !state.hunts.length
+      ? "—"
+      : pendingHuntSeats
+        ? pendingHuntSeats + " pending"
+        : S.formatCount(state.hunts.length));
+    const pendingTrust = state.trustApps.filter(function (app) { return app.status === "pending"; }).length;
+    setTabCount("trust", !state.trustLoaded && !state.trustApps.length
+      ? "—"
+      : pendingTrust
+        ? pendingTrust + " pending"
+        : S.formatCount(state.trustApps.length));
     setTabCount("users", S.formatCount(state.users.length));
     setTabCount("avatars", S.formatCount(state.avatars.length));
     const customRanks = state.ranks.filter(function (rank) { return !!rank.iconUrl; }).length;
@@ -2482,7 +2522,7 @@
   refreshBtn.addEventListener("click", async function () {
     refreshBtn.disabled = true;
     try {
-      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams()]);
+      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams(), loadHunts(), loadTrust()]);
       S.toast("Admin data reloaded.", "ok");
     } finally {
       refreshBtn.disabled = false;
@@ -5129,7 +5169,8 @@
               S.escape(plan.tagline || "No tagline set.") +
             "</p>" +
             '<div class="plan-admin-price"><strong>' + S.escape(price.price) + "</strong>" +
-              "<span>" + S.escape(price.period) + " · " + plan.periodDays + "-day period</span></div>" +
+              "<span>" + S.escape(price.period) + " · " + S.escape(price.pkr) +
+              " · " + plan.periodDays + "-day period</span></div>" +
             '<div class="plan-admin-pay">' +
               "<span>Till <strong>" + S.escape(plan.paymentTill || "not set") + "</strong></span>" +
               "<span>" + (plan.paymentQr ? "QR attached" : "No QR") + "</span>" +
@@ -5177,6 +5218,7 @@
           '<div class="field-row">' +
             inputField("name", "Name", plan.name, 'maxlength="80"') +
             inputField("pricePkr", "Price (PKR)", plan.pricePkr, 'type="number" min="0" max="10000000" step="50"') +
+            inputField("priceUsd", "Price (USD)", plan.priceUsd, 'type="number" min="0" max="1000000" step="1"') +
           "</div>" +
           inputField("tagline", "Tagline", plan.tagline, 'maxlength="240" placeholder="Short line under the plan name"') +
           '<div class="field-row">' +
@@ -5236,6 +5278,7 @@
         name: fieldValue(form, "name").trim(),
         tagline: fieldValue(form, "tagline").trim(),
         pricePkr: parseInt(fieldValue(form, "pricePkr"), 10),
+        priceUsd: parseInt(fieldValue(form, "priceUsd"), 10),
         periodDays: parseInt(fieldValue(form, "periodDays"), 10),
         paymentTill: fieldValue(form, "paymentTill").trim(),
         paymentQr: fieldValue(form, "paymentQr").trim(),
@@ -5249,6 +5292,10 @@
       }
       if (!isFinite(payload.pricePkr) || payload.pricePkr < 0) {
         setMsg(msg, "Enter a price of 0 PKR or more.", "bad");
+        return;
+      }
+      if (!isFinite(payload.priceUsd) || payload.priceUsd < 0) {
+        setMsg(msg, "Enter a price of 0 USD or more.", "bad");
         return;
       }
       if (!isFinite(payload.periodDays) || payload.periodDays < 1 || payload.periodDays > 365) {
@@ -6982,6 +7029,600 @@
     });
   }
 
+  /* ------------------------------------------------------- machine hunts */
+
+  function huntById(id) {
+    return state.hunts.filter(function (item) { return item.id === id; })[0];
+  }
+
+  function huntSeatById(id) {
+    return state.huntSeats.filter(function (item) { return item.id === id; })[0];
+  }
+
+  function trustAppById(id) {
+    return state.trustApps.filter(function (item) { return item.id === id; })[0];
+  }
+
+  function populateHuntLabSelect(selected) {
+    if (!huntLabSelect) return;
+    const options = ['<option value="">Select a lab…</option>'];
+    const labs = (state.labs || []).slice().sort(function (a, b) {
+      return String(a.title || a.slug).localeCompare(String(b.title || b.slug));
+    });
+    labs.forEach(function (lab) {
+      options.push('<option value="' + S.escape(lab.slug) + '">' + S.escape(lab.title || lab.slug) +
+        " · " + S.escape(lab.slug) + "</option>");
+    });
+    if (selected && !labs.some(function (lab) { return lab.slug === selected; })) {
+      options.push('<option value="' + S.escape(selected) + '">' + S.escape(selected) + " (missing)</option>");
+    }
+    huntLabSelect.innerHTML = options.join("");
+    huntLabSelect.value = selected || "";
+  }
+
+  function renderAdminHunts() {
+    if (!huntsListEl) return;
+    const pending = state.huntSeats.filter(function (seat) { return seat.status === "pending"; }).length;
+    if (huntsCountEl) {
+      huntsCountEl.textContent = state.hunts.length
+        ? state.hunts.length + " " + S.plural(state.hunts.length, "event") +
+          (pending ? " · " + pending + " pending" : "")
+        : "No events";
+    }
+    if (!state.hunts.length) {
+      huntsListEl.innerHTML = '<p class="admin-empty">No hunt events yet. Create the first one with "New hunt event".</p>';
+      return;
+    }
+    huntsListEl.innerHTML = state.hunts.map(function (item) {
+      const meta = [
+        item.labSlug + (item.labTitle ? " · " + item.labTitle : ""),
+        S.dualMoney(item.priceUsd, item.pricePkr),
+        examDurationLabel(item.durationMinutes),
+      ];
+      return (
+        '<article class="path-admin-item' + (item.isActive ? "" : " is-retired") + '">' +
+          '<span class="path-admin-thumb">' + S.icon("flame") + "</span>" +
+          '<div class="path-admin-copy">' +
+            "<strong>" + S.escape(item.title) + "</strong>" +
+            '<span class="path-admin-meta">' + S.escape(meta.join(" · ")) + "</span>" +
+            (item.tagline ? '<span class="path-admin-desc">' + S.escape(item.tagline) + "</span>" : "") +
+          "</div>" +
+          '<div class="path-admin-actions">' +
+            '<span class="admin-status ' + (item.isActive ? "is-live" : "is-muted") + '">' +
+              (item.isActive ? "Open" : "Closed") + "</span>" +
+            '<button class="btn btn-sm" type="button" data-hunt-edit data-id="' +
+              S.escape(item.id) + '">Edit</button>' +
+            '<button class="btn btn-sm btn-danger" type="button" data-hunt-delete data-id="' +
+              S.escape(item.id) + '">Delete</button>' +
+          "</div>" +
+        "</article>"
+      );
+    }).join("");
+  }
+
+  function openHuntForm(event) {
+    if (!huntFormEl) return;
+    state.huntEditId = event ? event.id : "";
+    huntFormEl.hidden = false;
+    if (huntFormModeEl) huntFormModeEl.textContent = event ? "Edit hunt event" : "New hunt event";
+    if (huntFormTitleEl) huntFormTitleEl.textContent = event ? event.title : "Create a hunt event";
+    populateHuntLabSelect(event ? event.labSlug : "");
+    huntFormEl.querySelector('[name="title"]').value = event ? event.title : "";
+    huntFormEl.querySelector('[name="pricePkr"]').value = event ? String(event.pricePkr) : "500";
+    huntFormEl.querySelector('[name="priceUsd"]').value = event ? String(event.priceUsd) : "5";
+    huntFormEl.querySelector('[name="durationMinutes"]').value = event ? String(event.durationMinutes) : "120";
+    huntFormEl.querySelector('[name="isActive"]').value = event ? (event.isActive ? "true" : "false") : "true";
+    huntFormEl.querySelector('[name="tagline"]').value = event ? (event.tagline || "") : "";
+    huntFormEl.querySelector('[name="description"]').value = event ? (event.description || "") : "";
+    if (huntSaveBtn) huntSaveBtn.textContent = event ? "Save changes" : "Create hunt";
+    setMsg(huntFormMsgEl, "", "");
+    if (huntFormEl.scrollIntoView) {
+      huntFormEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    const first = huntFormEl.querySelector('[name="title"]');
+    if (first) first.focus();
+  }
+
+  function closeHuntForm() {
+    if (!huntFormEl) return;
+    huntFormEl.hidden = true;
+    state.huntEditId = "";
+    setMsg(huntFormMsgEl, "", "");
+  }
+
+  async function deleteHunt(id) {
+    const event = huntById(id);
+    if (!event) return;
+    const ok = await confirmDialog({
+      title: "Delete this hunt event?",
+      body: "<strong>" + S.escape(event.title) + "</strong> will be removed from the upgrade page. " +
+        "Events with bookings cannot be deleted — close them instead.",
+      confirm: "Delete event",
+    });
+    if (!ok) return;
+    try {
+      await adminApi("/api/admin/hunts/" + encodeURIComponent(id), { method: "DELETE" });
+      S.toast("Hunt event deleted.", "ok");
+      if (state.huntEditId === id) closeHuntForm();
+      await loadHunts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not delete the hunt event.", "warn");
+    }
+  }
+
+  function fetchHuntReceipt(id) {
+    if (state.huntShots[id]) return Promise.resolve(state.huntShots[id]);
+    const headers = new Headers();
+    headers.set("X-Client-Id", S.clientId());
+    const token = state.token || S.authToken();
+    if (token) headers.set("Authorization", "Bearer " + token);
+    return fetch(S.apiBase + "/api/admin/hunt-seats/" + encodeURIComponent(id) + "/receipt", {
+      headers: headers,
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error("Receipt unavailable or deleted.");
+        return res.blob();
+      })
+      .then(function (blob) {
+        const url = URL.createObjectURL(blob);
+        state.huntShots[id] = url;
+        return url;
+      });
+  }
+
+  function huntSeatRow(seat) {
+    const pending = seat.status === "pending";
+    const tags = [
+      seat.eventTitle || "Hunt",
+      seat.labSlug,
+      S.dualMoney(seat.amountUsd, seat.amountPkr),
+      methodLabel(seat.method),
+      S.timeAgo(seat.createdAt),
+    ];
+    if (seat.solved) tags.push("Solved");
+    return (
+      '<article class="upgrade-queue-item">' +
+        '<div class="upgrade-queue-shot" data-hunt-shot="' + S.escape(seat.id) + '">' +
+          (seat.purgedAt
+            ? "<span>Shot deleted</span>"
+            : (seat.hasReceipt
+              ? '<span data-hunt-shot-img="' + S.escape(seat.id) + '">' + S.icon("receipt") + "</span>"
+              : "<span>No receipt</span>")) +
+        "</div>" +
+        '<div class="upgrade-queue-body">' +
+          '<div class="upgrade-queue-head">' +
+            '<div class="upgrade-queue-who">' +
+              "<strong>" + S.escape(seat.handle || seat.email || "candidate") + "</strong>" +
+              "<span>" + S.escape(seat.email || "") + "</span>" +
+            "</div>" +
+            proofStatus(seat.status) +
+          "</div>" +
+          '<div class="upgrade-queue-tags">' +
+            tags.map(function (tag) {
+              return '<span class="upgrade-queue-tag">' + S.escape(String(tag)) + "</span>";
+            }).join("") +
+          "</div>" +
+          (seat.reference ? '<p class="upgrade-queue-note">Ref <code>' + S.escape(seat.reference) + "</code></p>" : "") +
+          (seat.note ? '<p class="upgrade-queue-note">' + S.escape(seat.note) + "</p>" : "") +
+          (seat.reviewNote ? '<p class="upgrade-queue-note">Review: ' + S.escape(seat.reviewNote) + "</p>" : "") +
+          (seat.certificateCode
+            ? '<div class="upgrade-queue-codes"><code>' + S.escape(seat.certificateCode) + "</code></div>"
+            : "") +
+          (seat.purgedAt
+            ? '<p class="upgrade-queue-note">Receipt deleted ' + S.escape(S.shortDate(seat.purgedAt)) +
+              " · retention 3 business days.</p>"
+            : "") +
+          '<div class="upgrade-queue-actions">' +
+            (pending
+              ? '<button class="btn btn-sm btn-primary" type="button" data-hunt-seat-approve data-id="' +
+                  S.escape(seat.id) + '">Approve</button>' +
+                '<button class="btn btn-sm btn-danger" type="button" data-hunt-seat-reject data-id="' +
+                  S.escape(seat.id) + '">Reject</button>'
+              : "") +
+            (seat.hasReceipt && !seat.purgedAt
+              ? '<button class="btn btn-sm btn-ghost" type="button" data-hunt-seat-view data-id="' +
+                  S.escape(seat.id) + '">View screenshot</button>'
+              : "") +
+          "</div>" +
+        "</div>" +
+      "</article>"
+    );
+  }
+
+  function renderHuntSeats() {
+    if (!huntSeatsEl) return;
+    const pending = state.huntSeats.filter(function (seat) { return seat.status === "pending"; }).length;
+    if (huntSeatsCountEl) {
+      huntSeatsCountEl.textContent = state.huntSeats.length
+        ? pending + " pending · " + state.huntSeats.length + " total"
+        : "Queue clear";
+    }
+    if (!state.huntSeats.length) {
+      huntSeatsEl.innerHTML = '<p class="muted">No hunt seats yet. Bookings from the upgrade page land here.</p>';
+      return;
+    }
+    huntSeatsEl.innerHTML = state.huntSeats.map(huntSeatRow).join("");
+    huntSeatsEl.querySelectorAll("[data-hunt-shot-img]").forEach(function (host) {
+      const id = host.getAttribute("data-hunt-shot-img");
+      fetchHuntReceipt(id)
+        .then(function (url) {
+          host.innerHTML = '<img src="' + url + '" alt="" loading="lazy" decoding="async">';
+        })
+        .catch(function () {
+          host.innerHTML = S.icon("receipt");
+        });
+    });
+  }
+
+  async function loadHunts() {
+    try {
+      const results = await Promise.all([
+        adminApi("/api/admin/hunts"),
+        adminApi("/api/admin/hunt-seats"),
+      ]);
+      state.hunts = results[0].items || [];
+      state.huntSeats = results[1].items || [];
+      state.huntLoaded = true;
+      renderAdminHunts();
+      renderHuntSeats();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      if (huntsListEl) {
+        huntsListEl.innerHTML = '<p class="admin-empty">Could not load hunt events. ' +
+          S.escape((err && err.message) || "") + "</p>";
+      }
+      if (huntSeatsEl) {
+        huntSeatsEl.innerHTML = '<p class="muted">Could not load hunt seats.</p>';
+      }
+    }
+  }
+
+  async function approveHuntSeat(seat, button) {
+    const ok = await confirmDialog({
+      title: "Approve this hunt seat?",
+      body: "Confirm the <strong>" + S.escape(S.dualMoney(seat.amountUsd, seat.amountPkr)) +
+        "</strong> payment for <strong>" + S.escape(seat.email || seat.handle || "candidate") +
+        "</strong> on <strong>" + S.escape(seat.eventTitle || "this hunt") +
+        "</strong>. Approval issues the certificate code and unlocks the lab for the hunt window.",
+      confirm: "Approve seat",
+    });
+    if (!ok) return;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Working…";
+    }
+    try {
+      const data = await adminApi("/api/admin/hunt-seats/" + encodeURIComponent(seat.id) + "/approve", {
+        method: "POST",
+      });
+      S.toast((data && data.message) || "Hunt seat approved.", "ok");
+      await loadHunts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not approve the hunt seat.", "warn");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Approve";
+      }
+    }
+  }
+
+  async function rejectHuntSeat(seat) {
+    const note = window.prompt("Reason for rejecting this hunt seat? (optional)", "");
+    if (note === null) return;
+    try {
+      const data = await adminApi("/api/admin/hunt-seats/" + encodeURIComponent(seat.id) + "/reject", {
+        method: "POST",
+        body: JSON.stringify({ note: note }),
+      });
+      S.toast((data && data.message) || "Hunt seat rejected.", "ok");
+      await loadHunts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not reject the hunt seat.", "warn");
+    }
+  }
+
+  async function openHuntShot(seat) {
+    if (!seat || seat.purgedAt) return;
+    try {
+      const url = await fetchHuntReceipt(seat.id);
+      S.openDialog(
+        '<div class="modal-head"><div><div class="eyebrow">Hunt receipt <span class="slash">/</span> Screenshot</div>' +
+          "<h3>" + S.escape(seat.eventTitle || "Hunt seat") + "</h3></div></div>" +
+        '<div class="upgrade-shot-full"><img src="' + url + '" alt="Hunt payment receipt screenshot"></div>',
+        { wide: true }
+      );
+    } catch (err) {
+      S.toast((err && err.message) || "Receipt unavailable.", "warn");
+    }
+  }
+
+  /* ---------------------------------------------------- Muhammad SAW Trust */
+
+  function trustRow(app) {
+    const pending = app.status === "pending";
+    const tier = app.grantedTier || "pro";
+    const tierClass = tier === "advance" ? "is-advance" : tier === "squad" ? "is-squad" : "is-pro";
+    const tags = [
+      '<span class="upgrade-queue-tag">' + S.escape(S.timeAgo(app.createdAt)) + "</span>",
+    ];
+    if (!pending) {
+      tags.unshift(
+        '<span class="upgrade-queue-tag ' + tierClass + '">' + upgradeTierLabel(tier) + "</span>",
+        '<span class="upgrade-queue-tag">' + app.grantedMonths + " " +
+          S.plural(app.grantedMonths, "month") + "</span>"
+      );
+    }
+    if (app.country) {
+      tags.push('<span class="upgrade-queue-tag">' + S.escape(app.country) + "</span>");
+    }
+    return (
+      '<article class="upgrade-queue-item is-solo">' +
+        '<div class="upgrade-queue-body">' +
+          '<div class="upgrade-queue-head">' +
+            '<div class="upgrade-queue-who">' +
+              "<strong>" + S.escape(app.fullName || app.email || "applicant") + "</strong>" +
+              "<span>" + S.escape(app.email || "") + (app.handle ? " · " + S.escape(app.handle) : "") + "</span>" +
+            "</div>" +
+            proofStatus(app.status) +
+          "</div>" +
+          '<div class="upgrade-queue-tags">' + tags.join("") + "</div>" +
+          (app.reason ? '<p class="upgrade-queue-note">' + S.escape(app.reason) + "</p>" : "") +
+          (app.reviewNote ? '<p class="upgrade-queue-note">Review: ' + S.escape(app.reviewNote) + "</p>" : "") +
+          (pending
+            ? '<div class="trust-review-row">' +
+                '<label class="field trust-review-field"><span class="field-label">Tier</span>' +
+                  '<select data-trust-tier><option value="pro">Pro</option>' +
+                    '<option value="squad">Squad</option>' +
+                    '<option value="advance">Advance Labs</option></select></label>' +
+                '<label class="field trust-review-field"><span class="field-label">Months</span>' +
+                  '<input type="number" min="1" max="12" step="1" value="1" data-trust-months></label>' +
+                '<div class="upgrade-queue-actions">' +
+                  '<button class="btn btn-sm btn-primary" type="button" data-trust-approve data-id="' +
+                    S.escape(app.id) + '">Approve</button>' +
+                  '<button class="btn btn-sm btn-danger" type="button" data-trust-reject data-id="' +
+                    S.escape(app.id) + '">Reject</button>' +
+                "</div>" +
+              "</div>"
+            : "") +
+        "</div>" +
+      "</article>"
+    );
+  }
+
+  function renderTrust() {
+    if (!trustListEl) return;
+    const pending = state.trustApps.filter(function (app) { return app.status === "pending"; }).length;
+    if (trustCountEl) {
+      trustCountEl.textContent = state.trustApps.length
+        ? pending + " pending · " + state.trustApps.length + " total"
+        : "No applications";
+    }
+    if (!state.trustApps.length) {
+      trustListEl.innerHTML = '<p class="muted">No sponsored seat applications yet. Applications from the upgrade page land here.</p>';
+      return;
+    }
+    trustListEl.innerHTML = state.trustApps.map(trustRow).join("");
+  }
+
+  async function loadTrust() {
+    try {
+      const data = await adminApi("/api/admin/trust-applications");
+      state.trustApps = data.items || [];
+      state.trustLoaded = true;
+      renderTrust();
+      updateTabCounts();
+    } catch (err) {
+      if (authExpired(err)) return;
+      if (trustListEl) {
+        trustListEl.innerHTML = '<p class="muted">Could not load trust applications. ' +
+          S.escape((err && err.message) || "") + "</p>";
+      }
+    }
+  }
+
+  async function approveTrustApp(app, button) {
+    const row = button ? button.closest(".upgrade-queue-item") : null;
+    const tierEl = row ? row.querySelector("[data-trust-tier]") : null;
+    const monthsEl = row ? row.querySelector("[data-trust-months]") : null;
+    const tier = tierEl ? tierEl.value : "pro";
+    const months = parseInt(monthsEl && monthsEl.value, 10);
+    if (!Number.isFinite(months) || months < 1 || months > 12) {
+      S.toast("Grant between 1 and 12 months.", "warn");
+      return;
+    }
+    const ok = await confirmDialog({
+      title: "Approve this sponsored seat?",
+      body: "Grant <strong>" + months + " " + S.plural(months, "month") + "</strong> of <strong>" +
+        upgradeTierLabel(tier) + "</strong> to <strong>" +
+        S.escape(app.fullName || app.email || "this applicant") + "</strong> immediately. No payment proof is required.",
+      confirm: "Approve and grant",
+    });
+    if (!ok) return;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Working…";
+    }
+    try {
+      const data = await adminApi("/api/admin/trust-applications/" + encodeURIComponent(app.id) + "/approve", {
+        method: "POST",
+        body: JSON.stringify({ tier: tier, months: months }),
+      });
+      S.toast((data && data.message) || "Sponsored seat approved.", "ok");
+      await loadTrust();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not approve the application.", "warn");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Approve";
+      }
+    }
+  }
+
+  async function rejectTrustApp(app) {
+    const note = window.prompt("Reason for rejecting this application? (optional)", "");
+    if (note === null) return;
+    try {
+      const data = await adminApi("/api/admin/trust-applications/" + encodeURIComponent(app.id) + "/reject", {
+        method: "POST",
+        body: JSON.stringify({ note: note }),
+      });
+      S.toast((data && data.message) || "Application rejected.", "ok");
+      await loadTrust();
+    } catch (err) {
+      if (authExpired(err)) return;
+      S.toast((err && err.message) || "Could not reject the application.", "warn");
+    }
+  }
+
+  if (huntNewBtn) {
+    huntNewBtn.addEventListener("click", function () { openHuntForm(null); });
+  }
+  document.querySelectorAll("[data-hunt-cancel]").forEach(function (btn) {
+    btn.addEventListener("click", closeHuntForm);
+  });
+
+  if (huntFormEl) {
+    huntFormEl.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const payload = {
+        title: fieldValue(huntFormEl, "title").trim(),
+        labSlug: fieldValue(huntFormEl, "labSlug").trim(),
+        tagline: fieldValue(huntFormEl, "tagline").trim(),
+        description: fieldValue(huntFormEl, "description").trim(),
+        pricePkr: parseInt(fieldValue(huntFormEl, "pricePkr"), 10),
+        priceUsd: parseInt(fieldValue(huntFormEl, "priceUsd"), 10),
+        durationMinutes: parseInt(fieldValue(huntFormEl, "durationMinutes"), 10),
+        isActive: fieldValue(huntFormEl, "isActive") !== "false",
+      };
+      if (payload.title.length < 2 || payload.title.length > 120) {
+        setMsg(huntFormMsgEl, "Title must be between 2 and 120 characters.", "bad");
+        return;
+      }
+      if (!payload.labSlug) {
+        setMsg(huntFormMsgEl, "Choose the lab that this hunt runs on.", "bad");
+        return;
+      }
+      if (!Number.isFinite(payload.pricePkr) || payload.pricePkr < 0) {
+        setMsg(huntFormMsgEl, "Enter a PKR price of 0 or more.", "bad");
+        return;
+      }
+      if (!Number.isFinite(payload.priceUsd) || payload.priceUsd < 0) {
+        setMsg(huntFormMsgEl, "Enter a USD price of 0 or more.", "bad");
+        return;
+      }
+      if (!Number.isFinite(payload.durationMinutes) || payload.durationMinutes < 15 || payload.durationMinutes > 480) {
+        setMsg(huntFormMsgEl, "The hunt window must be between 15 and 480 minutes.", "bad");
+        return;
+      }
+      const editingId = state.huntEditId;
+      if (huntSaveBtn) huntSaveBtn.disabled = true;
+      setMsg(huntFormMsgEl, "Saving…", "");
+      try {
+        if (editingId) {
+          await adminApi("/api/admin/hunts/" + encodeURIComponent(editingId), {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await adminApi("/api/admin/hunts", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+        }
+        closeHuntForm();
+        S.toast(editingId ? "Hunt event updated." : "Hunt event created.", "ok");
+        await loadHunts();
+      } catch (err) {
+        if (authExpired(err)) return;
+        setMsg(huntFormMsgEl, (err && err.message) || "Could not save the hunt event.", "bad");
+      } finally {
+        if (huntSaveBtn) huntSaveBtn.disabled = false;
+      }
+    });
+  }
+
+  if (huntsListEl) {
+    huntsListEl.addEventListener("click", function (event) {
+      const editBtn = event.target.closest("[data-hunt-edit]");
+      if (editBtn) {
+        const item = huntById(editBtn.getAttribute("data-id") || "");
+        if (item) openHuntForm(item);
+        return;
+      }
+      const deleteBtn = event.target.closest("[data-hunt-delete]");
+      if (deleteBtn) {
+        deleteHunt(deleteBtn.getAttribute("data-id") || "");
+      }
+    });
+  }
+
+  if (huntSeatsEl) {
+    huntSeatsEl.addEventListener("click", function (event) {
+      const approveBtn = event.target.closest("[data-hunt-seat-approve]");
+      if (approveBtn && !approveBtn.disabled) {
+        const seat = huntSeatById(approveBtn.getAttribute("data-id") || "");
+        if (seat) approveHuntSeat(seat, approveBtn);
+        return;
+      }
+      const rejectBtn = event.target.closest("[data-hunt-seat-reject]");
+      if (rejectBtn) {
+        const seat = huntSeatById(rejectBtn.getAttribute("data-id") || "");
+        if (seat) rejectHuntSeat(seat);
+        return;
+      }
+      const viewBtn = event.target.closest("[data-hunt-seat-view]");
+      if (viewBtn) {
+        const seat = huntSeatById(viewBtn.getAttribute("data-id") || "");
+        if (seat) openHuntShot(seat);
+      }
+    });
+  }
+
+  if (huntSeatsRefreshBtn) {
+    huntSeatsRefreshBtn.addEventListener("click", async function () {
+      huntSeatsRefreshBtn.disabled = true;
+      try {
+        await loadHunts();
+        S.toast("Hunt queue refreshed.", "ok");
+      } finally {
+        huntSeatsRefreshBtn.disabled = false;
+      }
+    });
+  }
+
+  if (trustListEl) {
+    trustListEl.addEventListener("click", function (event) {
+      const approveBtn = event.target.closest("[data-trust-approve]");
+      if (approveBtn && !approveBtn.disabled) {
+        const app = trustAppById(approveBtn.getAttribute("data-id") || "");
+        if (app) approveTrustApp(app, approveBtn);
+        return;
+      }
+      const rejectBtn = event.target.closest("[data-trust-reject]");
+      if (rejectBtn) {
+        const app = trustAppById(rejectBtn.getAttribute("data-id") || "");
+        if (app) rejectTrustApp(app);
+      }
+    });
+  }
+
+  if (trustRefreshBtn) {
+    trustRefreshBtn.addEventListener("click", async function () {
+      trustRefreshBtn.disabled = true;
+      try {
+        await loadTrust();
+        S.toast("Trust applications refreshed.", "ok");
+      } finally {
+        trustRefreshBtn.disabled = false;
+      }
+    });
+  }
+
   /* ---------------------------------------------------------------- startup */
 
   async function boot() {
@@ -6989,7 +7630,7 @@
     if (S.isAdmin()) {
       state.token = "";
       showApp();
-      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams()]);
+      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams(), loadHunts(), loadTrust()]);
       setView(viewFromHash());
       return;
     }
@@ -7003,7 +7644,7 @@
     try {
       await adminApi("/api/admin/session");
       showApp();
-      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams()]);
+      await Promise.all([load(), loadUsers(), loadAvatars(), loadPlans(), loadSubscriptions(), loadBilling(), loadSettings(), loadRanks(), loadOnboarding(), loadPathsAdmin(), loadUniversitiesAdmin(), loadCommunity(), loadExams(), loadHunts(), loadTrust()]);
       setView(viewFromHash());
     } catch (err) {
       state.token = "";

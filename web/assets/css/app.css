@@ -5924,6 +5924,18 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   background: var(--bg);
 }
 
+.upgrade-queue-item.is-solo { grid-template-columns: minmax(0, 1fr); }
+
+.trust-review-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.trust-review-field { flex: 0 1 128px; min-width: 96px; }
+.trust-review-row .upgrade-queue-actions { margin-top: 0; }
+
 .upgrade-queue-shot {
   position: relative;
   overflow: hidden;
@@ -5966,6 +5978,101 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 .history-invites { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
 .history-invites .upgrade-queue-codes { margin-top: 10px; }
+
+/* ---------------------------------------------------------- machine hunt */
+
+.hunt-card,
+.trust-card { padding: 0; }
+
+.hunt-list { display: flex; flex-direction: column; }
+
+.hunt-item {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.hunt-item:last-child { border-bottom: 0; }
+.hunt-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.hunt-top h3 { margin-top: 2px; color: var(--white); font-family: var(--font-display); font-size: 16px; font-weight: 600; }
+
+.hunt-price {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 1px solid var(--red-line);
+  border-radius: 4px;
+  background: var(--red-soft);
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.hunt-tagline { color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+.hunt-desc { color: var(--muted-2); font-size: 10.5px; line-height: 1.55; }
+
+.hunt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.hunt-meta span { display: inline-flex; align-items: center; gap: 5px; }
+.hunt-meta svg { width: 11px; height: 11px; color: var(--red-bright); }
+.hunt-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+
+.hunt-item .upgrade-auth { padding: 10px 0 0; }
+
+.hunt-book-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 2px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.hunt-book-form .proof-policy { margin: 0; }
+.hunt-book-form .discount-entry,
+.hunt-cert .discount-entry { display: flex; gap: 8px; }
+.hunt-book-form .discount-entry input,
+.hunt-cert .discount-entry input { flex: 1; min-width: 0; }
+.hunt-book-form input[type="file"] { padding: 9px 10px; font-size: 11px; cursor: pointer; }
+
+.hunt-seats-block { border-top: 1px solid var(--line); }
+.hunt-seat-actions { display: flex; flex-wrap: wrap; gap: 7px; margin: 9px 0 4px; }
+
+.hunt-cert { padding: 16px 18px; border-top: 1px solid var(--line); }
+.hunt-cert .field { margin: 0; }
+
+.cert-result {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-2);
+}
+
+.cert-result .proof-top code {
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.cert-result .proof-meta { margin-top: 6px; }
+
+.trust-intro { padding: 14px 18px 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.trust-form { margin-top: 14px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+.trust-card .upgrade-auth { padding: 16px 18px 18px; }
 
 @media (max-width: 720px) {
   .upgrade-queue-item { grid-template-columns: 96px minmax(0, 1fr); }

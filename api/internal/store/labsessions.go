@@ -66,6 +66,11 @@ type LabSession struct {
 	ExpiresAt        time.Time  `json:"expiresAt"`
 	EndedAt          *time.Time `json:"endedAt,omitempty"`
 	LaunchClaimedAt  *time.Time `json:"-"`
+	// Priority ranks queued sessions; higher values are promoted first.
+	Priority int `json:"-"`
+	// TTLSeconds is the lifetime requested at lease time. It lets an event
+	// seat run a longer window than the pool default without changing the pool.
+	TTLSeconds int `json:"-"`
 }
 
 // VPNRelayPayload is the player-facing WireGuard-over-TCP relay fallback for a
@@ -119,6 +124,8 @@ type LabSessionInput struct {
 	Provider string
 	Region   string
 	TTL      time.Duration
+	// Priority jumps the queue for paid plans and event seats.
+	Priority bool
 }
 
 const labSessionColumns = `
@@ -129,7 +136,8 @@ const labSessionColumns = `
     coalesce(s.vpn_relay_conf, ''), coalesce(s.vpn_relay_endpoint, ''), coalesce(s.vpn_relay_token, ''),
     coalesce(s.flag_sha256, ''), coalesce(s.flag2_sha256, ''), s.region, s.queue_position, coalesce(s.error, ''),
     s.created_at, s.started_at, s.expires_at, s.ended_at, s.launch_claimed_at,
-    coalesce(s.exam_enrollment_id::text, ''), coalesce(s.exam_machine_id::text, '')`
+    coalesce(s.exam_enrollment_id::text, ''), coalesce(s.exam_machine_id::text, ''),
+    coalesce(s.priority, 0), coalesce(s.ttl_seconds, 0)`
 
 func scanLabSession(row scanner) (LabSession, error) {
 	var s LabSession
@@ -142,6 +150,7 @@ func scanLabSession(row scanner) (LabSession, error) {
 		&s.FlagSHA256, &s.Flag2SHA256, &s.Region, &s.QueuePosition, &s.Error,
 		&s.CreatedAt, &s.StartedAt, &s.ExpiresAt, &s.EndedAt, &s.LaunchClaimedAt,
 		&s.ExamEnrollmentID, &s.ExamMachineID,
+		&s.Priority, &s.TTLSeconds,
 	)
 	if err != nil {
 		return LabSession{}, err
@@ -275,13 +284,17 @@ func (s *Store) LeaseLabSession(ctx context.Context, in LabSessionInput, slots [
 		}
 	}
 
+	priority := 0
+	if in.Priority {
+		priority = 1
+	}
 	session, err := scanLabSession(tx.QueryRow(ctx, `
 		insert into lab_sessions as s
-			(user_id, lab_id, slug, status, provider, slot_app, region, queue_position, expires_at)
-		values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9)
+			(user_id, lab_id, slug, status, provider, slot_app, region, queue_position, expires_at, priority, ttl_seconds)
+		values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		returning `+labSessionColumns,
 		in.UserID, in.LabID, in.Slug, status, in.Provider, nullableSlot(slot), in.Region, position,
-		time.Now().UTC().Add(in.TTL),
+		time.Now().UTC().Add(in.TTL), priority, int(in.TTL/time.Second),
 	))
 	if err != nil {
 		return LabSession{}, fmt.Errorf("lease insert: %w", err)
@@ -329,13 +342,15 @@ func (s *Store) ClaimNextQueuedLabSession(ctx context.Context, provider string, 
 	session, err := scanLabSession(tx.QueryRow(ctx, `
 		update lab_sessions as s
 		   set status = 'starting', slot_app = $1, queue_position = 0,
-		       expires_at = case when exam_enrollment_id is not null then expires_at else $2 end,
+		       expires_at = case when exam_enrollment_id is not null then expires_at
+		                         when ttl_seconds > 0 then now() + make_interval(secs => ttl_seconds)
+		                         else $2 end,
 		       updated_at = now()
 		 where id = (
 			select id from lab_sessions
 			 where status = 'queued' and provider = $3
 			   and expires_at > now()
-			 order by created_at
+			 order by priority desc, created_at
 			 limit 1
 			 for update skip locked
 		 )

@@ -49,6 +49,9 @@ type Store struct {
 	// lastExamPurge throttles report/receipt retention sweeps triggered by
 	// ordinary exam reads.
 	lastExamPurge atomic.Int64
+
+	// lastHuntPurge throttles hunt-seat receipt retention sweeps.
+	lastHuntPurge atomic.Int64
 }
 
 func New(pool *pgxpool.Pool) *Store {

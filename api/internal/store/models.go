@@ -39,6 +39,7 @@ type Plan struct {
 	Name        string   `json:"name"`
 	Tagline     string   `json:"tagline"`
 	PricePKR    int      `json:"pricePkr"`
+	PriceUSD    int      `json:"priceUsd"`
 	PeriodDays  int      `json:"periodDays"`
 	Features    []string `json:"features"`
 	PaymentTill string   `json:"paymentTill,omitempty"`
@@ -52,6 +53,7 @@ type PlanInput struct {
 	Name        string
 	Tagline     string
 	PricePKR    int
+	PriceUSD    int
 	PeriodDays  int
 	Features    []string
 	PaymentTill string
@@ -189,7 +191,10 @@ func (l *Lab) ApplyAccess(now time.Time, plan string, admin bool) {
 	if advanceLabs {
 		entitled = paidAdvance
 	}
-	paid := paidPro || paidAdvance
+	// Advance Labs is exclusive to its own catalogue and heavy VPN labs. An
+	// advance account is not Pro, so ordinary labs still follow the free
+	// Monday-drop window.
+	paid := paidPro
 
 	release := l.ReleaseAt
 	state := "open"

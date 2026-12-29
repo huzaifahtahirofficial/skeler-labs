@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=66">
+  <link rel="stylesheet" href="assets/css/app.css?v=69">
 </head>
 <body>
   <main class="page" id="page">
@@ -88,6 +88,16 @@
           <span class="admin-tab-icon" data-tab-icon="billing"></span>
           <span class="admin-tab-copy"><strong>Billing</strong><span>Vouchers and payment proofs</span></span>
           <span class="admin-tab-count" data-tab-count="billing">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="hunts">
+          <span class="admin-tab-icon" data-tab-icon="hunts"></span>
+          <span class="admin-tab-copy"><strong>Machine Hunts</strong><span>Events, seats, certificates</span></span>
+          <span class="admin-tab-count" data-tab-count="hunts">—</span>
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="trust">
+          <span class="admin-tab-icon" data-tab-icon="trust"></span>
+          <span class="admin-tab-copy"><strong>Trust</strong><span>Sponsored seat applications</span></span>
+          <span class="admin-tab-count" data-tab-count="trust">—</span>
         </button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="exams">
           <span class="admin-tab-icon" data-tab-icon="exams"></span>
@@ -938,12 +948,132 @@
           </div>
         </div>
       </section>
+
+      <section class="admin-view" data-admin-view="hunts" role="tabpanel" aria-label="Machine Hunts" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Events</span>
+              <h2>Machine Hunts</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-hunts-count>—</span>
+              <button class="btn btn-primary btn-sm" type="button" data-hunt-new>New hunt event</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            One live hunt runs on a single catalog lab for a fixed window. A seat holder gets that lab
+            unlocked during the hunt, runs on the paid pool with the event TTL and skips the monthly quota.
+            Approving a seat receipt issues the <code>MH-XXXX-XXXX</code> certificate code, which completes
+            once the holder has a solve for the lab.
+          </p>
+          <form class="exam-admin-form" data-hunt-form novalidate hidden>
+            <div class="admin-panel-head">
+              <div>
+                <span class="eyebrow" data-hunt-form-mode>New hunt event</span>
+                <h3 data-hunt-form-title>Create a hunt event</h3>
+              </div>
+              <button class="icon-btn" type="button" data-hunt-cancel aria-label="Close hunt editor">
+                <span data-icon="x"></span>
+              </button>
+            </div>
+            <div class="exam-admin-grid">
+              <div class="field-row">
+                <label class="field"><span class="field-label">Title</span>
+                  <input type="text" name="title" maxlength="120" placeholder="Machine Hunt: Lightsaber" required>
+                </label>
+                <label class="field"><span class="field-label">Lab</span>
+                  <select name="labSlug" data-hunt-lab-select required>
+                    <option value="">Select a lab…</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-row three">
+                <label class="field"><span class="field-label">Price (PKR)</span>
+                  <input type="number" name="pricePkr" min="0" max="1000000" step="50" value="500">
+                </label>
+                <label class="field"><span class="field-label">Price (USD)</span>
+                  <input type="number" name="priceUsd" min="0" max="1000000" step="1" value="5">
+                </label>
+                <label class="field"><span class="field-label">Duration (minutes)</span>
+                  <input type="number" name="durationMinutes" min="15" max="480" step="1" value="120">
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field"><span class="field-label">Tagline</span>
+                  <input type="text" name="tagline" maxlength="160" placeholder="One line shown on the upgrade page.">
+                </label>
+                <label class="field"><span class="field-label">Status</span>
+                  <select name="isActive">
+                    <option value="true">Open for booking</option>
+                    <option value="false">Closed</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field"><span class="field-label">Description</span>
+                <textarea name="description" rows="3" maxlength="1500" placeholder="What the hunt covers and what the certificate requires."></textarea>
+              </label>
+            </div>
+            <div class="exam-admin-form-foot">
+              <p class="form-msg" data-hunt-form-msg role="status"></p>
+              <div class="admin-row-actions">
+                <button class="btn btn-ghost btn-sm" type="button" data-hunt-cancel>Cancel</button>
+                <button class="btn btn-primary btn-sm" type="submit" data-hunt-save>Save hunt</button>
+              </div>
+            </div>
+          </form>
+          <div class="path-admin-list" data-admin-hunts>
+            <p class="muted">Loading hunt events…</p>
+          </div>
+        </div>
+
+        <div class="card admin-panel" style="margin-top:16px">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Review</span>
+              <h2>Hunt seat queue</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-hunt-seats-count>—</span>
+              <button class="btn btn-sm btn-ghost" type="button" data-hunt-seats-refresh>Refresh</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Verify the payment receipt, then approve. Receipt screenshots are deleted after 3 business days.
+          </p>
+          <div class="upgrade-queue" data-admin-hunt-seats>
+            <p class="muted">Loading hunt seats…</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="admin-view" data-admin-view="trust" role="tabpanel" aria-label="Muhammad SAW Trust" hidden>
+        <div class="card admin-panel">
+          <div class="admin-panel-head">
+            <div>
+              <span class="eyebrow">Muhammad SAW Trust</span>
+              <h2>Sponsored seats</h2>
+            </div>
+            <div class="admin-head-tools">
+              <span class="admin-count" data-admin-trust-count>—</span>
+              <button class="btn btn-sm btn-ghost" type="button" data-trust-refresh>Refresh</button>
+            </div>
+          </div>
+          <p class="admin-note">
+            Short applications for charity seats. Approving grants plan months to the applicant's account
+            immediately; the granted tier and months are chosen at approval.
+          </p>
+          <div class="upgrade-queue" data-admin-trust>
+            <p class="muted">Loading applications…</p>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=35"></script>
-  <script src="assets/js/shell.js?v=29"></script>
-  <script src="assets/js/admin.js?v=50"></script>
+  <script src="assets/js/core.js?v=36"></script>
+  <script src="assets/js/shell.js?v=30"></script>
+  <script src="assets/js/admin.js?v=52"></script>
 </body>
 </html>

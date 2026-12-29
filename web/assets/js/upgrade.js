@@ -122,10 +122,10 @@
   /* --------------------------------------------------------------- tiers */
 
   const FREE_FEATURES = [
-    "Every lab after its public window",
-    "Next-Monday unlocks for new drops",
-    "Hints and artifacts included",
-    "Dedicated lab machines on paid plans",
+    "Academy access",
+    "Limited simple web labs",
+    "Sample lab after email verification",
+    "Paid labs unlock on the weekly Monday drop",
   ];
 
   function featureList(features) {
@@ -154,7 +154,7 @@
       const cost = Number(plan.pricePkr) || 0;
       const period = Number(plan.periodDays) === 30 ? "month" : (Number(plan.periodDays) || 30) + " days";
       price =
-        '<span class="tier-price">' + S.usdPrice(cost) + "<small> / " + period + "</small></span>" +
+        '<span class="tier-price">$' + S.formatCount(S.planUsd(plan)) + "<small> / " + period + "</small></span>" +
         '<span class="tier-pkr">' + S.pkrPrice(cost) + " / " + period + "</span>";
       desc = plan.tagline || "Every lab on drop day.";
       features = plan.features || [];
@@ -191,7 +191,8 @@
       '<p class="plan-note">' + S.icon("info") +
         "One membership per account. Advance Labs is a separate subscription for advanced Linux-environment labs and " +
         "Enterprise Environments (big-tech architecture copies), and does not unlock Pro labs; Pro and Squad do not unlock Advance Labs. " +
-        "Squad codes go to friends at sign-up and each grants 30 days of Pro. " +
+        "Pro includes 40 machine-hours per month, a priority queue, 90-minute sessions and new labs on drop day. " +
+        "Squad includes 3 accounts on Pro plus two invite codes for friends at sign-up. " +
         "US or Canada operators get 7 days of Pro free by verifying a phone number. " +
         "Receipt screenshots are deleted after three business days; refunds are only possible within 48 hours." +
       "</p>";
@@ -292,22 +293,24 @@
     if (!plan) return;
     const months = selectedMonths();
     const base = (Number(plan.pricePkr) || 0) * months;
+    const baseLabel = S.dualMoney(S.planUsd(plan) * months, base);
     const label = months === 1 ? "1 month" : months + " months";
     const quote = appliedDiscount && appliedDiscount.months === months ? appliedDiscount : null;
     const total = quote ? quote.totalPkr : base;
+    const totalLabel = quote ? money(total) : baseLabel;
     const line = document.querySelector("[data-payment-price-line]");
     if (line) {
       line.innerHTML = quote
-        ? "<s>" + money(base) + "</s> " + money(total) + " for " + label + " of " + S.escape(plan.name) +
+        ? "<s>" + baseLabel + "</s> " + totalLabel + " for " + label + " of " + S.escape(plan.name) +
           " <em>" + S.escape(quote.code) + "</em>"
-        : S.escape(money(total)) + " for " + label + " of " + S.escape(plan.name);
+        : S.escape(totalLabel) + " for " + label + " of " + S.escape(plan.name);
     }
     const amount = document.querySelector("[data-proof-amount]");
     if (amount) {
       amount.innerHTML = quote
-        ? "<s>" + money(base) + "</s> " + money(total) +
+        ? "<s>" + baseLabel + "</s> " + totalLabel +
           " <em>" + S.escape(quote.code) + " · −" + money(quote.discountPkr) + "</em>"
-        : money(total) + " · " + label;
+        : totalLabel + " · " + label;
     }
   }
 
@@ -786,6 +789,475 @@
     });
   }
 
+  /* ---------------------------------------------------------- machine hunts */
+
+  const huntEl = document.querySelector("[data-hunt-card]");
+  const trustEl = document.querySelector("[data-trust-card]");
+
+  let huntEvents = [];
+  let myHuntSeats = [];
+  let trustApplication = null;
+  let trustLoaded = false;
+
+  function durationLabel(minutes) {
+    const total = Number(minutes) || 120;
+    const hours = Math.floor(total / 60);
+    const rest = total % 60;
+    if (!hours) return total + " minutes";
+    const head = hours + " " + S.plural(hours, "hour");
+    return rest ? head + " " + rest + " min" : head;
+  }
+
+  function huntGate() {
+    if (!user) {
+      return (
+        '<div class="upgrade-auth">' +
+          '<span class="upgrade-auth-icon">' + S.icon("lock") + "</span>" +
+          "<p>Sign in to book a hunt seat. Seats are tied to the account that will run the lab.</p>" +
+          '<a class="btn btn-primary btn-sm" href="' + S.loginPath() + '">' + S.icon("fingerprint") +
+            "Sign in</a>" +
+        "</div>"
+      );
+    }
+    if (!user.emailVerifiedAt) {
+      return (
+        '<div class="upgrade-auth">' +
+          '<span class="upgrade-auth-icon">' + S.icon("shield") + "</span>" +
+          "<p>Confirm your email address before booking a hunt seat. Receipts and certificates go there.</p>" +
+          '<a class="btn btn-primary btn-sm" href="account.html#email-verification">' +
+            S.icon("receipt") + "Review account email</a>" +
+        "</div>"
+      );
+    }
+    return "";
+  }
+
+  function renderHuntEvent(item) {
+    const price = S.dualMoney(item.priceUsd, item.pricePkr);
+    const gate = huntGate();
+    const bookForm =
+      '<form class="hunt-book-form" data-hunt-form="' + S.escape(item.id) + '" novalidate hidden>' +
+        '<div class="field-row three">' +
+          '<label class="field"><span class="field-label">Paid with</span>' +
+            '<select name="method" data-hunt-method>' +
+              '<option value="qr">QR scan (PKR)</option>' +
+              '<option value="till">Till / counter (PKR)</option>' +
+              '<option value="transfer">Bank transfer (USD)</option>' +
+              '<option value="other">Other</option>' +
+            "</select></label>" +
+          '<label class="field"><span class="field-label">Reference <span class="field-opt">optional</span></span>' +
+            '<input type="text" name="reference" maxlength="120" placeholder="Transaction ID" ' +
+              'autocomplete="off" data-hunt-reference></label>' +
+          '<label class="field"><span class="field-label">Note <span class="field-opt">optional</span></span>' +
+            '<input type="text" name="note" maxlength="500" placeholder="Anything the reviewer should know" ' +
+              'autocomplete="off" data-hunt-note></label>' +
+        "</div>" +
+        '<label class="field"><span class="field-label">Receipt screenshot</span>' +
+          '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" required data-hunt-file>' +
+          '<span class="field-help">PNG, JPEG or WebP · up to 5 MB · deleted after 3 business days.</span>' +
+        "</label>" +
+        '<p class="proof-policy">Seat price: <strong>' + S.escape(price) + "</strong>. " +
+          "Pay with the QR, till ID or bank details above, then attach the receipt. " +
+          "An administrator verifies it within one business day and the lab unlocks for your hunt window.</p>" +
+        '<div class="proof-submit-row">' +
+          '<span class="proof-amount" data-hunt-amount>' + S.escape(price) + "</span>" +
+          '<button class="btn btn-primary btn-sm" type="submit" data-hunt-submit>' +
+            S.icon("download") + "Submit hunt receipt</button>" +
+        "</div>" +
+        '<div class="form-msg" data-hunt-msg role="status"></div>' +
+      "</form>";
+
+    return (
+      '<article class="hunt-item">' +
+        '<div class="hunt-top">' +
+          "<div>" +
+            '<span class="eyebrow">Machine Hunt <span class="slash">/</span> ' +
+              S.escape(durationLabel(item.durationMinutes)) + "</span>" +
+            "<h3>" + S.escape(item.title) + "</h3>" +
+          "</div>" +
+          '<span class="hunt-price">' + S.escape(price) + "</span>" +
+        "</div>" +
+        (item.tagline ? '<p class="hunt-tagline">' + S.escape(item.tagline) + "</p>" : "") +
+        (item.description ? '<p class="hunt-desc">' + S.escape(item.description) + "</p>" : "") +
+        '<div class="hunt-meta">' +
+          "<span>" + S.icon("clock") + S.escape(durationLabel(item.durationMinutes)) + " live hunt</span>" +
+          "<span>" + S.icon("target") + S.escape(item.labTitle || item.labSlug) + "</span>" +
+          "<span>" + S.icon("badge") + "Certificate on solve</span>" +
+        "</div>" +
+        '<div class="hunt-actions">' +
+          (user && user.emailVerifiedAt
+            ? '<button class="btn btn-primary btn-sm" type="button" data-hunt-toggle="' + S.escape(item.id) + '">' +
+                S.icon("key") + "Book seat</button>"
+            : "") +
+          '<a class="btn btn-sm btn-ghost" href="' + S.labHref({ slug: item.labSlug }) + '">' +
+            S.icon("terminal") + "View lab</a>" +
+        "</div>" +
+        (gate ? gate : bookForm) +
+      "</article>"
+    );
+  }
+
+  function renderMyHuntSeats() {
+    if (!user || !myHuntSeats.length) return "";
+    const rows = myHuntSeats.map(function (seat) {
+      const tag = statusTag(seat.status);
+      const approved = seat.status === "approved";
+      const cert = seat.certificateCode
+        ? '<p class="proof-ref">Certificate <code>' + S.escape(seat.certificateCode) + "</code> · " +
+            (seat.solved ? "verified solve" + (seat.completedAt ? " · " + S.shortDate(seat.completedAt) : "") : "pending solve") +
+          "</p>"
+        : "";
+      return (
+        '<article class="proof-item">' +
+          '<div class="proof-top">' +
+            '<span class="proof-status ' + tag.cls + '">' + S.escape(tag.label) + "</span>" +
+            '<span class="proof-amount">' + S.escape(S.dualMoney(seat.amountUsd, seat.amountPkr)) + "</span>" +
+          "</div>" +
+          '<div class="proof-meta">' +
+            "<span>" + S.escape(seat.eventTitle) + " · " + S.escape(durationLabel(seat.durationMinutes)) +
+              " · " + S.escape(seat.labTitle || seat.labSlug) + "</span>" +
+            "<span>" + S.escape(S.shortDate(seat.createdAt)) + "</span>" +
+          "</div>" +
+          cert +
+          (seat.reviewNote ? '<p class="proof-review">' + S.escape(seat.reviewNote) + "</p>" : "") +
+          (approved
+            ? '<div class="hunt-seat-actions">' +
+                '<a class="btn btn-primary btn-sm" href="' + S.labHref({ slug: seat.labSlug }) + '">' +
+                  S.icon("terminal") + (seat.startedAt ? "Re-open lab" : "Start hunt") + "</a>" +
+                (seat.certificateCode
+                  ? '<a class="btn btn-sm btn-ghost" href="#certificate">' + S.icon("badge") + "Certificate " +
+                      S.escape(seat.certificateCode) + "</a>"
+                  : "") +
+              "</div>"
+            : "") +
+          '<p class="proof-policy">' +
+            (seat.purgedAt
+              ? "Receipt deleted " + S.shortDate(seat.purgedAt) + " (3-business-day retention)."
+              : "Receipt deletes " + S.shortDateTime(seat.purgeAfter) + ".") +
+          "</p>" +
+        "</article>"
+      );
+    }).join("");
+    return (
+      '<div class="hunt-seats-block">' +
+        '<div class="card-head"><h3>Your hunt seats</h3><span>' +
+          myHuntSeats.length + " " + S.plural(myHuntSeats.length, "seat") + "</span></div>" +
+        '<div class="history-list">' + rows + "</div>" +
+      "</div>"
+    );
+  }
+
+  function renderHunts() {
+    if (!huntEl) return;
+    huntEl.setAttribute("aria-busy", "false");
+    const activeEvents = huntEvents.filter(function (item) { return item.isActive !== false; });
+    const eventsHTML = activeEvents.length
+      ? '<div class="hunt-list">' + activeEvents.map(renderHuntEvent).join("") + "</div>"
+      : '<div class="history-empty">' + S.icon("flame") +
+          "<p>No live Machine Hunt seats are open right now. Check back when the next hunt is announced.</p></div>";
+    huntEl.innerHTML =
+      '<div class="card-head"><h2>Machine Hunt</h2><span>2-hour live hunt · certificate on solve</span></div>' +
+      eventsHTML +
+      renderMyHuntSeats() +
+      '<div class="hunt-cert" id="certificate">' +
+        '<form class="hunt-cert-form" data-cert-form novalidate>' +
+          '<label class="field"><span class="field-label">Verify a certificate</span>' +
+            '<span class="discount-entry">' +
+              '<input type="text" name="code" placeholder="MH-XXXX-XXXX" maxlength="12" autocomplete="off" ' +
+                'spellcheck="false" data-cert-input>' +
+              '<button class="btn btn-sm" type="submit">Verify</button>' +
+            "</span>" +
+            '<span class="field-help">Enter the certificate code issued after a hunt seat is approved.</span>' +
+          "</label>" +
+        "</form>" +
+        '<div class="form-msg" data-cert-msg role="status"></div>' +
+        '<div class="cert-result" data-cert-result hidden></div>' +
+      "</div>";
+    S.icons(huntEl);
+  }
+
+  function wireHunts() {
+    if (!huntEl) return;
+    huntEl.addEventListener("click", function (event) {
+      const toggle = event.target.closest("[data-hunt-toggle]");
+      if (toggle) {
+        const id = toggle.getAttribute("data-hunt-toggle");
+        const form = huntEl.querySelector('[data-hunt-form="' + id + '"]');
+        if (!form) return;
+        const open = form.hidden;
+        huntEl.querySelectorAll("[data-hunt-form]").forEach(function (other) { other.hidden = true; });
+        form.hidden = !open;
+        if (open) form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+
+    huntEl.addEventListener("submit", async function (event) {
+      const form = event.target.closest("[data-hunt-form]");
+      if (form) {
+        event.preventDefault();
+        const id = form.getAttribute("data-hunt-form");
+        const msg = form.querySelector("[data-hunt-msg]");
+        const button = form.querySelector("[data-hunt-submit]");
+        const fileInput = form.querySelector("[data-hunt-file]");
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          setMsg(msg, "Attach the payment screenshot before submitting.", "bad");
+          fileInput.focus();
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          setMsg(msg, "That file is larger than 5 MB. Compress the screenshot and try again.", "bad");
+          return;
+        }
+        const body = new FormData();
+        body.append("method", form.querySelector("[data-hunt-method]").value);
+        body.append("reference", form.querySelector("[data-hunt-reference]").value.trim());
+        body.append("note", form.querySelector("[data-hunt-note]").value.trim());
+        body.append("screenshot", file);
+        const original = button.innerHTML;
+        button.disabled = true;
+        button.textContent = "Uploading…";
+        setMsg(msg, "", "");
+        try {
+          const data = await S.api("/api/hunts/events/" + encodeURIComponent(id) + "/seats", {
+            method: "POST",
+            body: body,
+          });
+          setMsg(msg, data.message || "Hunt seat request received. An administrator verifies the receipt.", "ok");
+          S.toast("Hunt seat submitted for review.", "ok");
+          form.reset();
+          try {
+            const mine = await S.api("/api/hunts/seats");
+            myHuntSeats = (mine && mine.items) || [];
+          } catch (_) { /* keep the current list */ }
+          renderHunts();
+        } catch (err) {
+          setMsg(msg, err.message || "The hunt receipt could not be uploaded. Try again.", "bad");
+        } finally {
+          button.disabled = false;
+          button.innerHTML = original;
+          S.icons(button);
+        }
+        return;
+      }
+
+      const certForm = event.target.closest("[data-cert-form]");
+      if (certForm) {
+        event.preventDefault();
+        const input = certForm.querySelector("[data-cert-input]");
+        const msg = huntEl.querySelector("[data-cert-msg]");
+        const result = huntEl.querySelector("[data-cert-result]");
+        const code = (input.value || "").trim().toUpperCase();
+        if (!code) {
+          setMsg(msg, "Enter a certificate code first.", "bad");
+          input.focus();
+          return;
+        }
+        setMsg(msg, "", "");
+        if (result) result.hidden = true;
+        try {
+          const data = await S.api("/api/hunts/certificate/" + encodeURIComponent(code));
+          const cert = data && data.certificate;
+          if (!cert || !result) return;
+          result.hidden = false;
+          result.innerHTML =
+            '<div class="proof-top">' +
+              '<span class="proof-status ' + (cert.completed ? "is-approved" : "is-pending") + '">' +
+                (cert.completed ? "Completed" : "Issued · solve pending") + "</span>" +
+              "<code>" + S.escape(cert.code) + "</code>" +
+            "</div>" +
+            '<p class="proof-meta"><span>' + S.escape(cert.holder) + " · " + S.escape(cert.eventTitle) +
+              " · " + S.escape(cert.labTitle || cert.labSlug) + "</span>" +
+              "<span>" + S.escape(S.shortDate(cert.issuedAt)) + "</span></p>";
+        } catch (err) {
+          setMsg(msg, err.message || "No certificate matches that code.", "bad");
+        }
+      }
+    });
+  }
+
+  /* --------------------------------------------------------- muhammad trust */
+
+  function trustStatus(status) {
+    const map = {
+      pending: { label: "Under review", cls: "is-pending" },
+      approved: { label: "Approved", cls: "is-approved" },
+      rejected: { label: "Not approved", cls: "is-rejected" },
+    };
+    return map[status] || { label: status || "Unknown", cls: "" };
+  }
+
+  function trustFormHTML() {
+    return (
+      '<form class="proof-form trust-form" data-trust-form novalidate>' +
+        '<div class="field-row">' +
+          '<label class="field"><span class="field-label">Full name</span>' +
+            '<input type="text" name="fullName" maxlength="120" autocomplete="name" required data-trust-name></label>' +
+          '<label class="field"><span class="field-label">Country</span>' +
+            '<input type="text" name="country" maxlength="80" autocomplete="country-name" required data-trust-country></label>' +
+        "</div>" +
+        '<label class="field"><span class="field-label">Why this seat matters</span>' +
+          '<textarea name="reason" rows="3" maxlength="1200" required ' +
+            'placeholder="Tell us briefly about your study or work situation" data-trust-reason></textarea>' +
+          '<span class="field-help">10-1200 characters. Reviewed by a human; approved seats grant plan access.</span>' +
+        "</label>" +
+        '<div class="proof-submit-row">' +
+          '<span class="proof-amount">Sponsored · no payment</span>' +
+          '<button class="btn btn-primary" type="submit" data-trust-submit>' + S.icon("heart") +
+            "Apply for a sponsored seat</button>" +
+        "</div>" +
+        '<div class="form-msg" data-trust-msg role="status"></div>' +
+      "</form>"
+    );
+  }
+
+  function renderTrust() {
+    if (!trustEl) return;
+    trustEl.setAttribute("aria-busy", "false");
+    if (!user) {
+      trustEl.innerHTML =
+        '<div class="card-head"><h2>Muhammad SAW Trust</h2><span>Sponsored seats</span></div>' +
+        '<div class="upgrade-auth">' +
+          '<span class="upgrade-auth-icon">' + S.icon("heart") + "</span>" +
+          "<p>Charity seats for operators who cannot pay. Sign in to submit a short application; " +
+            "approved seats grant plan access at no cost.</p>" +
+          '<a class="btn btn-primary" href="' + S.loginPath() + '">' + S.icon("fingerprint") +
+            "Sign in to apply</a>" +
+        "</div>";
+      S.icons(trustEl);
+      return;
+    }
+    const app = trustApplication;
+    let body = "";
+    if (!trustLoaded) {
+      body = '<div class="history-empty">' + S.icon("clock") + "<p>Checking your application status…</p></div>";
+    } else if (app && app.status === "pending") {
+      body =
+        '<div class="history-list"><article class="proof-item">' +
+          '<div class="proof-top">' +
+            '<span class="proof-status is-pending">' + S.escape(trustStatus(app.status).label) + "</span>" +
+            "<span>" + S.escape(S.shortDate(app.createdAt)) + "</span>" +
+          "</div>" +
+          '<div class="proof-meta"><span>' + S.escape(app.fullName) + " · " + S.escape(app.country) + "</span></div>" +
+          '<p class="proof-review">' + S.escape(app.reason) + "</p>" +
+          '<p class="proof-policy">Your application is waiting for an administrator. You can apply again once it is reviewed.</p>' +
+        "</article></div>";
+    } else if (app && app.status === "approved") {
+      body =
+        '<div class="history-list"><article class="proof-item">' +
+          '<div class="proof-top">' +
+            '<span class="proof-status is-approved">' + S.escape(trustStatus(app.status).label) + "</span>" +
+            "<span>" + S.escape(S.shortDate(app.reviewedAt || app.updatedAt || app.createdAt)) + "</span>" +
+          "</div>" +
+          '<div class="proof-meta"><span>' + S.escape(app.fullName) + " · " + S.escape(app.country) + "</span></div>" +
+          '<p class="proof-ref">Granted <strong>' + S.escape(tierLabel(app.grantedTier)) + "</strong> for " +
+            app.grantedMonths + " " + S.plural(app.grantedMonths, "month") + ".</p>" +
+          (app.reviewNote ? '<p class="proof-review">' + S.escape(app.reviewNote) + "</p>" : "") +
+        "</article></div>";
+    } else {
+      const rejectedNote = app && app.status === "rejected"
+        ? '<div class="history-list"><article class="proof-item">' +
+            '<div class="proof-top">' +
+              '<span class="proof-status is-rejected">' + S.escape(trustStatus(app.status).label) + "</span>" +
+              "<span>" + S.escape(S.shortDate(app.reviewedAt || app.updatedAt || app.createdAt)) + "</span>" +
+            "</div>" +
+            '<div class="proof-meta"><span>' + S.escape(app.fullName) + " · " + S.escape(app.country) + "</span></div>" +
+            (app.reviewNote ? '<p class="proof-review">' + S.escape(app.reviewNote) + "</p>" : "") +
+            '<p class="proof-policy">You can submit a fresh application below.</p>' +
+          "</article></div>"
+        : "";
+      body = rejectedNote + trustFormHTML();
+    }
+    trustEl.innerHTML =
+      '<div class="card-head"><h2>Muhammad SAW Trust</h2><span>Sponsored · short application</span></div>' +
+      '<p class="trust-intro">Charity seats for operators who cannot pay. Approved applications grant plan ' +
+        "access at no cost; there is no payment step.</p>" +
+      body;
+    S.icons(trustEl);
+    wireTrust();
+  }
+
+  function wireTrust() {
+    if (!trustEl) return;
+    const form = trustEl.querySelector("[data-trust-form]");
+    if (!form) return;
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const msg = trustEl.querySelector("[data-trust-msg]");
+      const button = trustEl.querySelector("[data-trust-submit]");
+      const fullName = trustEl.querySelector("[data-trust-name]").value.trim();
+      const country = trustEl.querySelector("[data-trust-country]").value.trim();
+      const reason = trustEl.querySelector("[data-trust-reason]").value.trim();
+      if (fullName.length < 2) {
+        setMsg(msg, "Enter your full name.", "bad");
+        return;
+      }
+      if (country.length < 2) {
+        setMsg(msg, "Enter your country.", "bad");
+        return;
+      }
+      if (reason.length < 10) {
+        setMsg(msg, "Tell us briefly why the seat matters (at least 10 characters).", "bad");
+        return;
+      }
+      const original = button.innerHTML;
+      button.disabled = true;
+      button.textContent = "Submitting…";
+      setMsg(msg, "", "");
+      try {
+        const data = await S.api("/api/trust/apply", {
+          method: "POST",
+          body: JSON.stringify({ fullName: fullName, country: country, reason: reason }),
+        });
+        trustApplication = data.application || null;
+        trustLoaded = true;
+        S.toast(data.message || "Application submitted for review.", "ok");
+        renderTrust();
+      } catch (err) {
+        setMsg(msg, err.message || "The application could not be submitted. Try again.", "bad");
+        button.disabled = false;
+        button.innerHTML = original;
+        S.icons(button);
+      }
+    });
+  }
+
+  async function loadHunts() {
+    try {
+      const data = await S.api("/api/hunts");
+      huntEvents = (data && data.items) || [];
+    } catch (_) {
+      huntEvents = [];
+    }
+    if (user) {
+      try {
+        const mine = await S.api("/api/hunts/seats");
+        myHuntSeats = (mine && mine.items) || [];
+      } catch (_) {
+        myHuntSeats = [];
+      }
+    } else {
+      myHuntSeats = [];
+    }
+    renderHunts();
+  }
+
+  async function loadTrust() {
+    if (!user) {
+      trustLoaded = true;
+      renderTrust();
+      return;
+    }
+    try {
+      const data = await S.api("/api/trust/application");
+      trustApplication = (data && data.application) || null;
+    } catch (_) {
+      trustApplication = null;
+    }
+    trustLoaded = true;
+    renderTrust();
+  }
+
   /* ---------------------------------------------------------------- boot */
 
   async function loadHistory() {
@@ -831,11 +1303,16 @@
     renderUpload();
     renderHistory([]);
     loadHistory();
+    loadHunts();
+    loadTrust();
   }
 
   renderStatus();
   renderVoucher();
   renderUpload();
+  renderHunts();
+  renderTrust();
+  wireHunts();
 
   const tillCopy = document.querySelector("[data-till-copy]");
   if (tillCopy) {

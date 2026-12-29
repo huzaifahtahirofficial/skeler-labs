@@ -154,6 +154,12 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/community", a.handleCommunity)
 	mux.HandleFunc("GET /api/universities", a.handleUniversities)
 	mux.HandleFunc("POST /api/universities/apply", a.handleUniversityApply)
+	mux.HandleFunc("GET /api/hunts", a.handleHunts)
+	mux.HandleFunc("GET /api/hunts/certificate/{code}", a.handleHuntCertificate)
+	mux.HandleFunc("GET /api/hunts/seats", a.requireAuth(a.handleMyHuntSeats))
+	mux.HandleFunc("POST /api/hunts/events/{id}/seats", a.requireAuth(a.handleCreateHuntSeat))
+	mux.HandleFunc("POST /api/trust/apply", a.requireAuth(a.handleTrustApply))
+	mux.HandleFunc("GET /api/trust/application", a.requireAuth(a.handleMyTrustApplication))
 	mux.HandleFunc("POST /api/upgrade/discount", a.handleQuoteDiscount)
 	mux.HandleFunc("POST /api/upgrade/voucher", a.requireAuth(a.handleRedeemVoucher))
 	mux.HandleFunc("POST /api/upgrade/payment", a.requireAuth(a.handleCreatePayment))
@@ -258,6 +264,20 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("PATCH /api/admin/organization-applications/{id}", a.requireAdmin(a.handleAdminOrganizationApplicationStatus))
 	mux.HandleFunc("POST /api/admin/organization-applications/{id}/approve", a.requireAdmin(a.handleAdminApproveOrganizationApplication))
 	mux.HandleFunc("DELETE /api/admin/organization-applications/{id}", a.requireAdmin(a.handleAdminDeleteOrganizationApplication))
+
+	mux.HandleFunc("GET /api/admin/hunts", a.requireAdmin(a.handleAdminHunts))
+	mux.HandleFunc("POST /api/admin/hunts", a.requireAdmin(a.handleAdminCreateHunt))
+	mux.HandleFunc("PUT /api/admin/hunts/{id}", a.requireAdmin(a.handleAdminUpdateHunt))
+	mux.HandleFunc("DELETE /api/admin/hunts/{id}", a.requireAdmin(a.handleAdminDeleteHunt))
+	mux.HandleFunc("GET /api/admin/hunt-seats", a.requireAdmin(a.handleAdminHuntSeats))
+	mux.HandleFunc("POST /api/admin/hunt-seats/purge", a.requireMaintenance(a.handleAdminPurgeHuntSeats))
+	mux.HandleFunc("GET /api/admin/hunt-seats/{id}/receipt", a.requireAdmin(a.handleAdminHuntReceipt))
+	mux.HandleFunc("POST /api/admin/hunt-seats/{id}/approve", a.requireAdmin(a.handleAdminApproveHuntSeat))
+	mux.HandleFunc("POST /api/admin/hunt-seats/{id}/reject", a.requireAdmin(a.handleAdminRejectHuntSeat))
+
+	mux.HandleFunc("GET /api/admin/trust-applications", a.requireAdmin(a.handleAdminTrustApplications))
+	mux.HandleFunc("POST /api/admin/trust-applications/{id}/approve", a.requireAdmin(a.handleAdminApproveTrustApplication))
+	mux.HandleFunc("POST /api/admin/trust-applications/{id}/reject", a.requireAdmin(a.handleAdminRejectTrustApplication))
 
 	mux.HandleFunc("GET /api/admin/tracks", a.requireAdmin(a.handleAdminTracks))
 	mux.HandleFunc("POST /api/admin/tracks", a.requireAdmin(a.handleAdminCreateTrack))
@@ -577,6 +597,7 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 
 	q := r.URL.Query()
 	plan, admin := viewerAccess(r)
+	seatSlugs := a.activeHuntSeatSlugs(ctx, r)
 	filter := store.LabFilter{
 		Type:       strings.ToLower(strings.TrimSpace(q.Get("type"))),
 		Difficulty: strings.ToLower(strings.TrimSpace(q.Get("difficulty"))),
@@ -633,6 +654,10 @@ func (a *API) handleLabs(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	for i := range labs {
+		if seatSlugs[labs[i].Slug] {
+			labs[i].ApplyAccess(now, "advance", true)
+			continue
+		}
 		labs[i].ApplyAccess(now, plan, admin)
 	}
 
@@ -660,7 +685,12 @@ func (a *API) handleLab(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	lab.ApplyAccess(time.Now().UTC(), plan, admin)
+	now := time.Now().UTC()
+	if _, ok := a.hasActiveHuntSeat(ctx, r, slug); ok {
+		lab.ApplyAccess(now, "advance", true)
+	} else {
+		lab.ApplyAccess(now, plan, admin)
+	}
 	writeJSON(w, http.StatusOK, lab)
 }
 
@@ -701,7 +731,11 @@ func (a *API) handleDownload(w http.ResponseWriter, r *http.Request) {
 		// premium subscribers are not mistaken for anonymous free visitors.
 		plan, admin = claim.Plan, claim.Admin
 	}
-	lab.ApplyAccess(now, plan, admin)
+	if _, ok := a.hasActiveHuntSeat(ctx, r, slug); ok {
+		lab.ApplyAccess(now, "advance", true)
+	} else {
+		lab.ApplyAccess(now, plan, admin)
+	}
 	if lab.Access == nil || lab.Access.State != "open" {
 		writeError(w, http.StatusForbidden, "lab_locked", "This download is not available on your current plan.")
 		return
@@ -1018,11 +1052,47 @@ func (a *API) requireOpenLab(ctx context.Context, slug string, r *http.Request) 
 	if err != nil {
 		return err
 	}
-	lab.ApplyAccess(time.Now().UTC(), plan, admin)
+	now := time.Now().UTC()
+	if _, ok := a.hasActiveHuntSeat(ctx, r, slug); ok {
+		lab.ApplyAccess(now, "advance", true)
+	} else {
+		lab.ApplyAccess(now, plan, admin)
+	}
 	if lab.Access == nil || lab.Access.State != "open" {
 		return errLabLocked
 	}
 	return nil
+}
+
+// hasActiveHuntSeat reports whether the signed-in account holds an approved
+// Machine Hunt seat that opens this lab. Admins and anonymous callers never
+// need the override.
+func (a *API) hasActiveHuntSeat(ctx context.Context, r *http.Request, slug string) (store.HuntSeat, bool) {
+	user := userFrom(r)
+	if user == nil || user.Role == "admin" || a.store == nil {
+		return store.HuntSeat{}, false
+	}
+	seat, ok, err := a.store.ActiveHuntSeatForLab(ctx, user.ID, slug)
+	if err != nil {
+		slog.Error("read active hunt seat", "user", user.ID, "slug", slug, "err", err)
+		return store.HuntSeat{}, false
+	}
+	return seat, ok
+}
+
+// activeHuntSeatSlugs lists the labs a signed-in viewer can open through an
+// approved hunt seat, so the catalogue shows the hunt lab as open.
+func (a *API) activeHuntSeatSlugs(ctx context.Context, r *http.Request) map[string]bool {
+	user := userFrom(r)
+	if user == nil || user.Role == "admin" || a.store == nil {
+		return nil
+	}
+	slugs, err := a.store.ActiveHuntSeatSlugs(ctx, user.ID)
+	if err != nil {
+		slog.Error("read active hunt seat slugs", "user", user.ID, "err", err)
+		return nil
+	}
+	return slugs
 }
 
 func (a *API) accessError(w http.ResponseWriter, err error) {

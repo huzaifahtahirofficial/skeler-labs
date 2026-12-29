@@ -110,7 +110,7 @@
           '<a class="sidebar-upgrade" data-upgrade-cta href="/upgrade">' +
             '<span class="sidebar-upgrade-icon">' + S.icon("key") + "</span>" +
             '<span class="sidebar-upgrade-copy"><strong>Go Pro</strong>' +
-              '<span data-upgrade-price data-upgrade-price-long>$3 / month · PKR 1,000</span></span>' +
+              '<span data-upgrade-price data-upgrade-price-long>$4 / month · PKR 1,000</span></span>' +
             S.icon("arrowRight", "sidebar-upgrade-go") +
           "</a>" +
         "</div>" +
@@ -217,7 +217,7 @@
         submitFlag +
         '<a class="upgrade-chip" data-upgrade-cta href="/upgrade">' +
           S.icon("key") + "<span>Upgrade</span>" +
-          '<strong data-upgrade-price>$3</strong>' +
+          '<strong data-upgrade-price>$4</strong>' +
         "</a>" +
         account +
       "</div>"

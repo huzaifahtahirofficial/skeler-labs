@@ -182,8 +182,24 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	var huntSeat store.HuntSeat
+	huntSeatActive := false
+	if !admin {
+		if seat, ok, err := a.store.ActiveHuntSeatForLab(r.Context(), user.ID, slug); err != nil {
+			slog.Error("read active hunt seat", "user", user.ID, "slug", slug, "err", err)
+		} else if ok {
+			huntSeat = seat
+			huntSeatActive = true
+		}
+	}
 	plan := planFor(user, now)
-	lab.ApplyAccess(now, plan, admin)
+	if huntSeatActive {
+		// An approved Machine Hunt seat opens the event's lab ahead of plan
+		// gating and schedule previews for the duration of the hunt.
+		lab.ApplyAccess(now, "advance", true)
+	} else {
+		lab.ApplyAccess(now, plan, admin)
+	}
 	if lab.Access == nil || lab.Access.State != "open" {
 		writeError(w, http.StatusForbidden, "lab_locked",
 			"This lab is not available on your current plan. Upgrade to continue.")
@@ -196,8 +212,13 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	freeWeb := lab.FreeWebPlayable()
-	provider := a.cfg.LabProviderForLab(premium, admin, eventOverride, freeWeb)
+	provider := a.cfg.LabProviderForLab(premium || huntSeatActive, admin, eventOverride, freeWeb)
 	if provider == "" {
+		if huntSeatActive {
+			writeError(w, http.StatusServiceUnavailable, "lab_hosting_unavailable",
+				"Paid lab hosting is not configured on this deployment yet.")
+			return
+		}
 		if !premium && !admin && !eventOverride {
 			if freeWeb {
 				writeError(w, http.StatusServiceUnavailable, "free_lab_hosting_unavailable",
@@ -266,9 +287,12 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ttl := pool.TTL
+	if huntSeatActive {
+		ttl = time.Duration(huntSeat.DurationMinutes) * time.Minute
+	}
 	region := pool.Region
 	slots := pool.Slots
-	if provider == config.ProviderFlyPaid && !admin {
+	if provider == config.ProviderFlyPaid && !admin && !huntSeatActive {
 		// Fair-use ceiling for the paid pool. Admins are exempt so the operator
 		// can always run a lab while debugging.
 		used, err := a.store.MonthlyLabSeconds(ctx, user.ID)
@@ -292,6 +316,7 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		Provider: provider,
 		Region:   region,
 		TTL:      ttl,
+		Priority: premium || admin || huntSeatActive,
 	}, slots)
 	if errors.Is(err, store.ErrSessionAlreadyActive) {
 		message := "You already have a live lab session. Stop that session before starting another lab."
@@ -305,6 +330,11 @@ func (a *API) handleCreateLabSession(w http.ResponseWriter, r *http.Request) {
 		slog.Error("lease lab session", "user", user.ID, "slug", slug, "provider", provider, "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Could not reserve a lab slot.")
 		return
+	}
+	if huntSeatActive {
+		if _, err := a.store.ClaimHuntSeatSession(ctx, huntSeat.ID, session.ID); err != nil {
+			slog.Error("claim hunt seat session", "seat", huntSeat.ID, "session", session.ID, "err", err)
+		}
 	}
 
 	// Record the requesting network operator (ASN/org only, never the IP) so
@@ -713,9 +743,13 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 	}
 
 	// Exam machine sessions share the enrollment's fixed deadline, which may be
-	// longer than the regular pool TTL. Everything the launcher configures
-	// (container env, hub backstop, Fly auto-destroy) derives from this value.
+	// longer than the regular pool TTL. A Machine Hunt seat carries its event
+	// duration in ttl_seconds. Everything the launcher configures (container
+	// env, hub backstop, Fly auto-destroy) derives from this value.
 	ttl := pool.TTL
+	if claimed.TTLSeconds > 0 {
+		ttl = time.Duration(claimed.TTLSeconds) * time.Second
+	}
 	if claimed.ExamEnrollmentID != "" {
 		ttl = time.Until(claimed.ExpiresAt)
 		if ttl <= 0 {

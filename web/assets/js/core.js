@@ -656,15 +656,18 @@
   // from the admin portal. This fallback keeps CTAs usable while it loads.
   const FALLBACK_PRO = {
     slug: "pro",
-    name: "Pro Access",
-    tagline: "Every lab on drop day, plus the full retired premium archive.",
+    name: "Pro / Student",
+    tagline: "For serious students: drop-day labs on a priority queue with 90-minute sessions.",
     pricePkr: 1000,
+    priceUsd: 4,
     periodDays: 30,
     features: [
-      "New labs on drop day — free accounts wait for the Monday drop",
-      "Every retired premium lab, permanently unlocked",
-      "Hints and artifacts included",
-      "Activated on this account — cancel any time",
+      "40 machine-hours per month",
+      "Priority queue when the pool is busy",
+      "90-minute lab sessions",
+      "WireGuard VPN + TCP relay fallback",
+      "New labs on drop day",
+      "Retired premium labs included",
     ],
     paymentTill: "860008826",
     paymentQr: "assets/img/payment-qr.webp",
@@ -673,15 +676,17 @@
 
   const FALLBACK_SQUAD = {
     slug: "squad",
-    name: "Squad Access",
-    tagline: "Pro access for you and two friends, billed together.",
+    name: "Squad",
+    tagline: "For friends and university groups: three Pro accounts with invite codes.",
     pricePkr: 2500,
+    priceUsd: 9,
     periodDays: 30,
     features: [
-      "Everything in Pro, on this account",
-      "Two one-time invite codes for friends",
-      "Each friend gets 30 days of Pro access",
-      "Shared monthly fair-use pool",
+      "3 accounts on Pro",
+      "Two invite codes for friends at sign-up",
+      "40 machine-hours per month per account",
+      "Priority queue and 90-minute sessions",
+      "New labs on drop day",
     ],
     paymentTill: "860008826",
     paymentQr: "assets/img/payment-qr.webp",
@@ -691,14 +696,15 @@
   const FALLBACK_ADVANCE = {
     slug: "advance",
     name: "Advance Labs",
-    tagline: "Advanced Linux-environment labs, billed separately from Pro and Squad.",
+    tagline: "Enterprise Environments, Lightsaber and heavy VPN labs only.",
     pricePkr: 2000,
+    priceUsd: 7,
     periodDays: 30,
     features: [
-      "Advanced Linux-environment labs on drop day",
+      "Enterprise Environments and Lightsaber",
+      "Heavy VPN lab machines",
+      "Exclusive to Advance Labs — not included in Pro or Squad",
       "Separate subscription, independent of Pro and Squad",
-      "Full access to the Advance Labs and Enterprise Environments categories",
-      "Activated on this account — cancel any time",
     ],
     paymentTill: "860008826",
     paymentQr: "assets/img/payment-qr.webp",
@@ -755,13 +761,20 @@
     );
   }
 
-  // Plan prices live in PKR. USD is a display conversion rounded down to whole
-  // dollars (floor), never up, so the dollar price is always the lower value.
+  // Plan prices live in PKR with an explicit USD amount set in the admin
+  // portal. Older rows without a USD price fall back to the floor conversion.
   function pkrToUsd(pkr) {
     const rate = Number(cfg.usdRate) || 280;
     const amount = Number(pkr) || 0;
     if (amount <= 0) return 0;
     return Math.max(1, Math.floor(amount / rate));
+  }
+
+  function planUsd(plan) {
+    const subject = plan || {};
+    const explicit = Number(subject.priceUsd);
+    if (Number.isFinite(explicit) && explicit > 0) return explicit;
+    return pkrToUsd(subject.pricePkr);
   }
 
   function usdPrice(pkr) {
@@ -775,6 +788,17 @@
   function dualPrice(pkr) {
     const amount = Number(pkr) || 0;
     return amount > 0 ? usdPrice(amount) + " (" + pkrPrice(amount) + ")" : "$0";
+  }
+
+  // dualMoney renders an explicit USD amount beside its PKR amount, used by
+  // plans and Machine Hunt seats whose USD price is operator-set.
+  function dualMoney(usd, pkr) {
+    const usdAmount = Number(usd) || 0;
+    const pkrAmount = Number(pkr) || 0;
+    if (usdAmount <= 0 && pkrAmount <= 0) return "$0";
+    if (usdAmount <= 0) return pkrPrice(pkrAmount);
+    if (pkrAmount <= 0) return "$" + formatCount(usdAmount);
+    return "$" + formatCount(usdAmount) + " (" + pkrPrice(pkrAmount) + ")";
   }
 
   function bankTransfer() {
@@ -835,11 +859,12 @@
     const amount = Number(subject.pricePkr) || 0;
     const days = Number(subject.periodDays) || 30;
     const period = days === 7 ? "week" : days === 365 ? "year" : days === 30 ? "month" : days + " days";
-    const usd = usdPrice(amount);
+    const usdAmount = planUsd(subject);
+    const usd = "$" + formatCount(usdAmount);
     const pkr = pkrPrice(amount);
     return {
       amount: amount,
-      usdAmount: pkrToUsd(amount),
+      usdAmount: usdAmount,
       period: period,
       price: usd,
       pkr: pkr,
@@ -1705,9 +1730,11 @@
     phoneVerified: phoneVerified,
     planPrice: planPrice,
     pkrToUsd: pkrToUsd,
+    planUsd: planUsd,
     usdPrice: usdPrice,
     pkrPrice: pkrPrice,
     dualPrice: dualPrice,
+    dualMoney: dualMoney,
     bankTransfer: bankTransfer,
     bankTransferHTML: bankTransferHTML,
     wireBankCopy: wireBankCopy,

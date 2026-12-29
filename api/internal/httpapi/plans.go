@@ -39,6 +39,7 @@ type planPayload struct {
 	Name        string   `json:"name"`
 	Tagline     string   `json:"tagline"`
 	PricePKR    int      `json:"pricePkr"`
+	PriceUSD    int      `json:"priceUsd"`
 	PeriodDays  int      `json:"periodDays"`
 	Features    []string `json:"features"`
 	PaymentTill string   `json:"paymentTill"`
@@ -111,6 +112,8 @@ func buildPlanInput(p planPayload) (store.PlanInput, string) {
 		return store.PlanInput{}, "Tagline must be 240 characters or fewer."
 	case p.PricePKR < 0 || p.PricePKR > 10_000_000:
 		return store.PlanInput{}, "Price must be between 0 and 10,000,000 PKR."
+	case p.PriceUSD < 0 || p.PriceUSD > 1_000_000:
+		return store.PlanInput{}, "USD price must be between 0 and 1,000,000."
 	case p.PeriodDays < 1 || p.PeriodDays > 365:
 		return store.PlanInput{}, "Billing period must be between 1 and 365 days."
 	case len(features) > 12:
@@ -127,6 +130,7 @@ func buildPlanInput(p planPayload) (store.PlanInput, string) {
 		Name:        p.Name,
 		Tagline:     p.Tagline,
 		PricePKR:    p.PricePKR,
+		PriceUSD:    p.PriceUSD,
 		PeriodDays:  p.PeriodDays,
 		Features:    features,
 		PaymentTill: p.PaymentTill,
