@@ -765,8 +765,9 @@
           </div>
           <p class="admin-note">
             Exams run on the paid VPN pool. Candidates enroll from /exams with a payment receipt or an
-            exam voucher code; approving an enrollment or redeeming a code starts the exam clock and
-            provisions every machine. Flag and PDF/DOCX report submission happens in the candidate portal.
+            exam voucher code. Approval (or redeeming a code) only clears the attempt — the candidate
+            starts the exam when ready, which begins the exam clock and provisions every machine. Flag
+            and PDF/DOCX report submission happens in the candidate portal.
           </p>
           <form class="exam-admin-form" data-exam-form novalidate hidden>
             <div class="admin-panel-head">
@@ -827,7 +828,7 @@
                 <textarea name="audience" rows="3" maxlength="2000" placeholder="One audience bullet per line."></textarea>
               </label>
               <label class="field"><span class="field-label">Key differentiators <span class="field-opt">optional</span></span>
-                <textarea name="differentiators" rows="3" maxlength="4000" placeholder="One clock for every machine | Approval starts a single countdown that covers every allocated machine."></textarea>
+                <textarea name="differentiators" rows="3" maxlength="4000" placeholder="One clock for every machine | Starting the exam begins a single countdown that covers every allocated machine."></textarea>
                 <span class="field-help">One per line as Title | Body. Leave empty to use the default five.</span>
               </label>
               <div class="field-row">
@@ -896,7 +897,7 @@
               <select data-exam-status-filter>
                 <option value="">All statuses</option>
                 <option value="pending">Pending review</option>
-                <option value="approved">In progress</option>
+                <option value="approved">Approved / in progress</option>
                 <option value="completed">Completed</option>
                 <option value="rejected">Rejected</option>
                 <option value="expired">Expired</option>
@@ -904,9 +905,10 @@
             </label>
           </div>
           <p class="admin-note">
-            Verify the receipt screenshot, then approve to start the exam clock and provision every
-            machine. Receipt screenshots are deleted after 3 business days; candidate reports stay
-            downloadable for 7 days after submission.
+            Verify the receipt screenshot, then approve. Approval only clears the attempt — the
+            candidate starts the exam when ready, which begins the clock and provisions every machine.
+            Receipt screenshots are deleted after 3 business days; candidate reports stay downloadable
+            for 7 days after submission.
           </p>
           <div class="exam-admin-queue" data-exam-enrollments>
             <p class="muted exam-admin-queue-empty">Loading enrollments…</p>
@@ -927,9 +929,9 @@
             </div>
           </div>
           <p class="admin-note">
-            Codes tied to one exam. Redeeming a code creates an approved enrollment immediately,
-            starts the exam clock and provisions every machine — no payment receipt or manual
-            approval. Each account can redeem a code once.
+            Codes tied to one exam. Redeeming a code creates an approved enrollment immediately — no
+            payment receipt or manual approval. The candidate starts the exam when ready, which begins
+            the clock and provisions every machine. Each account can redeem a code once.
           </p>
           <div class="voucher-list" data-admin-exam-vouchers>
             <p class="muted">Loading exam vouchers…</p>
@@ -942,6 +944,6 @@
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=35"></script>
   <script src="assets/js/shell.js?v=29"></script>
-  <script src="assets/js/admin.js?v=48"></script>
+  <script src="assets/js/admin.js?v=49"></script>
 </body>
 </html>

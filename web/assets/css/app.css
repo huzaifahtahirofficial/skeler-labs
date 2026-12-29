@@ -8570,6 +8570,10 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .exam-panel-note { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .exam-panel-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .exam-panel-actions .form-msg { flex: 1 1 200px; margin: 0; }
+.exam-panel-actions .btn-primary.is-confirming { border-color: var(--red); background: var(--red); color: var(--white); }
+
+.exam-start-panel { border-color: var(--red-line); background: var(--red-soft); }
+.exam-start-panel .exam-panel-actions { justify-content: flex-start; }
 
 .exam-flags-panel.is-done { border-color: rgba(154, 209, 163, 0.28); background: rgba(154, 209, 163, 0.04); }
 .exam-flags-progress { color: var(--muted-2); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; }

@@ -31,6 +31,7 @@ var (
 	ErrExamInUse             = errors.New("exam already has enrollments")
 	ErrExamClosed            = errors.New("exam is not open for enrollment")
 	ErrExamNotApproved       = errors.New("enrollment is not approved")
+	ErrExamNotStarted        = errors.New("exam has not been started yet")
 	ErrExamExpired           = errors.New("exam time window has ended")
 	ErrExamCompleted         = errors.New("exam is already completed")
 	ErrExamAlreadyReviewed   = errors.New("enrollment has already been reviewed")
@@ -1062,8 +1063,9 @@ func (s *Store) ExamEnrollmentReceipt(ctx context.Context, id string) (string, [
 	return mime, data, nil
 }
 
-// ApproveExamEnrollment marks a paid registration approved and starts its time
-// frame. Retrying an already-approved, unexpired attempt is idempotent.
+// ApproveExamEnrollment marks a paid registration approved. The exam clock is
+// not started here: the candidate starts the exam when ready. Retrying an
+// already-approved attempt is idempotent.
 func (s *Store) ApproveExamEnrollment(ctx context.Context, id, reviewerID string) (ExamEnrollment, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -1072,15 +1074,13 @@ func (s *Store) ApproveExamEnrollment(ctx context.Context, id, reviewerID string
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var status string
-	var duration int
 	var expiresAt *time.Time
 	var examID string
 	err = tx.QueryRow(ctx, `
-		select en.status, e.duration_minutes, en.expires_at, en.exam_id::text
+		select en.status, en.expires_at, en.exam_id::text
 		  from exam_enrollments en
-		  join exams e on e.id = en.exam_id
 		 where en.id = $1::uuid
-		 for update of en`, id).Scan(&status, &duration, &expiresAt, &examID)
+		 for update of en`, id).Scan(&status, &expiresAt, &examID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ExamEnrollment{}, ErrNotFound
 	}
@@ -1088,7 +1088,7 @@ func (s *Store) ApproveExamEnrollment(ctx context.Context, id, reviewerID string
 		return ExamEnrollment{}, fmt.Errorf("lock enrollment: %w", err)
 	}
 	if status == "approved" {
-		if expiresAt != nil && expiresAt.After(time.Now().UTC()) {
+		if expiresAt == nil || expiresAt.After(time.Now().UTC()) {
 			if err := tx.Commit(ctx); err != nil {
 				return ExamEnrollment{}, fmt.Errorf("commit enrollment retry: %w", err)
 			}
@@ -1109,14 +1109,81 @@ func (s *Store) ApproveExamEnrollment(ctx context.Context, id, reviewerID string
 	_, err = tx.Exec(ctx, `
 		update exam_enrollments set
 			status = 'approved', reviewed_by = nullif($2, '')::uuid, reviewed_at = now(),
-			review_note = '', started_at = now(),
-			expires_at = now() + make_interval(mins => $3), updated_at = now()
-		where id = $1::uuid`, id, reviewerID, duration)
+			review_note = '', updated_at = now()
+		where id = $1::uuid`, id, reviewerID)
 	if err != nil {
 		return ExamEnrollment{}, fmt.Errorf("approve enrollment: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return ExamEnrollment{}, fmt.Errorf("commit approve enrollment: %w", err)
+	}
+	return s.ExamEnrollmentByID(ctx, id)
+}
+
+// StartExamEnrollment begins the candidate-controlled exam clock exactly once.
+// The first call fixes started_at and the deadline; later calls return the
+// running attempt unchanged so a retry never extends the time frame.
+func (s *Store) StartExamEnrollment(ctx context.Context, id, userID string) (ExamEnrollment, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ExamEnrollment{}, fmt.Errorf("begin start enrollment: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var status, ownerID string
+	var startedAt, expiresAt *time.Time
+	var duration int
+	var examID string
+	err = tx.QueryRow(ctx, `
+		select en.status, en.user_id::text, en.started_at, en.expires_at, e.duration_minutes, en.exam_id::text
+		  from exam_enrollments en
+		  join exams e on e.id = en.exam_id
+		 where en.id = $1::uuid
+		 for update of en`, id).Scan(&status, &ownerID, &startedAt, &expiresAt, &duration, &examID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ExamEnrollment{}, ErrNotFound
+	}
+	if err != nil {
+		return ExamEnrollment{}, fmt.Errorf("lock enrollment start: %w", err)
+	}
+	if ownerID != userID {
+		return ExamEnrollment{}, ErrNotFound
+	}
+	if status == "completed" {
+		return ExamEnrollment{}, ErrExamCompleted
+	}
+	if status == "expired" {
+		return ExamEnrollment{}, ErrExamExpired
+	}
+	if status != "approved" {
+		return ExamEnrollment{}, ErrExamNotApproved
+	}
+	if startedAt != nil {
+		if expiresAt != nil && expiresAt.After(time.Now().UTC()) {
+			if err := tx.Commit(ctx); err != nil {
+				return ExamEnrollment{}, fmt.Errorf("commit enrollment start retry: %w", err)
+			}
+			return s.ExamEnrollmentByID(ctx, id)
+		}
+		return ExamEnrollment{}, ErrExamExpired
+	}
+	var machines int
+	if err := tx.QueryRow(ctx, `select count(*)::int from exam_machines where exam_id = $1::uuid`, examID).Scan(&machines); err != nil {
+		return ExamEnrollment{}, fmt.Errorf("enrollment start machine count: %w", err)
+	}
+	if machines == 0 {
+		return ExamEnrollment{}, ErrExamNoMachines
+	}
+	if _, err := tx.Exec(ctx, `
+		update exam_enrollments set
+			started_at = now(),
+			expires_at = now() + make_interval(mins => $2),
+			updated_at = now()
+		where id = $1::uuid and started_at is null`, id, duration); err != nil {
+		return ExamEnrollment{}, fmt.Errorf("start enrollment: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ExamEnrollment{}, fmt.Errorf("commit start enrollment: %w", err)
 	}
 	return s.ExamEnrollmentByID(ctx, id)
 }
@@ -1207,7 +1274,10 @@ func (s *Store) LeaseExamLabSession(ctx context.Context, in ExamLeaseInput, slot
 	if status != "approved" {
 		return LabSession{}, ErrExamNotApproved
 	}
-	if expiresAt == nil || !expiresAt.After(time.Now().UTC()) {
+	if expiresAt == nil {
+		return LabSession{}, ErrExamNotStarted
+	}
+	if !expiresAt.After(time.Now().UTC()) {
 		return LabSession{}, ErrExamExpired
 	}
 
@@ -1550,7 +1620,10 @@ func (s *Store) SubmitExamFlags(ctx context.Context, enrollmentID, userID string
 	if status != "approved" {
 		return ExamSubmission{}, ErrExamNotApproved
 	}
-	if expiresAt == nil || !expiresAt.After(time.Now().UTC()) {
+	if expiresAt == nil {
+		return ExamSubmission{}, ErrExamNotStarted
+	}
+	if !expiresAt.After(time.Now().UTC()) {
 		return ExamSubmission{}, ErrExamExpired
 	}
 
@@ -1694,7 +1767,10 @@ func (s *Store) SubmitExamReport(ctx context.Context, enrollmentID, userID, file
 	if status != "approved" {
 		return ExamSubmission{}, ErrExamNotApproved
 	}
-	if expiresAt == nil || !expiresAt.After(time.Now().UTC()) {
+	if expiresAt == nil {
+		return ExamSubmission{}, ErrExamNotStarted
+	}
+	if !expiresAt.After(time.Now().UTC()) {
 		return ExamSubmission{}, ErrExamExpired
 	}
 
@@ -1956,9 +2032,9 @@ func (s *Store) ExamVoucherByCode(ctx context.Context, code string) (ExamVoucher
 		`select `+examVoucherColumns+examVoucherFrom+` where v.code = $1`, code))
 }
 
-// RedeemExamVoucher consumes a code and creates an approved enrollment that
-// starts its clock immediately. The voucher row is locked for the transaction
-// so concurrent redemptions cannot overshoot max_redemptions.
+// RedeemExamVoucher consumes a code and creates an approved enrollment ready
+// for the candidate to start. The voucher row is locked for the transaction so
+// concurrent redemptions cannot overshoot max_redemptions.
 func (s *Store) RedeemExamVoucher(ctx context.Context, userID, code string) (ExamEnrollment, error) {
 	code = normalizeExamVoucherCode(code)
 	tx, err := s.pool.Begin(ctx)
@@ -2004,10 +2080,9 @@ func (s *Store) RedeemExamVoucher(ctx context.Context, userID, code string) (Exa
 	}
 
 	var examActive bool
-	var duration int
 	err = tx.QueryRow(ctx,
-		`select is_active, duration_minutes from exams where id = $1::uuid for share`, examID,
-	).Scan(&examActive, &duration)
+		`select is_active from exams where id = $1::uuid for share`, examID,
+	).Scan(&examActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ExamEnrollment{}, ErrExamNotFound
 	}
@@ -2045,11 +2120,10 @@ func (s *Store) RedeemExamVoucher(ctx context.Context, userID, code string) (Exa
 	err = tx.QueryRow(ctx, `
 		insert into exam_enrollments
 			(exam_id, user_id, status, payment_method, payment_reference, amount_pkr,
-			 reviewed_at, started_at, expires_at)
-		values ($1::uuid, $2::uuid, 'approved', 'voucher', $3, 0,
-		        now(), now(), now() + make_interval(mins => $4))
+			 reviewed_at)
+		values ($1::uuid, $2::uuid, 'approved', 'voucher', $3, 0, now())
 		returning id::text`,
-		examID, userID, code, duration,
+		examID, userID, code,
 	).Scan(&enrollmentID)
 	if isUniqueViolation(err) {
 		return ExamEnrollment{}, ErrExamEnrollmentExists

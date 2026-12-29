@@ -5907,8 +5907,8 @@
         '<div class="voucher-created-code"><code>' + S.escape(voucher.code) + "</code>" +
           '<button class="btn btn-sm" type="button" data-exam-voucher-copy="' + S.escape(voucher.code) +
             '">' + S.icon("copy") + "Copy</button></div>" +
-        '<p class="form-hint">Share the code with the candidate. Redeeming it in the exam portal starts the ' +
-          "exam clock and provisions the exam machines immediately.</p>" +
+        '<p class="form-hint">Share the code with the candidate. Redeeming it in the exam portal creates an ' +
+          "approved attempt; the candidate starts the exam clock and machines themselves when ready.</p>" +
         '<div class="modal-actions">' +
           '<button type="button" class="btn btn-primary" data-exam-voucher-done>Done</button>' +
         "</div>" +
@@ -5959,8 +5959,8 @@
             '<label class="field"><span class="field-label">Expires <span class="field-opt">optional</span></span>' +
               '<input name="expiresAt" type="date"></label>' +
           "</div>" +
-          '<p class="form-hint">Redeeming the code creates an approved enrollment immediately, starts the ' +
-            "exam clock and provisions every machine. Each account can redeem a code once.</p>" +
+          '<p class="form-hint">Redeeming the code creates an approved enrollment immediately. The clock ' +
+            "and machines start only when the candidate starts the exam. Each account can redeem a code once.</p>" +
         "</div>" +
         '<div class="form-msg" data-exam-voucher-msg role="alert"></div>' +
         '<div class="modal-actions">' +
@@ -6138,9 +6138,12 @@
   }
 
   function examEnrollCard(en) {
-    const meta = examStatusMeta(en.status);
     const pending = en.status === "pending";
     const approved = en.status === "approved";
+    const started = Boolean(en.startedAt);
+    const meta = approved && !started
+      ? { label: "Approved · not started", admin: "is-live" }
+      : examStatusMeta(en.status);
     const sub = en.submission || null;
     const machines = en.machines || [];
 
@@ -6177,7 +6180,7 @@
             if (live) {
               controls = '<button class="btn btn-sm btn-danger" type="button" data-exam-machine-stop data-id="' +
                 S.escape(en.id) + '" data-machine="' + S.escape(machine.id) + '">Stop</button>';
-            } else if (approved && restartable) {
+            } else if (approved && started && restartable) {
               controls = '<button class="btn btn-sm" type="button" data-exam-machine-start data-id="' +
                 S.escape(en.id) + '" data-machine="' + S.escape(machine.id) + '">Start</button>';
             }
@@ -6235,10 +6238,10 @@
     if (pending) {
       actions +=
         '<button class="btn btn-sm btn-primary" type="button" data-exam-approve data-id="' +
-          S.escape(en.id) + '">Approve &amp; start</button>' +
+          S.escape(en.id) + '">Approve</button>' +
         '<button class="btn btn-sm btn-danger" type="button" data-exam-reject data-id="' +
           S.escape(en.id) + '">Reject</button>';
-    } else if (approved) {
+    } else if (approved && started) {
       actions +=
         '<button class="btn btn-sm" type="button" data-exam-approve data-id="' + S.escape(en.id) +
           '">Retry machines</button>';
@@ -6493,13 +6496,13 @@
     const ok = await confirmDialog({
       title: pending ? "Approve this exam enrollment?" : "Start remaining exam machines?",
       body: pending
-        ? "Approval starts the <strong>" + S.escape(examDurationLabel(en.durationMinutes)) +
-          "</strong> time frame and provisions <strong>" + machineCount + " " +
-          S.plural(machineCount, "machine") + "</strong> on the paid VPN pool for <strong>" +
-          S.escape(en.email || en.handle) + "</strong>."
+        ? "Approval confirms the payment for <strong>" + S.escape(en.email || en.handle) +
+          "</strong>. It does not start the <strong>" + S.escape(examDurationLabel(en.durationMinutes)) +
+          "</strong> time frame or provision machines — the candidate starts the exam themselves when ready. " +
+          "<strong>" + machineCount + " " + S.plural(machineCount, "machine") + "</strong> are allocated to this exam."
         : "The exam clock is already running for <strong>" + S.escape(en.email || en.handle) +
           "</strong>. Retrying starts any machine that is not running yet.",
-      confirm: pending ? "Approve & start" : "Retry machines",
+      confirm: pending ? "Approve" : "Retry machines",
     });
     if (!ok) return;
     if (button) {
@@ -6510,14 +6513,15 @@
       const data = await adminApi("/api/admin/exam-enrollments/" + encodeURIComponent(en.id) + "/approve", {
         method: "POST",
       });
-      S.toast((data && data.message) || "Enrollment approved. Machines are being provisioned.", "ok");
+      S.toast((data && data.message) ||
+        (pending ? "Enrollment approved. The candidate can start the exam when ready." : "Machines are being provisioned."), "ok");
       await loadExams();
     } catch (err) {
       if (authExpired(err)) return;
       S.toast((err && err.message) || "Could not approve the enrollment.", "warn");
       if (button) {
         button.disabled = false;
-        button.textContent = pending ? "Approve & start" : "Retry machines";
+        button.textContent = pending ? "Approve" : "Retry machines";
       }
     }
   }

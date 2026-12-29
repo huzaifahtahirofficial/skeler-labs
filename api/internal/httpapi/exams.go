@@ -201,15 +201,15 @@ func (a *API) handleCreateExamEnrollment(w http.ResponseWriter, r *http.Request)
 
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"enrollment":          enrollment,
-		"message":             "Enrollment submitted. The exam starts once an administrator approves your payment.",
+		"message":             "Enrollment submitted. Once approved, you can start the exam whenever you are ready.",
 		"reportRetentionDays": store.ExamReportRetentionDays,
 	})
 }
 
-// handleRedeemExamVoucher consumes an admin-issued exam code and starts the
-// enrollment immediately, skipping the payment review queue. Every candidate
-// and hosting gate is checked before the code is consumed so a failed redeem
-// never burns the voucher.
+// handleRedeemExamVoucher consumes an admin-issued exam code and creates an
+// approved enrollment ready for the candidate to start, skipping the payment
+// review queue. Every candidate and hosting gate is checked before the code is
+// consumed so a failed redeem never burns the voucher.
 func (a *API) handleRedeemExamVoucher(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	if user == nil {
@@ -329,15 +329,9 @@ func (a *API) handleRedeemExamVoucher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.startExamMachines(ctx, enrollment)
-
-	final, err := a.store.ExamEnrollmentByID(ctx, enrollment.ID)
-	if err != nil {
-		final = enrollment
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"enrollment":          a.presentEnrollment(ctx, final, true),
-		"message":             "Exam voucher redeemed. The exam clock has started and machines are being provisioned.",
+		"enrollment":          a.presentEnrollment(ctx, enrollment, true),
+		"message":             "Exam voucher redeemed. Start the exam when you are ready.",
 		"reportRetentionDays": store.ExamReportRetentionDays,
 	})
 }
@@ -370,7 +364,126 @@ func (a *API) handleMyExamEnrollments(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleStartExamMachine leases one machine of an approved attempt on the paid
+// handleStartExamEnrollment lets the candidate begin an approved attempt. It
+// fixes the exam clock on the first call and provisions every machine; retrying
+// an already-started attempt returns it unchanged.
+func (a *API) handleStartExamEnrollment(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	if user == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "invalid_id", "Invalid enrollment identifier.")
+		return
+	}
+	if ok, retry := a.limiter.allow("exam-start:"+user.ID, 10, 10*time.Minute); !ok {
+		w.Header().Set("Retry-After", retrySeconds(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited",
+			"You are starting exams too quickly. Wait a moment and try again.")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	_, _ = a.store.ExpireExamEnrollments(ctx)
+
+	enrollment, err := a.store.ExamEnrollmentByIDForUser(ctx, id, user.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	switch enrollment.Status {
+	case "completed":
+		writeError(w, http.StatusConflict, "exam_completed", "This exam attempt is already completed.")
+		return
+	case "expired":
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	case "approved":
+	default:
+		message := "Your enrollment is awaiting payment approval."
+		if enrollment.Status == "rejected" {
+			message = "This enrollment was not approved."
+		}
+		writeError(w, http.StatusConflict, "exam_not_approved", message)
+		return
+	}
+	if enrollment.StartedAt == nil {
+		if len(enrollment.Machines) == 0 {
+			writeError(w, http.StatusUnprocessableEntity, "no_machines",
+				"This exam has no machines configured yet. Contact the operator.")
+			return
+		}
+		if err := a.examHostReady(ctx); err != nil {
+			a.writeExamHostError(w, err)
+			return
+		}
+		for _, machine := range enrollment.Machines {
+			if _, err := a.store.ExamLabBySlug(ctx, machine.LabSlug); err != nil {
+				label := machine.Title
+				if label == "" {
+					label = machine.LabTitle
+				}
+				if label == "" {
+					label = machine.LabSlug
+				}
+				writeError(w, http.StatusUnprocessableEntity, "lab_not_runnable",
+					fmt.Sprintf("Machine %q is not runnable right now. Contact the operator.", label))
+				return
+			}
+		}
+	}
+
+	wasStarted := enrollment.StartedAt != nil
+	started, err := a.store.StartExamEnrollment(ctx, id, user.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Enrollment not found.")
+		return
+	case errors.Is(err, store.ErrExamCompleted):
+		writeError(w, http.StatusConflict, "exam_completed", "This exam attempt is already completed.")
+		return
+	case errors.Is(err, store.ErrExamNotApproved):
+		writeError(w, http.StatusConflict, "exam_not_approved", "Your enrollment is awaiting payment approval.")
+		return
+	case errors.Is(err, store.ErrExamExpired):
+		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
+		return
+	case errors.Is(err, store.ErrExamNoMachines):
+		writeError(w, http.StatusUnprocessableEntity, "no_machines",
+			"This exam has no machines configured yet. Contact the operator.")
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+
+	if !wasStarted {
+		a.startExamMachines(ctx, started)
+	}
+
+	final, err := a.store.ExamEnrollmentByID(ctx, id)
+	if err != nil {
+		final = started
+	}
+	message := "Exam started. The clock is running and machines are being provisioned."
+	if wasStarted {
+		message = "This exam is already running."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enrollment":          a.presentEnrollment(ctx, final, true),
+		"message":             message,
+		"reportRetentionDays": store.ExamReportRetentionDays,
+	})
+}
+
+// handleStartExamMachine leases one machine of a started attempt on the paid
 // pool and launches it asynchronously. Every machine shares the enrollment's
 // fixed expiry, so restarting a machine never extends the time window.
 func (a *API) handleStartExamMachine(w http.ResponseWriter, r *http.Request) {
@@ -422,7 +535,11 @@ func (a *API) handleStartExamMachine(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "exam_not_approved", message)
 		return
 	}
-	if enrollment.ExpiresAt == nil || !enrollment.ExpiresAt.After(time.Now().UTC()) {
+	if enrollment.ExpiresAt == nil {
+		writeError(w, http.StatusConflict, "exam_not_started", "Start the exam first to begin the clock and provision machines.")
+		return
+	}
+	if !enrollment.ExpiresAt.After(time.Now().UTC()) {
 		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
 		return
 	}
@@ -474,6 +591,9 @@ func (a *API) handleStartExamMachine(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, store.ErrExamNotApproved):
 		writeError(w, http.StatusConflict, "exam_not_approved", "Your enrollment is awaiting payment approval.")
+		return
+	case errors.Is(err, store.ErrExamNotStarted):
+		writeError(w, http.StatusConflict, "exam_not_started", "Start the exam first to begin the clock and provision machines.")
 		return
 	case errors.Is(err, store.ErrExamExpired):
 		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
@@ -645,6 +765,9 @@ func (a *API) handleSubmitExamFlags(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrExamNotApproved):
 		writeError(w, http.StatusConflict, "exam_not_approved", "Your enrollment is awaiting payment approval.")
 		return
+	case errors.Is(err, store.ErrExamNotStarted):
+		writeError(w, http.StatusConflict, "exam_not_started", "Start the exam before submitting flags.")
+		return
 	case errors.Is(err, store.ErrExamExpired):
 		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
 		return
@@ -751,6 +874,9 @@ func (a *API) handleSubmitExamReport(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, store.ErrExamNotApproved):
 		writeError(w, http.StatusConflict, "exam_not_approved", "Your enrollment is awaiting payment approval.")
+		return
+	case errors.Is(err, store.ErrExamNotStarted):
+		writeError(w, http.StatusConflict, "exam_not_started", "Start the exam before submitting the report.")
 		return
 	case errors.Is(err, store.ErrExamExpired):
 		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
@@ -1474,8 +1600,9 @@ func (a *API) handleAdminExamReport(w http.ResponseWriter, r *http.Request) {
 	writeExamReportDownload(w, filename, mime, data)
 }
 
-// handleAdminApproveExamEnrollment verifies payment manually, starts the exam
-// clock and provisions every exam machine.
+// handleAdminApproveExamEnrollment verifies payment manually. Approval does
+// not start the exam clock or provision machines; the candidate starts the
+// exam when they choose to.
 func (a *API) handleAdminApproveExamEnrollment(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if !uuidPattern.MatchString(id) {
@@ -1511,26 +1638,6 @@ func (a *API) handleAdminApproveExamEnrollment(w http.ResponseWriter, r *http.Re
 			"Add at least one machine to this exam before approving enrollment.")
 		return
 	}
-	if enrollment.Status == "pending" {
-		if err := a.examHostReady(ctx); err != nil {
-			a.writeExamHostError(w, err)
-			return
-		}
-		for _, machine := range enrollment.Machines {
-			if _, err := a.store.ExamLabBySlug(ctx, machine.LabSlug); err != nil {
-				label := machine.Title
-				if label == "" {
-					label = machine.LabTitle
-				}
-				if label == "" {
-					label = machine.LabSlug
-				}
-				writeError(w, http.StatusUnprocessableEntity, "lab_not_runnable",
-					fmt.Sprintf("Machine %q is not runnable right now. Fix the exam machine list before approving.", label))
-				return
-			}
-		}
-	}
 
 	approved, err := a.store.ApproveExamEnrollment(ctx, id, reviewer)
 	switch {
@@ -1550,15 +1657,13 @@ func (a *API) handleAdminApproveExamEnrollment(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	a.startExamMachines(ctx, approved)
-
 	final, err := a.store.ExamEnrollmentByID(ctx, id)
 	if err != nil {
 		final = approved
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enrollment": a.presentEnrollment(ctx, final, false),
-		"message":    "Enrollment approved. The exam clock has started and machines are being provisioned.",
+		"message":    "Enrollment approved. The candidate can start the exam when ready.",
 	})
 }
 
@@ -1652,7 +1757,12 @@ func (a *API) handleAdminStartExamMachine(w http.ResponseWriter, r *http.Request
 			"Approve the enrollment before starting its machines.")
 		return
 	}
-	if enrollment.ExpiresAt == nil || !enrollment.ExpiresAt.After(time.Now().UTC()) {
+	if enrollment.ExpiresAt == nil {
+		writeError(w, http.StatusConflict, "exam_not_started",
+			"The candidate has not started this exam yet.")
+		return
+	}
+	if !enrollment.ExpiresAt.After(time.Now().UTC()) {
 		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")
 		return
 	}
@@ -1704,6 +1814,10 @@ func (a *API) handleAdminStartExamMachine(w http.ResponseWriter, r *http.Request
 		return
 	case errors.Is(err, store.ErrExamNotApproved):
 		writeError(w, http.StatusConflict, "exam_not_approved", "Approve the enrollment before starting its machines.")
+		return
+	case errors.Is(err, store.ErrExamNotStarted):
+		writeError(w, http.StatusConflict, "exam_not_started",
+			"The candidate has not started this exam yet.")
 		return
 	case errors.Is(err, store.ErrExamExpired):
 		writeError(w, http.StatusConflict, "exam_expired", "The time window for this exam has ended.")

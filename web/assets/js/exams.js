@@ -175,7 +175,11 @@
   function examStatusPill(exam) {
     const open = openEnrollmentForExam(exam.slug);
     if (open) {
-      if (open.status === "approved") return { label: "Voucher active", cls: "is-approved" };
+      if (open.status === "approved") {
+        return open.startedAt
+          ? { label: "In progress", cls: "is-approved" }
+          : { label: "Ready to start", cls: "is-approved" };
+      }
       if (open.status === "completed") return { label: "Completed", cls: "is-completed" };
       return { label: "Voucher pending review", cls: "is-pending" };
     }
@@ -263,7 +267,7 @@
 
   /* --------------------------------------------------------------- machines */
 
-  function renderMachineCard(en, machine, index, liveEnrollment, now) {
+  function renderMachineCard(en, machine, index, liveEnrollment, now, readyToStart) {
     const session = machine.session || null;
     const st = machineSessionState(session, now);
     const labelMap = {
@@ -316,7 +320,10 @@
     } else if (st === "stopped") {
       stateHtml = '<p class="exam-machine-state">This machine was stopped.</p>';
     } else {
-      stateHtml = '<p class="exam-machine-state">Not started yet. Start it to provision the target.</p>';
+      stateHtml = '<p class="exam-machine-state">' +
+        (readyToStart
+          ? "Provisions when you start the exam."
+          : "Not started yet. Start it to provision the target.") + "</p>";
     }
 
     const title = machine.title || machine.labTitle || machine.labSlug;
@@ -469,11 +476,31 @@
 
   /* --------------------------------------------------------------- attempts */
 
+  function renderStartPanel(en) {
+    const machines = en.machines || [];
+    return (
+      '<div class="exam-panel exam-start-panel">' +
+        '<div class="exam-panel-head">' +
+          '<div><span class="eyebrow">Ready when you are</span><h4>Start the exam</h4></div>' +
+        "</div>" +
+        '<p class="exam-panel-note">Starting begins the ' + S.escape(durationLabel(en.durationMinutes)) +
+          " clock and provisions " + S.escape(String(machines.length)) + " " +
+          S.plural(machines.length, "machine") + " over Skeler VPN. Start only when you are ready to work.</p>" +
+        '<div class="exam-panel-actions">' +
+          '<button class="btn btn-primary" type="button" data-exam-start-enroll="' + S.escape(en.id) + '">' +
+            S.icon("clock") + "Start exam</button>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
   function renderAttempt(en) {
     const now = Date.now();
-    const tag = statusMeta(en.status);
+    const started = Boolean(en.startedAt);
+    const readyToStart = en.status === "approved" && !started;
+    const tag = readyToStart ? { label: "Ready to start", cls: "is-approved" } : statusMeta(en.status);
     const expires = en.expiresAt ? Date.parse(en.expiresAt) : 0;
-    const liveEnrollment = en.status === "approved" && expires > now;
+    const liveEnrollment = en.status === "approved" && started && expires > now;
     const machines = en.machines || [];
     const sub = en.submission || null;
     const isVoucher = en.paymentMethod === "voucher";
@@ -484,11 +511,11 @@
     let note = "";
     if (en.status === "pending") {
       note = '<p class="exam-attempt-note">Receipt received ' + S.escape(S.timeAgo(en.receiptUploadedAt)) +
-        ". An operator verifies the payment manually. The exam clock starts the moment it is approved." + reference + "</p>";
+        ". An operator verifies the payment manually. Once approved, you start the exam when you are ready." + reference + "</p>";
     } else if (en.status === "rejected") {
       note = '<p class="exam-attempt-note is-bad">' + S.escape(en.reviewNote || "The payment could not be verified.") + "</p>";
     } else if (en.status === "approved") {
-      note = liveEnrollment
+      note = (readyToStart || liveEnrollment)
         ? ""
         : '<p class="exam-attempt-note is-bad">The time window for this attempt has ended.</p>';
     } else if (en.status === "expired") {
@@ -516,6 +543,11 @@
 
     let body = "";
     if (en.status === "approved") {
+      if (readyToStart) {
+        body += machines.length
+          ? renderStartPanel(en)
+          : '<p class="exam-attempt-note">No machines are attached to this exam yet. Contact the operator.</p>';
+      }
       if (machines.length) {
         const anyStartable = liveEnrollment && machines.some(function (machine) {
           const st = machineSessionState(machine.session, now);
@@ -534,7 +566,7 @@
           headActions += '<button class="btn btn-danger btn-sm" type="button" data-exam-stop-all data-enroll="' + S.escape(en.id) + '">' +
             "Stop all machines</button>";
         }
-        body += vpnStrip();
+        if (liveEnrollment) body += vpnStrip();
         body +=
           '<div class="exam-machines-head">' +
             '<span class="eyebrow">Targets</span>' +
@@ -542,10 +574,10 @@
           "</div>" +
           '<div class="exam-machines">' +
             machines.map(function (machine, index) {
-              return renderMachineCard(en, machine, index, liveEnrollment, now);
+              return renderMachineCard(en, machine, index, liveEnrollment, now, readyToStart);
             }).join("") +
           "</div>";
-      } else {
+      } else if (!readyToStart) {
         body += '<p class="exam-attempt-note">No machines are attached to this exam yet. Contact the operator.</p>';
       }
       if (liveEnrollment) {
@@ -608,7 +640,7 @@
       attemptsEl.innerHTML = S.emptyState(
         "flag",
         "No exam attempts yet",
-        "Get an exam voucher below and upload your payment receipt. Once an operator approves it, your machines and timer appear here.",
+        "Get an exam voucher below and upload your payment receipt. Once an operator approves it, start the exam here whenever you are ready.",
         '<a class="btn btn-primary" href="#exam-catalog">Browse certifications</a>'
       );
       S.icons(attemptsEl);
@@ -744,7 +776,7 @@
     return [
       {
         title: "One clock for every machine",
-        body: "Approval starts one countdown that covers every allocated machine.",
+        body: "Starting the exam begins one countdown that covers every allocated machine.",
       },
       {
         title: "All flags in one field",
@@ -756,7 +788,7 @@
       },
       {
         title: "Operator-verified payments",
-        body: "A person verifies your receipt before the clock starts.",
+        body: "A person verifies your receipt before you can start the exam.",
       },
       {
         title: "VPN-isolated targets",
@@ -799,8 +831,10 @@
       primaryCta = '<a class="btn btn-primary" href="' + S.escape(loginHref) + '">' + S.icon("receipt") + "Sign in to get voucher</a>";
     } else if (open) {
       const label = open.status === "completed" ? "View completed attempt"
-        : open.status === "pending" ? "Voucher pending review" : "Open attempt";
-      const iconName = open.status === "completed" ? "badge" : open.status === "pending" ? "clock" : "terminal";
+        : open.status === "pending" ? "Voucher pending review"
+        : open.startedAt ? "Open attempt" : "Ready to start";
+      const iconName = open.status === "completed" ? "badge"
+        : (open.status === "pending" || !open.startedAt) ? "clock" : "terminal";
       primaryCta = '<a class="btn btn-primary" href="#exam-history">' + S.icon(iconName) + label + "</a>";
     } else if (prereqPending) {
       primaryCta = '<a class="btn btn-primary" href="/path/' + S.escape((prereq && prereq.slug) || prereqPath) + '">' +
@@ -906,11 +940,11 @@
             "</li>"
           );
         }).join("") + "</ol>"
-      : '<p class="exam-detail-note">Machines are attached by an operator before approval. You will see the exact targets and flags in My attempts once your voucher is active.</p>';
+      : '<p class="exam-detail-note">Machines are attached by an operator before approval. You will see the exact targets and flags in My attempts once your voucher is approved.</p>';
 
     const steps = [
       ["Get the voucher", "Request a voucher and upload your payment receipt."],
-      ["Start your machines", "Once an operator approves it, the " + durationLabel(exam.durationMinutes) + " clock starts and your machines can be launched."],
+      ["Start the exam", "Once an operator approves your voucher, start the exam when you are ready. The " + durationLabel(exam.durationMinutes) + " clock and your machines begin then."],
       ["Submit flags", "Paste every machine's flag into the single flags field."],
       ["Upload the report", "Attach your PDF or DOCX report whenever you're ready. It completes the exam."],
     ];
@@ -1104,8 +1138,8 @@
           "</div>" +
           '<p class="form-hint">' + S.escape(payNote) + "</p>" +
           '<ul class="exam-pay-facts">' +
-            "<li>Time frame: <strong>" + S.escape(durationLabel(exam.durationMinutes)) + "</strong> — starts when an operator approves your voucher.</li>" +
-            "<li>Machines allocated on approval: <strong>" + S.escape(String(machines)) + "</strong>.</li>" +
+            "<li>Time frame: <strong>" + S.escape(durationLabel(exam.durationMinutes)) + "</strong> — starts when you start the exam.</li>" +
+            "<li>Machines allocated: <strong>" + S.escape(String(machines)) + "</strong> — provisioned when you start the exam.</li>" +
             "<li>Submit flags in a single field and upload your PDF or DOCX report.</li>" +
             "<li>Receipt screenshots are deleted after " + S.escape(String(state.receiptRetentionDays)) + " business days.</li>" +
           "</ul>" +
@@ -1282,7 +1316,7 @@
         '<div><div class="eyebrow">Access code</div><h3>Redeem an exam voucher</h3></div>' +
         '<button class="icon-btn" type="button" data-exam-redeem-close aria-label="Close">' + S.icon("x") + "</button>" +
       "</div>" +
-      '<p class="modal-lead">Paste the exam voucher code you were issued. Redeeming it starts the exam clock and provisions the exam machines immediately.</p>' +
+      '<p class="modal-lead">Paste the exam voucher code you were issued. Redeeming it adds an approved attempt — the exam clock and machines start only when you start the exam.</p>' +
       '<form class="proof-form" data-exam-redeem-form novalidate>' +
         (verified ? "" :
           '<div class="exam-notice">' + S.icon("alert") +
@@ -1334,7 +1368,7 @@
           body: JSON.stringify({ code: code }),
         });
         dialog.close();
-        S.toast((data && data.message) || "Exam voucher redeemed. The exam clock has started.", "ok");
+        S.toast((data && data.message) || "Exam voucher redeemed. Start the exam when you are ready.", "ok");
         const redeemedSlug = data && data.enrollment && data.enrollment.examSlug;
         await loadEnrollments({ force: true });
         if (detailMode && redeemedSlug && redeemedSlug !== detailSlug) {
@@ -1382,7 +1416,8 @@
       const message = (err && err.message) || "Could not start the machine.";
       S.toast(message, "warn");
       if (err && (err.code === "exam_expired" || err.code === "exam_completed" ||
-          err.code === "exam_not_approved" || err.code === "lab_hosting_unavailable" ||
+          err.code === "exam_not_approved" || err.code === "exam_not_started" ||
+          err.code === "lab_hosting_unavailable" ||
           err.code === "paid_pool_budget_reached" || err.code === "vpn_hub_unavailable")) {
         await loadEnrollments({ force: true });
       } else if (button) {
@@ -1418,7 +1453,8 @@
       } catch (err) {
         failures++;
         S.toast((err && err.message) || "Could not start a machine.", "warn");
-        if (err && (err.code === "exam_expired" || err.code === "exam_completed" || err.code === "exam_not_approved")) break;
+        if (err && (err.code === "exam_expired" || err.code === "exam_completed" ||
+            err.code === "exam_not_approved" || err.code === "exam_not_started")) break;
       }
     }
     if (!failures) {
@@ -1426,6 +1462,34 @@
     }
     await loadEnrollments({ force: true });
     schedulePoll();
+  }
+
+  async function startExamEnrollment(enrollmentId, button) {
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>Starting exam…';
+    }
+    try {
+      const data = await S.api("/api/exams/enrollments/" + encodeURIComponent(enrollmentId) + "/start", {
+        method: "POST",
+      });
+      S.toast((data && data.message) || "Exam started. The clock is running.", "ok");
+      await loadEnrollments({ force: true });
+    } catch (err) {
+      const message = (err && err.message) || "Could not start the exam.";
+      S.toast(message, "warn");
+      if (err && (err.code === "exam_expired" || err.code === "exam_completed" ||
+          err.code === "exam_not_approved" || err.code === "lab_hosting_unavailable" ||
+          err.code === "paid_pool_budget_reached" || err.code === "vpn_hub_unavailable" ||
+          err.code === "lab_not_runnable" || err.code === "no_machines")) {
+        await loadEnrollments({ force: true });
+      } else if (button) {
+        button.disabled = false;
+        button.innerHTML = S.icon("clock") + "Start exam";
+      }
+    } finally {
+      schedulePoll();
+    }
   }
 
   function armStopButton(button, confirmLabel, onConfirm) {
@@ -1537,7 +1601,8 @@
       if (err && (err.code === "flags_incomplete" || err.code === "machines_not_ready")) {
         await loadEnrollments({ force: true });
       } else {
-        if (err && (err.code === "exam_expired" || err.code === "exam_completed" || err.code === "exam_not_approved")) {
+        if (err && (err.code === "exam_expired" || err.code === "exam_completed" ||
+            err.code === "exam_not_approved" || err.code === "exam_not_started")) {
           await loadEnrollments({ force: true });
         } else {
           button.disabled = false;
@@ -1612,7 +1677,8 @@
       const message = (err && err.message) || "Could not submit the report.";
       setMsg(msg, message, "bad");
       S.toast(message, "warn");
-      if (err && (err.code === "exam_expired" || err.code === "exam_completed" || err.code === "exam_not_approved")) {
+      if (err && (err.code === "exam_expired" || err.code === "exam_completed" ||
+          err.code === "exam_not_approved" || err.code === "exam_not_started")) {
         await loadEnrollments({ force: true });
         return;
       }
@@ -1712,6 +1778,7 @@
     state.enrollments.forEach(function (en) {
       if (en.status === "pending") slow = true;
       if (en.status === "approved") {
+        if (!en.startedAt) return;
         slow = true;
         (en.machines || []).forEach(function (machine) {
           const st = machineSessionState(machine.session, now);
@@ -1894,6 +1961,14 @@
         }, 1400);
       }).catch(function () {
         S.toast("Could not copy the target IP.", "warn");
+      });
+      return;
+    }
+    const startExamBtn = event.target.closest("[data-exam-start-enroll]");
+    if (startExamBtn && !startExamBtn.disabled) {
+      event.preventDefault();
+      armStopButton(startExamBtn, "Confirm start · clock begins", function () {
+        startExamEnrollment(startExamBtn.getAttribute("data-exam-start-enroll") || "", startExamBtn);
       });
       return;
     }
