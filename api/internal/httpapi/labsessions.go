@@ -54,7 +54,8 @@ var vpnHandshakePollInterval = 2 * time.Second
 type labLaunchStore interface {
 	ClaimLabSessionLaunch(ctx context.Context, id string, maxAge time.Duration) (store.LabSession, bool, error)
 	LabSessionByID(ctx context.Context, id, userID string) (store.LabSession, error)
-	SetLabSessionFlag(ctx context.Context, id, flagSHA256 string) error
+	SetLabSessionFlags(ctx context.Context, id, flagSHA256, flag2SHA256 string) error
+	LabFlagCount(ctx context.Context, slug string) (int, error)
 	FailLabSession(ctx context.Context, id, reason string) error
 	MarkLabSessionRunning(ctx context.Context, id string, run store.RunningLabSession, ttl time.Duration) (store.LabSession, error)
 }
@@ -696,8 +697,17 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 		return claimed, err
 	}
 
+	flagCount, err := a.launchStore().LabFlagCount(ctx, claimed.Slug)
+	if err != nil {
+		a.failLaunch(ctx, claimed, "could not resolve the session flag count")
+		return claimed, err
+	}
 	rawFlag, flagHash := newLabFlag(claimed.Slug)
-	if err := a.launchStore().SetLabSessionFlag(ctx, claimed.ID, flagHash); err != nil {
+	rawFlag2, flag2Hash := "", ""
+	if flagCount >= 2 {
+		rawFlag2, flag2Hash = newLabFlag(claimed.Slug)
+	}
+	if err := a.launchStore().SetLabSessionFlags(ctx, claimed.ID, flagHash, flag2Hash); err != nil {
 		a.failLaunch(ctx, claimed, "could not store the session flag")
 		return claimed, err
 	}
@@ -713,7 +723,7 @@ func (a *API) launchFlyLabSession(ctx context.Context, session store.LabSession,
 			return claimed, errors.New("exam time window has ended")
 		}
 	}
-	env := labEnvironment(rawFlag, claimed, ttl)
+	env := labEnvironment(rawFlag, rawFlag2, claimed, ttl)
 	spec := fly.MachineSpec{
 		App:          claimed.SlotApp,
 		Name:         machineName(claimed.ID),
@@ -910,8 +920,17 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		image = a.cfg.NorthflankLabImage
 	}
 
+	flagCount, err := a.store.LabFlagCount(ctx, claimed.Slug)
+	if err != nil {
+		a.failLaunch(ctx, claimed, "could not resolve the session flag count")
+		return claimed, err
+	}
 	rawFlag, flagHash := newLabFlag(claimed.Slug)
-	if err := a.store.SetLabSessionFlag(ctx, claimed.ID, flagHash); err != nil {
+	rawFlag2, flag2Hash := "", ""
+	if flagCount >= 2 {
+		rawFlag2, flag2Hash = newLabFlag(claimed.Slug)
+	}
+	if err := a.store.SetLabSessionFlags(ctx, claimed.ID, flagHash, flag2Hash); err != nil {
 		a.failLaunch(ctx, claimed, "could not store the session flag")
 		return claimed, err
 	}
@@ -925,7 +944,7 @@ func (a *API) launchNorthflankLabSession(ctx context.Context, session store.LabS
 		InternalPort: 8080,
 		PortName:     "web",
 		TTL:          config.NorthflankLabTTL,
-		Env:          labEnvironment(rawFlag, claimed, config.NorthflankLabTTL),
+		Env:          labEnvironment(rawFlag, rawFlag2, claimed, config.NorthflankLabTTL),
 	})
 	if err != nil {
 		a.failLaunch(ctx, claimed, "northflank create failed")
@@ -1513,9 +1532,9 @@ func (a *API) destroyNorthflankService(ctx context.Context, projectID, serviceID
 	}
 }
 
-func labEnvironment(rawFlag string, session store.LabSession, ttl time.Duration) map[string]string {
+func labEnvironment(rawFlag, rawFlag2 string, session store.LabSession, ttl time.Duration) map[string]string {
 	internalIP := sessionInternalIP(session.ID)
-	return map[string]string{
+	env := map[string]string{
 		"LAB_FLAG":        rawFlag,
 		"LAB_TTL_SECONDS": strconv.Itoa(int(ttl / time.Second)),
 		"LAB_SESSION":     session.ID,
@@ -1524,6 +1543,10 @@ func labEnvironment(rawFlag string, session store.LabSession, ttl time.Duration)
 		"LAB_INTERNAL_IP": internalIP,
 		"LAB_PRETTY_HOST": sslipHost(internalIP),
 	}
+	if rawFlag2 != "" {
+		env["LAB_FLAG_2"] = rawFlag2
+	}
+	return env
 }
 
 // sessionInternalIP derives a stable RFC1918 address for a session from its id.

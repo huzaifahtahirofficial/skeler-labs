@@ -91,6 +91,18 @@ if ! printf '%s' "$LAB_FLAG" | grep -Eq '^SKLER\{[A-Za-z0-9_-]+\}$'; then
   echo "bad LAB_FLAG"
   exit 1
 fi
+if [ -n "${LAB_FLAG_2:-}" ] && ! printf '%s' "$LAB_FLAG_2" | grep -Eq '^SKLER\{[A-Za-z0-9_-]+\}$'; then
+  echo "bad LAB_FLAG_2"
+  exit 1
+fi
+WAIT_PORTS="8080"
+WG_PORT_SET="{ 8080 }"
+case "$LAB_SLUG" in
+  sceh-medium-web)
+    WAIT_PORTS="8080 80 22"
+    WG_PORT_SET="{ 80, 8080, 22 }"
+    ;;
+esac
 LAB_INTERNAL_IP="${LAB_INTERNAL_IP:-$LAB_WG_IP}"
 LAB_PRETTY_HOST="${LAB_PRETTY_HOST:-$(printf '%s' "$LAB_WG_IP" | tr '.' '-').sslip.io}"
 
@@ -260,6 +272,7 @@ if id lab >/dev/null 2>&1; then
     PATH=$SAFE_PATH \
     HOME=/tmp \
     LAB_FLAG=\"\$LAB_FLAG\" \
+    LAB_FLAG_2=\"\${LAB_FLAG_2:-}\" \
     LAB_TTL_SECONDS=\"\$LAB_TTL_SECONDS\" \
     LAB_SESSION=\"\$LAB_SESSION\" \
     LAB_USER=\"\$LAB_USER\" \
@@ -273,6 +286,7 @@ else
     PATH="$SAFE_PATH" \
     HOME=/tmp \
     LAB_FLAG="$LAB_FLAG" \
+    LAB_FLAG_2="${LAB_FLAG_2:-}" \
     LAB_TTL_SECONDS="$LAB_TTL_SECONDS" \
     LAB_SESSION="${LAB_SESSION:-}" \
     LAB_USER="${LAB_USER:-}" \
@@ -282,27 +296,28 @@ else
     "$LAB_ENTRY" &
   LAB_PID=$!
 fi
-unset LAB_FLAG
+unset LAB_FLAG LAB_FLAG_2
 
 wait_http() {
-  attempts=0
-  while ! ss -ltn 2>/dev/null | grep -Eq '[:.]8080[[:space:]]'; do
-    attempts=$((attempts + 1))
-    if [ "$attempts" -ge 150 ]; then
-      echo "$LAB_SLUG: port 8080 did not open"
-      return 1
-    fi
-    if ! kill -0 "$LAB_PID" 2>/dev/null; then
-      echo "$LAB_SLUG: entrypoint exited before port 8080 opened"
-      return 1
-    fi
-    sleep 0.2
+  for port in $WAIT_PORTS; do
+    attempts=0
+    while ! ss -ltn 2>/dev/null | grep -Eq "[:.]${port}[[:space:]]"; do
+      attempts=$((attempts + 1))
+      if [ "$attempts" -ge 150 ]; then
+        echo "$LAB_SLUG: port $port did not open"
+        return 1
+      fi
+      if ! kill -0 "$LAB_PID" 2>/dev/null; then
+        echo "$LAB_SLUG: entrypoint exited before port $port opened"
+        return 1
+      fi
+      sleep 0.2
+    done
   done
 }
 wait_http
 
 echo "step firewall"
-WG_PORT_SET="{ 8080 }"
 RELAY_RULE=""
 if [ "$RELAY_MODE" -eq 1 ]; then
   RELAY_RULE="    ip daddr ${VPN_HUB_RELAY_ENDPOINT%:*} tcp dport ${VPN_HUB_RELAY_ENDPOINT##*:} accept"

@@ -221,8 +221,8 @@
 
   /* ----------------------------------------------------------------- target */
 
-  function targetCard(targetIp, expiresAt) {
-    const openUrl = "http://" + targetIp + ":8080/";
+  function targetCard(targetIp, expiresAt, port) {
+    const openUrl = "http://" + targetIp + (port ? ":" + port : "") + "/";
     return (
       '<div class="runtime-target">' +
         '<div class="runtime-target-head">' +
@@ -247,21 +247,11 @@
     );
   }
 
-  function healthChip(session) {
-    const health = session && session.vpnHealth ? session.vpnHealth : null;
-    const st = health ? String(health.state || "") : "";
-    if (st === "connected") return '<span class="chip good">VPN connected</span>';
-    if (st === "waiting") return '<span class="chip">Waiting for Skeler VPN</span>';
-    if (st === "unknown") return '<span class="chip">VPN status unknown</span>';
-    return "";
-  }
-
   function vpnStrip() {
     return (
       '<div class="exam-vpn">' +
         '<div class="exam-vpn-copy">' +
           '<span class="exam-vpn-title">' + S.icon("shield") + "Skeler VPN</span>" +
-          "<span>Import your OpenVPN profile and connect to reach every target IP below.</span>" +
         "</div>" +
         '<div class="exam-vpn-actions">' +
           '<button class="btn btn-sm" type="button" data-exam-vpn="udp">' + S.icon("download") + "UDP profile</button>" +
@@ -317,14 +307,7 @@
         "</div>";
     } else if (st === "running") {
       const targetIp = session.internalIp || "";
-      if (targetIp) stateHtml += targetCard(targetIp, session.expiresAt || "");
-      let tags = healthChip(session);
-      if (session.prettyHost) {
-        tags += '<span class="exam-machine-host">Host <code>' + S.escape(session.prettyHost) + "</code></span>";
-      }
-      if (tags) stateHtml += '<div class="exam-machine-tags">' + tags + "</div>";
-      stateHtml += '<p class="exam-machine-state">Connect Skeler VPN and attack <strong class="mono">' +
-        S.escape(targetIp || "the target") + "</strong>, or open the browser target on port 8080.</p>";
+      if (targetIp) stateHtml += targetCard(targetIp, session.expiresAt || "", machine.labSlug === "sceh-medium-web" ? "" : 8080);
     } else if (st === "failed") {
       stateHtml = '<p class="exam-machine-state is-bad">' +
         S.escape((session && session.error) || "The machine failed to start.") + "</p>";
@@ -344,12 +327,10 @@
             '<span class="exam-machine-n">M' + (index + 1) + "</span>" +
             '<div class="exam-machine-copy">' +
               "<strong>" + S.escape(title) + "</strong>" +
-              '<span class="exam-machine-sub">' + S.escape(machine.labSlug) + "</span>" +
             "</div>" +
           "</div>" +
           '<span class="exam-machine-status is-' + S.escape(st) + '">' + S.escape(labelMap[st] || st) + "</span>" +
         "</header>" +
-        (machine.description ? '<p class="exam-machine-desc">' + S.escape(machine.description) + "</p>" : "") +
         stateHtml +
         (actions ? '<div class="exam-machine-actions">' + actions + "</div>" : "") +
       "</article>"
@@ -386,7 +367,7 @@
         '<div class="exam-panel-head">' +
           '<div><span class="eyebrow">Flags</span><h4>Submit all flags in one field</h4></div>' + progress +
         "</div>" +
-        '<p class="exam-panel-note">Paste every machine\'s flag here — one per line or separated by spaces. ' +
+        '<p class="exam-panel-note">One flag per line or separated by spaces. ' +
           "Every machine must be running and every flag must match.</p>" +
         '<textarea class="exam-flags-input" name="flags" rows="4" maxlength="8000" spellcheck="false" autocomplete="off" ' +
           'placeholder="flag{...}&#10;flag{...}" data-exam-flags-input data-enroll="' + S.escape(en.id) + '">' + S.escape(draft) + "</textarea>" +
@@ -508,7 +489,7 @@
       note = '<p class="exam-attempt-note is-bad">' + S.escape(en.reviewNote || "The payment could not be verified.") + "</p>";
     } else if (en.status === "approved") {
       note = liveEnrollment
-        ? '<p class="exam-attempt-note">The exam clock is running. Start every machine, collect the flags and submit them in the single flags field before time runs out.</p>'
+        ? ""
         : '<p class="exam-attempt-note is-bad">The time window for this attempt has ended.</p>';
     } else if (en.status === "expired") {
       note = '<p class="exam-attempt-note is-bad">The exam time window ended' +
@@ -556,7 +537,7 @@
         body += vpnStrip();
         body +=
           '<div class="exam-machines-head">' +
-            '<span class="eyebrow">Allocated machines</span>' +
+            '<span class="eyebrow">Targets</span>' +
             (headActions ? '<div class="exam-machines-actions">' + headActions + "</div>" : "") +
           "</div>" +
           '<div class="exam-machines">' +

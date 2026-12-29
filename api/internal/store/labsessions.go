@@ -52,7 +52,8 @@ type LabSession struct {
 	// values as LAB_INTERNAL_IP and LAB_PRETTY_HOST.
 	InternalIP string `json:"internalIp,omitempty"`
 	PrettyHost string `json:"prettyHost,omitempty"`
-	FlagSHA256 string `json:"-"`
+	FlagSHA256  string     `json:"-"`
+	Flag2SHA256 string     `json:"-"`
 	// ExamEnrollmentID and ExamMachineID tie a session to a certification exam
 	// machine. They are empty for ordinary catalog lab sessions.
 	ExamEnrollmentID string     `json:"-"`
@@ -126,7 +127,7 @@ const labSessionColumns = `
     coalesce(s.northflank_service_id, ''), coalesce(s.northflank_project_id, ''),
     s.public_url, coalesce(s.vpn_conf, ''),
     coalesce(s.vpn_relay_conf, ''), coalesce(s.vpn_relay_endpoint, ''), coalesce(s.vpn_relay_token, ''),
-    coalesce(s.flag_sha256, ''), s.region, s.queue_position, coalesce(s.error, ''),
+    coalesce(s.flag_sha256, ''), coalesce(s.flag2_sha256, ''), s.region, s.queue_position, coalesce(s.error, ''),
     s.created_at, s.started_at, s.expires_at, s.ended_at, s.launch_claimed_at,
     coalesce(s.exam_enrollment_id::text, ''), coalesce(s.exam_machine_id::text, '')`
 
@@ -138,7 +139,7 @@ func scanLabSession(row scanner) (LabSession, error) {
 		&s.NorthflankServiceID, &s.NorthflankProjectID,
 		&s.PublicURL, &s.VPNConf,
 		&s.VPNRelayConf, &s.VPNRelayEndpoint, &s.VPNRelayToken,
-		&s.FlagSHA256, &s.Region, &s.QueuePosition, &s.Error,
+		&s.FlagSHA256, &s.Flag2SHA256, &s.Region, &s.QueuePosition, &s.Error,
 		&s.CreatedAt, &s.StartedAt, &s.ExpiresAt, &s.EndedAt, &s.LaunchClaimedAt,
 		&s.ExamEnrollmentID, &s.ExamMachineID,
 	)
@@ -373,19 +374,40 @@ func (s *Store) ClaimLabSessionLaunch(ctx context.Context, id string, maxAge tim
 	return session, true, nil
 }
 
-// SetLabSessionFlag stores the hash before the machine is created. The raw flag
-// exists only in the caller's memory and the machine's environment.
-func (s *Store) SetLabSessionFlag(ctx context.Context, id, flagSHA256 string) error {
+// SetLabSessionFlags stores the proof hashes before the machine is created.
+// The raw flags exist only in the caller's memory and the machine's
+// environment. flag2SHA256 is empty for single-flag labs.
+func (s *Store) SetLabSessionFlags(ctx context.Context, id, flagSHA256, flag2SHA256 string) error {
 	tag, err := s.pool.Exec(ctx, `
-		update lab_sessions set flag_sha256 = $2, updated_at = now()
-		 where id = $1::uuid and status = 'starting'`, id, flagSHA256)
+		update lab_sessions set flag_sha256 = $2, flag2_sha256 = $3, updated_at = now()
+		 where id = $1::uuid and status = 'starting'`, id, flagSHA256, flag2SHA256)
 	if err != nil {
-		return fmt.Errorf("set session flag: %w", err)
+		return fmt.Errorf("set session flags: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// LabFlagCount returns how many per-session proofs a lab issues (1 or 2).
+// Unknown or inactive labs fall back to one flag.
+func (s *Store) LabFlagCount(ctx context.Context, slug string) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx, `
+		select coalesce((
+			select flag_count from labs where slug = $1 and is_active limit 1
+		), 1)`, slug).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("lab flag count: %w", err)
+	}
+	if count < 1 {
+		count = 1
+	}
+	if count > 2 {
+		count = 2
+	}
+	return count, nil
 }
 
 // RunningLabSession is the provider-specific identity recorded once a

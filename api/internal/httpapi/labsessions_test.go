@@ -88,7 +88,7 @@ func TestLabEnvironmentCarriesPrettyHost(t *testing.T) {
 		UserID: "user-1",
 		Slug:   "openline",
 	}
-	env := labEnvironment("SKLER{openline_test}", session, 90*time.Minute)
+	env := labEnvironment("SKLER{openline_test}", "", session, 90*time.Minute)
 	ip := sessionInternalIP(session.ID)
 	if env["LAB_INTERNAL_IP"] != ip {
 		t.Fatalf("LAB_INTERNAL_IP = %q, want %q", env["LAB_INTERNAL_IP"], ip)
@@ -480,6 +480,8 @@ type fakeLaunchStore struct {
 	mu          sync.Mutex
 	session     store.LabSession
 	flagHash    string
+	flag2Hash   string
+	flagCount   int
 	failed      bool
 	failReason  string
 	running     bool
@@ -507,11 +509,21 @@ func (f *fakeLaunchStore) LabSessionByID(_ context.Context, id, _ string) (store
 	return f.session, nil
 }
 
-func (f *fakeLaunchStore) SetLabSessionFlag(_ context.Context, _, flagSHA256 string) error {
+func (f *fakeLaunchStore) SetLabSessionFlags(_ context.Context, _, flagSHA256, flag2SHA256 string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.flagHash = flagSHA256
+	f.flag2Hash = flag2SHA256
 	return nil
+}
+
+func (f *fakeLaunchStore) LabFlagCount(_ context.Context, _ string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.flagCount >= 2 {
+		return f.flagCount, nil
+	}
+	return 1, nil
 }
 
 func (f *fakeLaunchStore) FailLabSession(_ context.Context, _, reason string) error {
@@ -977,6 +989,65 @@ func TestLaunchFreeWebLabSkipsVPNAndUsesPersonalPool(t *testing.T) {
 		if _, ok := req.Config.Env[key]; ok {
 			t.Fatalf("free web machine env leaked VPN key %s", key)
 		}
+	}
+}
+
+func TestLaunchDualFlagLabEnvAndHashes(t *testing.T) {
+	hub := newFakeVPNServer(t, func(int) vpnhub.Status {
+		return vpnhub.Status{}
+	})
+	flySrv := newFakeFlyServer(t)
+	session := store.LabSession{
+		ID:       "11111111-2222-3333-4444-555555555555",
+		UserID:   "user-1",
+		LabID:    "lab-1",
+		Slug:     "sceh-medium-web",
+		Provider: config.ProviderFly,
+		SlotApp:  "skeler-lab-slot-1",
+		Status:   "starting",
+		Region:   "sin",
+	}
+	st := &fakeLaunchStore{session: session, flagCount: 2}
+	api := &API{
+		cfg: config.Config{
+			FlyAPIToken:     "free-token",
+			FlyLabImage:     "ghcr.io/skeler-labs/web:test",
+			FlyLabSlots:     []string{"skeler-lab-slot-1"},
+			FlyLabRegion:    "sin",
+			FlyLabMemoryMB:  256,
+			FlyLabCPUs:      1,
+			FlyLabTTL:       30 * time.Minute,
+			FlyStartTimeout: 5 * time.Second,
+		},
+		fly:      fly.New(fly.Options{Token: "free-token", BaseURL: flySrv.server.URL}),
+		flyPaid:  fly.New(fly.Options{Token: "paid-token", BaseURL: flySrv.server.URL}),
+		vpnHub:   vpnhub.New(vpnhub.Options{BaseURL: hub.server.URL, Token: "0123456789abcdef0123456789abcdef"}),
+		labStore: st,
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, err := api.launchFlyLabSession(ctx, session, ""); err != nil {
+		t.Fatalf("launch dual flag lab: %v", err)
+	}
+	if st.flagHash == "" || st.flag2Hash == "" {
+		t.Fatalf("flag hashes were not both stored: %q / %q", st.flagHash, st.flag2Hash)
+	}
+	_, body := flySrv.lastCreate()
+	var req struct {
+		Config struct {
+			Env map[string]string `json:"env"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("decode machine create body: %v", err)
+	}
+	flag1, flag2 := req.Config.Env["LAB_FLAG"], req.Config.Env["LAB_FLAG_2"]
+	if flag1 == "" || flag2 == "" || flag1 == flag2 {
+		t.Fatalf("dual flag env = %q / %q, want two distinct flags", flag1, flag2)
+	}
+	if store.HashFlag(flag1) != st.flagHash || store.HashFlag(flag2) != st.flag2Hash {
+		t.Fatal("stored proof hashes do not match the delivered flags")
 	}
 }
 

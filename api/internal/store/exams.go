@@ -133,10 +133,13 @@ type ExamSubmission struct {
 	ReportAvailable  bool             `json:"reportAvailable"`
 }
 
-// ExamFlagDetail is the admin-only per-machine match record.
+// ExamFlagDetail is the admin-only per-machine match record. FlagsTotal and
+// FlagsMatched are omitted for single-flag machines.
 type ExamFlagDetail struct {
-	MachineID string `json:"machineId"`
-	Matched   bool   `json:"matched"`
+	MachineID    string `json:"machineId"`
+	Matched      bool   `json:"matched"`
+	FlagsTotal   int    `json:"flagsTotal,omitempty"`
+	FlagsMatched int    `json:"flagsMatched,omitempty"`
 }
 
 // ExamEnrollment is one candidate's paid attempt at an exam.
@@ -1344,10 +1347,14 @@ func (s *Store) SubmitExamFlags(ctx context.Context, enrollmentID, userID string
 	}
 
 	rows, err := tx.Query(ctx, `
-		select em.id::text, coalesce(live.flag_sha256, '')
+		select em.id::text,
+		       greatest(coalesce(l.flag_count, 1), 1),
+		       coalesce(live.flag_sha256, ''),
+		       coalesce(live.flag2_sha256, '')
 		  from exam_machines em
+		  left join labs l on l.slug = em.lab_slug
 		  left join lateral (
-			select ls.flag_sha256
+			select ls.flag_sha256, ls.flag2_sha256
 			  from lab_sessions ls
 			 where ls.exam_enrollment_id = $1::uuid
 			   and ls.exam_machine_id = em.id
@@ -1363,15 +1370,23 @@ func (s *Store) SubmitExamFlags(ctx context.Context, enrollmentID, userID string
 		return ExamSubmission{}, fmt.Errorf("exam machine flags: %w", err)
 	}
 	type machineFlag struct {
-		id   string
-		hash string
+		id        string
+		flagCount int
+		hash      string
+		hash2     string
 	}
 	machines := make([]machineFlag, 0, 4)
 	for rows.Next() {
 		var m machineFlag
-		if err := rows.Scan(&m.id, &m.hash); err != nil {
+		if err := rows.Scan(&m.id, &m.flagCount, &m.hash, &m.hash2); err != nil {
 			rows.Close()
 			return ExamSubmission{}, fmt.Errorf("scan exam machine flag: %w", err)
+		}
+		if m.flagCount > 2 {
+			m.flagCount = 2
+		}
+		if m.flagCount < 1 {
+			m.flagCount = 1
 		}
 		machines = append(machines, m)
 	}
@@ -1382,8 +1397,10 @@ func (s *Store) SubmitExamFlags(ctx context.Context, enrollmentID, userID string
 	if len(machines) == 0 {
 		return ExamSubmission{}, ErrExamNoMachines
 	}
+	totalFlags := 0
 	for _, m := range machines {
-		if m.hash == "" {
+		totalFlags += m.flagCount
+		if m.hash == "" || (m.flagCount >= 2 && m.hash2 == "") {
 			return ExamSubmission{}, ErrExamMachineNotReady
 		}
 	}
@@ -1391,13 +1408,22 @@ func (s *Store) SubmitExamFlags(ctx context.Context, enrollmentID, userID string
 	details := make([]ExamFlagDetail, 0, len(machines))
 	matched := 0
 	for _, m := range machines {
-		ok := seenHash[m.hash]
-		if ok {
-			matched++
+		matchedMachine := 0
+		if seenHash[m.hash] {
+			matchedMachine++
 		}
-		details = append(details, ExamFlagDetail{MachineID: m.id, Matched: ok})
+		if m.flagCount >= 2 && seenHash[m.hash2] {
+			matchedMachine++
+		}
+		matched += matchedMachine
+		details = append(details, ExamFlagDetail{
+			MachineID:    m.id,
+			Matched:      matchedMachine == m.flagCount,
+			FlagsTotal:   m.flagCount,
+			FlagsMatched: matchedMachine,
+		})
 	}
-	accepted := matched == len(machines)
+	accepted := matched == totalFlags
 	detailJSON, err := json.Marshal(details)
 	if err != nil {
 		return ExamSubmission{}, fmt.Errorf("encode flag detail: %w", err)
@@ -1415,7 +1441,7 @@ func (s *Store) SubmitExamFlags(ctx context.Context, enrollmentID, userID string
 			flags_submitted_at = now(),
 			updated_at = now()
 		where exam_submissions.flags_accepted = false`,
-		enrollmentID, len(machines), matched, len(hashes), accepted, detailJSON); err != nil {
+		enrollmentID, totalFlags, matched, len(hashes), accepted, detailJSON); err != nil {
 		return ExamSubmission{}, fmt.Errorf("store exam flags: %w", err)
 	}
 	sub, err := examSubmissionByEnrollment(ctx, tx, enrollmentID)

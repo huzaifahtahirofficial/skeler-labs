@@ -1,0 +1,6 @@
+dev_user notes
+---------------
+- Staging portal: http://127.0.0.1:8080/admin (admin key is stored on the web host)
+- Legacy portal cache: Redis on 127.0.0.1:6379 still holds my old account record.
+  Migrate it or clear it before the next audit.
+- Nightly backup: /opt/maintenance/backup.sh (sudo) archives uploads/.
