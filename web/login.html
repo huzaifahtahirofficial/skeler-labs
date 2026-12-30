@@ -4,6 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script id="Cookiebot" src="https://consent.cookiebot.com/uc.js" data-cbid="7c8a2e65-6892-4804-b25f-a15b49406367" data-blockingmode="auto" type="text/javascript"></script>
+  <script>
+    (function () {
+      var tries = 0;
+      var timer = setInterval(function () {
+        tries += 1;
+        if (window.Cookiebot && window.Cookiebot.loaded && typeof window.Cookiebot.show === "function") {
+          clearInterval(timer);
+          window.Cookiebot.show();
+        } else if (tries >= 50) {
+          clearInterval(timer);
+        }
+      }, 200);
+    })();
+  </script>
   <title>Sign in · Skeler Labs</title>
   <meta name="description" content="Sign in to Skeler Labs to track XP, clear labs, follow modules and climb the leaderboard.">
   <meta name="theme-color" content="#080808">
