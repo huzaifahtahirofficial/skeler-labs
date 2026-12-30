@@ -243,8 +243,31 @@
         '<a href="/universities">Universities</a>' +
         '<a href="/account">Account</a>' +
         '<a href="/leaderboard">Leaderboard</a>' +
+      "</div>" +
+      '<div class="f-links f-legal">' +
+        '<a href="/terms">Terms</a>' +
+        '<a href="/privacy">Privacy</a>' +
+        '<a href="/data-protection">Data Protection</a>' +
+        '<a href="/cookies">Cookies</a>' +
+        '<a href="/acceptable-use">Acceptable Use</a>' +
+        '<a href="/refunds">Payments &amp; Refunds</a>' +
+        '<button class="link-btn" type="button" data-cookie-settings>Manage cookies</button>' +
       "</div>"
     );
+  }
+
+  function wireCookieSettings() {
+    document.querySelectorAll("[data-cookie-settings]").forEach(function (el) {
+      if (el.dataset.cookieWired) return;
+      el.dataset.cookieWired = "1";
+      el.addEventListener("click", function () {
+        if (window.Cookiebot && typeof window.Cookiebot.show === "function") {
+          window.Cookiebot.show();
+          return;
+        }
+        S.toast("Consent service not loaded yet — try again in a moment.", "warn");
+      });
+    });
   }
 
   function setAvatar(selector, subject, size) {
@@ -787,6 +810,7 @@
     wireAccountMenu();
     wireConnect();
     wireFlagSubmit();
+    wireCookieSettings();
     applyPlanChrome(user);
     applyVerifyChrome(guest ? null : user);
     S.icons(document);

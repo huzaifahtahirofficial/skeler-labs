@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script id="Cookiebot" src="https://consent.cookiebot.com/uc.js" data-cbid="7c8a2e65-6892-4804-b25f-a15b49406367" data-blockingmode="auto" type="text/javascript"></script>
+  <title>Data Protection · Skeler Labs</title>
+  <meta name="description" content="How Skeler Labs meets its data protection obligations: principles, security controls, breach handling, subject request workflow and accountability records.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://skeler-labs-api-skully.onrender.com" crossorigin>
+  <link rel="dns-prefetch" href="https://skeler-labs-api-skully.onrender.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=72">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Legal <span class="slash">/</span> Data Protection</div>
+        <h1>Data Protection</h1>
+        <p class="page-sub">
+          The <a href="/privacy">Privacy Policy</a> tells you what we hold. This page shows the
+          programme behind it: the principles we apply, the controls that are actually implemented,
+          how a request is worked, and what happens if something goes wrong.
+        </p>
+        <div class="manual-facts" aria-label="Programme at a glance">
+          <span><span data-icon="shield"></span>GDPR-style standard, applied globally</span>
+          <span><span data-icon="clock"></span>Requests answered in 30 days</span>
+          <span><span data-icon="database"></span>Retention enforced by scheduled sweep</span>
+        </div>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="/privacy"><span data-icon="lock"></span>Privacy Policy</a>
+        <a class="btn btn-primary" href="mailto:skelerlabs@skelersecurity.com"><span data-icon="mail"></span>Make a request</a>
+      </div>
+    </div>
+
+    <div class="legal-layout">
+      <nav class="legal-rail" aria-label="Contents">
+        <span class="legal-rail-label">Contents</span>
+        <a href="#standard"><b>01</b><span>The standard we hold</span></a>
+        <a href="#principles"><b>02</b><span>Principles</span></a>
+        <a href="#controls"><b>03</b><span>Security controls</span></a>
+        <a href="#design"><b>04</b><span>Protection by design</span></a>
+        <a href="#requests"><b>05</b><span>Handling a request</span></a>
+        <a href="#breach"><b>06</b><span>Breach response</span></a>
+        <a href="#processors"><b>07</b><span>Processors</span></a>
+        <a href="#access"><b>08</b><span>Internal access</span></a>
+        <a href="#account"><b>09</b><span>Accountability</span></a>
+        <a href="#gaps"><b>10</b><span>Known limits</span></a>
+        <a href="#contact"><b>11</b><span>Contact</span></a>
+      </nav>
+
+      <div class="legal-doc">
+        <section class="legal-sec" id="standard">
+          <div class="legal-sec-head"><b>01</b><h2>The standard we hold</h2></div>
+          <div class="prose">
+            <p>
+              Skeler Security is established in Pakistan, where a single comprehensive data
+              protection statute does not yet apply to us in the way the GDPR applies in Europe. We
+              do not treat that as a licence to do less. The obligations in this page follow the
+              GDPR's structure — lawful basis, purpose limitation, storage limitation, data
+              minimisation, integrity, confidentiality and accountability — and are applied to every
+              operator, whatever their country.
+            </p>
+            <p>
+              Where you have rights under the GDPR, UK GDPR, Brazil's LGPD, South Africa's POPIA,
+              Canada's PIPEDA, the UAE PDPL or Pakistan's PECR Rules 2021, we honour them as described
+              here rather than requiring you to prove which regime you fall under.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="principles">
+          <div class="legal-sec-head"><b>02</b><h2>Principles</h2></div>
+          <div class="legal-cols">
+            <div class="legal-col">
+              <h3><span data-icon="code"></span>Minimisation</h3>
+              <p>We collect what a training record needs. No card data, no precise location, no off-platform browsing, no advertising identifiers.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="target"></span>Purpose limitation</h3>
+              <p>Each field has one of the purposes listed in the Privacy Policy. A payment receipt is never used for profiling, and an email address is never used for marketing.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="clock"></span>Storage limitation</h3>
+              <p>Receipt screenshots are purged after three business days automatically. Verification codes die in ten minutes. Sessions expire in thirty days.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="shield"></span>Integrity and confidentiality</h3>
+              <p>Hashed credentials, hashed tokens, private object storage, TLS everywhere, and isolation between hosted ranges.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="receipt"></span>Accountability</h3>
+              <p>Controls are implemented in code, not asserted in prose. Retention runs as a scheduled job that fails loudly if a sweep is missed.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="users"></span>Fairness and transparency</h3>
+              <p>The policies are written to be read once, they state numbers rather than vague promises, and they name the providers that touch your data.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="controls">
+          <div class="legal-sec-head"><b>03</b><h2>Security controls</h2></div>
+          <div class="table-wrap">
+            <table class="endpoint-table">
+              <thead>
+                <tr><th>Area</th><th>Control</th><th>Why it matters to you</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Credentials</td><td>bcrypt password hashing</td><td>A database leak does not expose your password or reuse risk on other sites</td></tr>
+                <tr><td>Sessions</td><td>32-byte random token, stored server-side only as a SHA-256 hash, fixed 30-day expiry</td><td>A stolen row cannot be replayed as a valid token</td></tr>
+                <tr><td>Email links</td><td>Verification and reset codes hashed, ten-minute lifetime, <span class="mono">no-referrer</span> policy on those routes</td><td>Link scanners and browser history cannot redeem your token</td></tr>
+                <tr><td>Outbound mail</td><td>Template-only relay, HMAC-signed requests, per-IP and per-template rate limits</td><td>Nobody can send mail as Skeler Labs through our relay, including about you</td></tr>
+                <tr><td>Lab payloads</td><td>Private bucket, short-lived signed links, EU-resident objects</td><td>Leaked download URLs expire; payloads are not crawlable</td></tr>
+                <tr><td>Hosted ranges</td><td>One range per session, private VPN overlay, per-peer byte quota, hard teardown timer</td><td>Operators cannot reach or observe each other's traffic</td></tr>
+                <tr><td>Transport</td><td>HTTPS with HSTS, <span class="mono">nosniff</span>, frame denial and scoped permissions policy on every response</td><td>Downgrade, click-jacking and camera or geolocation access are blocked</td></tr>
+                <tr><td>Secrets</td><td>Provider tokens and database credentials in platform secret stores only, never in the repository or client bundles</td><td>Public source cannot become a credential leak</td></tr>
+                <tr><td>Abuse control</td><td>Rate limits on registration, login, flag submission, verification and mail endpoints</td><td>Credential stuffing and enumeration are throttled</td></tr>
+                <tr><td>Consent</td><td>Cookiebot with blocking mode, so non-essential third-party code waits for your choice</td><td>You decide before a third-party script runs</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="design">
+          <div class="legal-sec-head"><b>04</b><h2>Protection by design</h2></div>
+          <div class="prose">
+            <p>Product decisions that were taken for data protection reasons rather than convenience:</p>
+          </div>
+          <ul class="legal-list">
+            <li><span data-icon="receipt"></span><span><strong>Manual payments instead of a gateway.</strong> Bank transfer with a screenshot means no card number ever reaches us. That is also why the screenshot has a purge deadline — it carries your name and account reference.</span></li>
+            <li><span data-icon="database"></span><span><strong>Purge deletes bytes, keeps the row.</strong> Accounting needs the amount and the date; it does not need your receipt image.</span></li>
+            <li><span data-icon="check"></span><span><strong>No analytics platform.</strong> Aggregate counters are computed from our own database rather than shipped to a tracker.</span></li>
+            <li><span data-icon="lock"></span><span><strong>Phone verification is optional and narrow.</strong> It exists for one-time codes on <span class="mono">+1</span> numbers; the number is not required to use the platform.</span></li>
+            <li><span data-icon="shield"></span><span><strong>Registration is domain-restricted.</strong> Accepting only a short list of email domains cuts the disposable-account population that drives abuse on shared ranges.</span></li>
+            <li><span data-icon="server"></span><span><strong>Sessions expire rather than persist forever.</strong> Thirty days is a deliberate trade between convenience and the damage a shared laptop can cause.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="requests">
+          <div class="legal-sec-head"><b>05</b><h2>Handling a request</h2></div>
+          <div class="table-wrap">
+            <table class="endpoint-table">
+              <thead>
+                <tr><th>Step</th><th>What happens</th><th>Time</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>1 — Intake</td><td>You email from the address on the account, or from a verified alternative after we confirm ownership</td><td>Same day acknowledgement</td></tr>
+                <tr><td>2 — Scope</td><td>We identify the records in scope and say so plainly, including anything we cannot remove and why</td><td>Within 5 days</td></tr>
+                <tr><td>3 — Action</td><td>Export generated, field corrected, or account and dependent rows deleted</td><td>Within 30 days</td></tr>
+                <tr><td>4 — Confirm</td><td>Written confirmation of exactly what changed, plus what was retained for legal reasons</td><td>Same response</td></tr>
+                <tr><td>5 — Appeal</td><td>Reply to the thread and a different person reviews it</td><td>Within 14 days</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="prose">
+            <p>Requests are free. Manifestly unfounded or excessive requests may be refused with reasons, which is the same position the GDPR takes.</p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="breach">
+          <div class="legal-sec-head"><b>06</b><h2>Breach response</h2></div>
+          <ol class="legal-list">
+            <li><span data-icon="alert"></span><span><strong>Detect and contain.</strong> Kill sessions, rotate credentials and tokens, and take affected ranges offline before anything else.</span></li>
+            <li><span data-icon="search"></span><span><strong>Establish scope.</strong> Which tables, which operators, which fields, from when to when.</span></li>
+            <li><span data-icon="mail"></span><span><strong>Notify operators.</strong> Anyone affected gets an email stating what was involved, the likely consequences, what we have done and what you should do. No minimising language.</span></li>
+            <li><span data-icon="shield"></span><span><strong>Notify authorities</strong> where a supervisory authority has jurisdiction over affected operators, without undue delay and within 72 hours of our becoming aware.</span></li>
+            <li><span data-icon="book"></span><span><strong>Close out.</strong> Written incident record, root cause, and the change that prevents a repeat — posted on the platform status area.</span></li>
+          </ol>
+          <div class="legal-callout">
+            <span data-icon="key"></span>
+            <span>Report a suspected vulnerability or incident to
+              <a href="mailto:skelerlabs@skelersecurity.com">skelerlabs@skelersecurity.com</a>. Do not
+              publish it. We ask for 30 days before disclosure and we do not treat responsible
+              research on our own infrastructure as a breach of these terms.</span>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="processors">
+          <div class="legal-sec-head"><b>07</b><h2>Processors</h2></div>
+          <div class="prose">
+            <p>
+              The current list — hosting, database, object storage, lab providers, mail, SMS, consent
+              and fonts — is in section 05 of the <a href="/privacy">Privacy Policy</a>, and each
+              provider processes only the slice of data it needs. Adding a processor for a new
+              purpose is a material change: it is announced before it takes effect, and the affected
+              data category is named.
+            </p>
+            <p>
+              We place no processor in a position to identify you beyond what its service requires,
+              and no processor receives both your credentials and your payment evidence.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="access">
+          <div class="legal-sec-head"><b>08</b><h2>Internal access</h2></div>
+          <ul class="legal-list">
+            <li><span data-icon="lock"></span><span>Administrator actions require a token held only in platform secret storage, separate from the token used by scheduled maintenance jobs.</span></li>
+            <li><span data-icon="users"></span><span>Access is least-privilege and limited to the operators who need it for billing, support or infrastructure work.</span></li>
+            <li><span data-icon="receipt"></span><span>Payment evidence is visible to the person approving payments and is purged automatically; nobody browses receipts.</span></li>
+            <li><span data-icon="eye"></span><span>Admin actions on accounts, plans and payments are recorded so a dispute can be reconstructed.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="account">
+          <div class="legal-sec-head"><b>09</b><h2>Accountability records</h2></div>
+          <div class="prose">
+            <p>If a regulator asked what we do with personal data, this is what we could produce:</p>
+          </div>
+          <div class="legal-cols">
+            <div class="legal-col">
+              <h3><span data-icon="database"></span>Schema history</h3>
+              <p>Every table and column added over time, with the purpose of each change recorded in version-controlled migrations.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="clock"></span>Retention proof</h3>
+              <p>A scheduled purge job that runs daily with retries, fails the build when a sweep is missed, and opens an issue that stays open until the next healthy run.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="book"></span>Written policies</h3>
+              <p>These pages, dated and versioned in the same repository as the code they describe.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="shield"></span>Assessment notes</h3>
+              <p>Documented reasoning for the decisions that trade cost against protection, including why receipts and payloads are separated.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="gaps">
+          <div class="legal-sec-head"><b>10</b><h2>Known limits</h2></div>
+          <div class="prose">
+            <p>Stating the gaps is part of the standard:</p>
+          </div>
+          <ul class="legal-list">
+            <li><span data-icon="alert"></span><span><strong>No external certification.</strong> The ISO/IEC 27001:2022 line in the footer is a self-attested alignment claim. No auditor has reviewed this platform.</span></li>
+            <li><span data-icon="trash"></span><span><strong>No self-serve deletion.</strong> Account removal is a manual, emailed process until it is built into the account page.</span></li>
+            <li><span data-icon="cpu"></span><span><strong>Free-tier infrastructure.</strong> The API host can cold-start and platform logs are not centrally aggregated, which narrows forensic depth after an incident.</span></li>
+            <li><span data-icon="server"></span><span><strong>Rate limits are per instance.</strong> In-memory limiting scales with deployment topology rather than being globally enforced.</span></li>
+            <li><span data-icon="scale"></span><span><strong>No appointed data protection officer.</strong> The contact below is the responsible point for privacy matters; there is no independent officer.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="contact">
+          <div class="legal-sec-head"><b>11</b><h2>Contact</h2></div>
+          <div class="table-wrap">
+            <table class="endpoint-table">
+              <thead>
+                <tr><th>Route</th><th>Detail</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Data requests</td><td><a href="mailto:skelerlabs@skelersecurity.com">skelerlabs@skelersecurity.com</a></td></tr>
+                <tr><td>Incidents and security research</td><td><a href="mailto:skelerlabs@skelersecurity.com">skelerlabs@skelersecurity.com</a></td></tr>
+                <tr><td>Urgent follow-up</td><td><a href="https://wa.me/923292244004" rel="noopener noreferrer" target="_blank">+92 329 2244004</a></td></tr>
+                <tr><td>Controller</td><td>Skeler Security, Pakistan</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="legal-xrefs">
+            <span>Related documents</span>
+            <a href="/privacy"><span data-icon="lock"></span>Privacy Policy</a>
+            <a href="/cookies"><span data-icon="info"></span>Cookie Policy</a>
+            <a href="/acceptable-use"><span data-icon="shield"></span>Acceptable Use</a>
+            <a href="/terms"><span data-icon="book"></span>Terms of Service</a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js?v=37"></script>
+  <script src="assets/js/shell.js?v=31"></script>
+  <script src="assets/js/legal.js?v=1"></script>
+</body>
+</html>

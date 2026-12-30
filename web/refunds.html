@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script id="Cookiebot" src="https://consent.cookiebot.com/uc.js" data-cbid="7c8a2e65-6892-4804-b25f-a15b49406367" data-blockingmode="auto" type="text/javascript"></script>
+  <title>Payments and Refunds · Skeler Labs</title>
+  <meta name="description" content="How Skeler Labs billing works: bank transfer and receipt verification, plan periods, prices in USD and PKR, the 48-hour refund window and how to request one.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://skeler-labs-api-skully.onrender.com" crossorigin>
+  <link rel="dns-prefetch" href="https://skeler-labs-api-skully.onrender.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=72">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Legal <span class="slash">/</span> Payments &amp; Refunds</div>
+        <h1>Payments &amp; Refunds</h1>
+        <p class="page-sub">
+          Billing on Skeler Labs is manual on purpose: you send money to a bank account, upload the
+          receipt, and a person approves it. That keeps your card details out of our systems — and it
+          means the refund rules below are executed by hand, promptly, when they apply.
+        </p>
+        <div class="manual-facts" aria-label="Billing at a glance">
+          <span><span data-icon="receipt"></span>Human-verified transfers</span>
+          <span><span data-icon="clock"></span>48 h refund window</span>
+          <span><span data-icon="shield"></span>Receipts purged in 3 business days</span>
+        </div>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="/upgrade"><span data-icon="key"></span>Plans and prices</a>
+        <a class="btn btn-primary" href="mailto:skelerlabs@skelersecurity.com"><span data-icon="mail"></span>Billing contact</a>
+      </div>
+    </div>
+
+    <div class="legal-layout">
+      <nav class="legal-rail" aria-label="Contents">
+        <span class="legal-rail-label">Contents</span>
+        <a href="#how"><b>01</b><span>How payment works</span></a>
+        <a href="#prices"><b>02</b><span>Prices and currency</span></a>
+        <a href="#periods"><b>03</b><span>Periods and expiry</span></a>
+        <a href="#refund"><b>04</b><span>Refund eligibility</span></a>
+        <a href="#request"><b>05</b><span>Requesting one</span></a>
+        <a href="#errors"><b>06</b><span>Errors and duplicates</span></a>
+        <a href="#codes"><b>07</b><span>Vouchers and seats</span></a>
+        <a href="#records"><b>08</b><span>Receipts and records</span></a>
+        <a href="#tax"><b>09</b><span>Tax and invoices</span></a>
+        <a href="#contact"><b>10</b><span>Contact</span></a>
+      </nav>
+
+      <div class="legal-doc">
+        <section class="legal-sec" id="how">
+          <div class="legal-sec-head"><b>01</b><h2>How payment works</h2></div>
+          <ol class="legal-list">
+            <li><span data-icon="key"></span><span>Pick a plan on the <a href="/upgrade">upgrade page</a>. It shows the exact transfer amount and the destination account details.</span></li>
+            <li><span data-icon="receipt"></span><span>Send the amount by bank transfer or an approved local channel from an account you control.</span></li>
+            <li><span data-icon="upload"></span><span>Upload the receipt screenshot from the upgrade page. Only the screenshot is collected — no card number, PIN or banking password ever reaches us.</span></li>
+            <li><span data-icon="check"></span><span>A person verifies it and grants the plan. You get email confirmation; the plan clock starts at approval.</span></li>
+            <li><span data-icon="alert"></span><span>If it is rejected, the reason is stored on the request and shown to you so you can correct and resubmit.</span></li>
+          </ol>
+          <div class="prose">
+            <p>
+              There is no card-on-file, no automatic renewal and no chargeback rail. Approval normally
+              happens the same day it is submitted during business hours; a weekend transfer is
+              approved on Monday.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="prices">
+          <div class="legal-sec-head"><b>02</b><h2>Prices and currency</h2></div>
+          <div class="prose">
+            <p>
+              Prices are quoted in <strong>USD</strong> with a Pakistani rupee reference figure shown
+              beside it. The reference uses the conversion rate displayed at the time you read the
+              page; it is a convenience, not a locked exchange rate. Pay the amount stated for your
+              plan on the upgrade page.
+            </p>
+          </div>
+          <ul class="legal-list">
+            <li><span data-icon="calendar"></span><span>Prices can change. A plan you already paid for is honoured for its full period at the price you paid.</span></li>
+            <li><span data-icon="receipt"></span><span>Upgrading mid-period moves you to the higher plan; whether the remaining value is credited is decided case by case — ask before paying twice.</span></li>
+            <li><span data-icon="info"></span><span>Transfer fees charged by your bank are yours; fees on our side are ours. Send the net amount stated.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="periods">
+          <div class="legal-sec-head"><b>03</b><h2>Periods and expiry</h2></div>
+          <div class="table-wrap">
+            <table class="endpoint-table">
+              <thead>
+                <tr><th>Item</th><th>Period</th><th>At expiry</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Pro</td><td>30 days from approval</td><td>Early access and hosted ranges stop; your solved record stays</td></tr>
+                <tr><td>Squad</td><td>30 days per seat block as approved</td><td>Seats release back to the programme contact</td></tr>
+                <tr><td>Advance Labs</td><td>30 days from approval</td><td>Advanced catalog re-locks; progress is kept</td></tr>
+                <tr><td>Enterprise Environments</td><td>As allocated to the cohort</td><td>VPN profiles are revoked</td></tr>
+                <tr><td>Exam seat or voucher</td><td>Per attempt, or the voucher's own validity window</td><td>Unused vouchers expire on their stated date</td></tr>
+                <tr><td>Metered lab time</td><td>Calendar month</td><td>Unused hours do not roll over</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="prose">
+            <p>
+              Nothing renews automatically. If you want continued access you submit a fresh transfer
+              before or after expiry; a lapse does not delete your record.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="refund">
+          <div class="legal-sec-head"><b>04</b><h2>Refund eligibility</h2></div>
+          <div class="legal-callout">
+            <span data-icon="clock"></span>
+            <span><strong>The refund window is 48 hours from the moment you submit the payment.</strong>
+              It is a hard limit because receipt screenshots are purged after three business days and
+              the payment evidence must still be verifiable when a refund is assessed.</span>
+          </div>
+          <div class="table-wrap">
+            <table class="endpoint-table">
+              <thead>
+                <tr><th>Usually refunded</th><th>Not refunded</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Duplicate submission of the same plan</td>
+                  <td>Requests past 48 hours from submission</td>
+                </tr>
+                <tr>
+                  <td>Amount sent correctly but the plan never granted through our error</td>
+                  <td>Buying the wrong tier and deciding later, after heavy use of the range pool</td>
+                </tr>
+                <tr>
+                  <td>Plan misdescribed on the page at the time of purchase</td>
+                  <td>A cold start, provider outage or a session that expired on its timer</td>
+                </tr>
+                <tr>
+                  <td>Account closed by us in error</td>
+                  <td>Loss of access from your own credential sharing or a banned account</td>
+                </tr>
+                <tr>
+                  <td>Payment approved then the lab it unlocks is withdrawn entirely</td>
+                  <td>Change of mind after a certification attempt has been started</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="prose">
+            <p>
+              Judgement calls exist. If you believe a case is unfair, say so with the specifics — a
+              partial credit toward a later period is often the practical outcome, and we will explain
+              which option we chose and why.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="request">
+          <div class="legal-sec-head"><b>05</b><h2>Requesting a refund</h2></div>
+          <ol class="legal-list">
+            <li><span data-icon="mail"></span><span>Email <a href="mailto:skelerlabs@skelersecurity.com">skelerlabs@skelersecurity.com</a> within 48 hours of submitting the payment, subject line "Refund request — &lt;your handle&gt;".</span></li>
+            <li><span data-icon="receipt"></span><span>Include: the plan, the amount, the date and time, your bank reference or transaction ID, and the account the money came from.</span></li>
+            <li><span data-icon="chat"></span><span>State the reason in one or two sentences. No form to fill, no phone call required.</span></li>
+            <li><span data-icon="clock"></span><span>We answer within 2 business days with approved or refused, and if refused, on what basis.</span></li>
+            <li><span data-icon="check"></span><span>Approved refunds go back to the originating account within 7 business days. Bank processing time is outside our control; we confirm the moment the transfer is sent.</span></li>
+          </ol>
+          <div class="prose">
+            <p>
+              We cannot refund to a different account than the one that paid. If your plan is revoked as
+              part of a refund, access ends at that point rather than at the end of the period.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="errors">
+          <div class="legal-sec-head"><b>06</b><h2>Errors and duplicates</h2></div>
+          <div class="legal-cols">
+            <div class="legal-col">
+              <h3><span data-icon="copy"></span>Overpaid</h3>
+              <p>Credited to the next period by default, or returned to source if you ask within the window.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="alert"></span>Underpaid</h3>
+              <p>The request stays pending with the shortfall stated. Pay the difference or request a refund of what was sent.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="x"></span>Wrong account</h3>
+              <p>Money sent to an account that is not published on the upgrade page is not our receipt. Verify details on the page before transferring, and report anything that looks altered.</p>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="shield"></span>Disputed transfer</h3>
+              <p>Talk to us before involving your bank. Almost every billing problem here is a screenshot and a manual transfer, not a card network.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="codes">
+          <div class="legal-sec-head"><b>07</b><h2>Vouchers, invites and seats</h2></div>
+          <ul class="legal-list">
+            <li><span data-icon="key"></span><span>Exam vouchers activate the moment they are redeemed, so a redeemed voucher is not refundable. Unredeemed vouchers follow the same 48-hour rule as plans.</span></li>
+            <li><span data-icon="userPlus"></span><span>Squad invite codes and friend codes grant the stated period and carry no cash value once redeemed.</span></li>
+            <li><span data-icon="star"></span><span>Discount codes reduce the price you pay; they are not cash and cannot be exchanged for a refund.</span></li>
+            <li><span data-icon="flag"></span><span>Machine Hunt seats and event entries are per-event. If an event is cancelled by us, entries are refunded or rolled to the next event at your choice.</span></li>
+            <li><span data-icon="heart"></span><span>Charity and hardship applications are reviewed individually; approved grants are not invoices and are not refundable in cash.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="records">
+          <div class="legal-sec-head"><b>08</b><h2>Receipts and records</h2></div>
+          <div class="prose">
+            <p>
+              A receipt screenshot is personal data — it carries your name and account reference — so it
+              is deleted automatically after <strong>three business days</strong> (Monday to Friday,
+              Asia/Karachi). A daily maintenance sweep performs the purge and reports a failure instead
+              of pretending it happened.
+            </p>
+          </div>
+          <ul class="legal-list">
+            <li><span data-icon="database"></span><span>The payment <em>row</em> survives: amount, plan, state, timestamps and the purge date. That is what the ledger reconciles against.</span></li>
+            <li><span data-icon="clock"></span><span>Because the image disappears in three business days, evidence-backed refunds must be requested inside 48 hours.</span></li>
+            <li><span data-icon="lock"></span><span>Send the transfer from an account in your own name; third-party payments complicate both verification and refund routing.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="tax">
+          <div class="legal-sec-head"><b>09</b><h2>Tax and invoices</h2></div>
+          <div class="prose">
+            <p>
+              Stated prices are the amount we receive. Any sales tax, withholding or bank charge imposed
+              where you live is your responsibility to handle with your own provider or institution. A
+              payment receipt confirming the plan, amount and date is issued by email on approval; ask
+              for a formal invoice with your organisation's details if your accounting needs one.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="contact">
+          <div class="legal-sec-head"><b>10</b><h2>Contact</h2></div>
+          <div class="table-wrap">
+            <table class="endpoint-table">
+              <thead>
+                <tr><th>Topic</th><th>Route</th><th>Response time</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Refund request</td><td><a href="mailto:skelerlabs@skelersecurity.com">skelerlabs@skelersecurity.com</a></td><td>2 business days</td></tr>
+                <tr><td>Stuck payment approval</td><td><a href="https://wa.me/923292244004" rel="noopener noreferrer" target="_blank">+92 329 2244004</a></td><td>Same day</td></tr>
+                <tr><td>Invoice or receipt copy</td><td><a href="mailto:skelerlabs@skelersecurity.com">skelerlabs@skelersecurity.com</a></td><td>2 business days</td></tr>
+                <tr><td>Voucher not working</td><td><a href="mailto:skelerlabs@skelersecurity.com">skelerlabs@skelersecurity.com</a></td><td>1 business day</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="legal-xrefs">
+            <span>Related documents</span>
+            <a href="/terms"><span data-icon="book"></span>Terms of Service</a>
+            <a href="/privacy"><span data-icon="lock"></span>Privacy Policy</a>
+            <a href="/upgrade"><span data-icon="key"></span>Plans and prices</a>
+            <a href="/about"><span data-icon="info"></span>Field manual</a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js?v=37"></script>
+  <script src="assets/js/shell.js?v=31"></script>
+  <script src="assets/js/legal.js?v=1"></script>
+</body>
+</html>

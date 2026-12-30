@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script id="Cookiebot" src="https://consent.cookiebot.com/uc.js" data-cbid="7c8a2e65-6892-4804-b25f-a15b49406367" data-blockingmode="auto" type="text/javascript"></script>
+  <title>Acceptable Use · Skeler Labs</title>
+  <meta name="description" content="What you may and may not do on Skeler Labs: testing scope, hosted range rules, download handling, flag and spoiler etiquette, exam conduct and enforcement.">
+  <meta name="theme-color" content="#08080b">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="favicon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://skeler-labs-api-skully.onrender.com" crossorigin>
+  <link rel="dns-prefetch" href="https://skeler-labs-api-skully.onrender.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=72">
+</head>
+<body>
+  <main class="page" id="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Legal <span class="slash">/</span> Acceptable Use</div>
+        <h1>Acceptable Use Policy</h1>
+        <p class="page-sub">
+          Skeler Labs teaches offensive security on machines we built for that purpose. This policy
+          draws the line between the range and everything else. It is short because the rule is simple:
+          attack what you are told to attack, nothing else.
+        </p>
+        <div class="manual-facts" aria-label="Policy at a glance">
+          <span><span data-icon="target"></span>Scope is the assigned range</span>
+          <span><span data-icon="server"></span>Ranges are single-tenant</span>
+          <span><span data-icon="shield"></span>Written permission required off-range</span>
+        </div>
+      </div>
+      <div class="head-actions">
+        <a class="btn" href="/terms"><span data-icon="book"></span>Terms of Service</a>
+        <a class="btn btn-primary" href="mailto:skelerlabs@skelersecurity.com"><span data-icon="alert"></span>Report abuse</a>
+      </div>
+    </div>
+
+    <div class="legal-layout">
+      <nav class="legal-rail" aria-label="Contents">
+        <span class="legal-rail-label">Contents</span>
+        <a href="#rule"><b>01</b><span>The governing rule</span></a>
+        <a href="#scope"><b>02</b><span>What is in scope</span></a>
+        <a href="#prohibited"><b>03</b><span>Prohibited</span></a>
+        <a href="#hosted"><b>04</b><span>Hosted ranges</span></a>
+        <a href="#vpn"><b>05</b><span>VPN access</span></a>
+        <a href="#downloads"><b>06</b><span>Downloads</span></a>
+        <a href="#flags"><b>07</b><span>Flags and spoilers</span></a>
+        <a href="#exams"><b>08</b><span>Exam conduct</span></a>
+        <a href="#events"><b>09</b><span>Hunts and events</span></a>
+        <a href="#enforcement"><b>10</b><span>Enforcement</span></a>
+        <a href="#research"><b>11</b><span>Safe harbour</span></a>
+      </nav>
+
+      <div class="legal-doc">
+        <section class="legal-sec" id="rule">
+          <div class="legal-sec-head"><b>01</b><h2>The governing rule</h2></div>
+          <div class="legal-callout">
+            <span data-icon="target"></span>
+            <span><strong>Test only systems you own, or have written authorisation to test.</strong>
+              Skeler Labs authorises you to attack the Skeler machines assigned to your account while
+              your session is live. That authorisation is not transferable, does not extend to the
+              platform itself, and ends when the session does.</span>
+          </div>
+          <div class="prose">
+            <p>
+              Techniques practised here against our own ranges are lawful practice. The identical
+              technique against a school network, an employer's VPN or a shop you found by accident is
+              a criminal offence in most jurisdictions, including under Pakistan's Prevention of
+              Electronic Crimes Act 2016 and equivalent laws elsewhere. You carry that
+              responsibility; the platform does not share it.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="scope">
+          <div class="legal-sec-head"><b>02</b><h2>What is in scope for a session</h2></div>
+          <div class="table-wrap">
+            <table class="endpoint-table">
+              <thead>
+                <tr><th>In scope</th><th>Out of scope</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>The hosts named in the lab briefing or objective</td>
+                  <td>Any address outside the range subnet you were routed into</td>
+                </tr>
+                <tr>
+                  <td>The appliance or archive you downloaded for that lab</td>
+                  <td>Skeler Labs' own API, storage, CDN or admin portal</td>
+                </tr>
+                <tr>
+                  <td>Services exposed by your own session instance</td>
+                  <td>Other operators' sessions, the shared hub's control plane, provider infrastructure</td>
+                </tr>
+                <tr>
+                  <td>Your own attack box or local machine</td>
+                  <td>Third-party internet services reached *through* the range</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="prose">
+            <p>
+              A lab that looks like an internal network is still a simulation: its hosts, credentials
+              and traffic are ours. If a range unexpectedly exposes something that is not part of the
+              objective, stop, do not extract value from it, and report it.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="prohibited">
+          <div class="legal-sec-head"><b>03</b><h2>Prohibited</h2></div>
+          <div class="legal-cols">
+            <div class="legal-col">
+              <h3><span data-icon="shield"></span>Against the platform</h3>
+              <ul class="legal-list">
+                <li><span data-icon="x"></span><span>Attacking, probing or fuzzing the API, auth endpoints or admin portal outside a lab that tells you to</span></li>
+                <li><span data-icon="x"></span><span>Brute-forcing credentials, enumerating accounts, or bypassing rate limits with distributed sources</span></li>
+                <li><span data-icon="x"></span><span>Automated flag guessing, solving APIs, or replaying another operator's submission</span></li>
+                <li><span data-icon="x"></span><span>Denial of service, load testing, or resource exhaustion against any Skeler component</span></li>
+              </ul>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="server"></span>Against shared infrastructure</h3>
+              <ul class="legal-list">
+                <li><span data-icon="x"></span><span>Using a range as a proxy, relay, VPN exit node, crawler, or mining pool client</span></li>
+                <li><span data-icon="x"></span><span>Hosting content, services or bots intended for anyone outside your session</span></li>
+                <li><span data-icon="x"></span><span>Lateral movement toward provider networks or other tenants</span></li>
+                <li><span data-icon="x"></span><span>Circumventing quota, session limits, or plan gating — including shared accounts</span></li>
+              </ul>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="users"></span>Against other operators</h3>
+              <ul class="legal-list">
+                <li><span data-icon="x"></span><span>Harassment, slurs, or targeted abuse in ratings, comments or profiles</span></li>
+                <li><span data-icon="x"></span><span>Impersonation, fake solves, or bought leaderboard positions</span></li>
+                <li><span data-icon="x"></span><span>Publishing another operator's handle alongside unsolved objectives</span></li>
+                <li><span data-icon="x"></span><span>Doxxing, or disclosing another operator's IP or session address</span></li>
+              </ul>
+            </div>
+            <div class="legal-col">
+              <h3><span data-icon="alert"></span>Unlawful and harmful</h3>
+              <ul class="legal-list">
+                <li><span data-icon="x"></span><span>Any illegal content, including material involving the exploitation of children — immediate closure and reporting</span></li>
+                <li><span data-icon="x"></span><span>Malware distribution to third parties, phishing infrastructure, or credential harvesting</span></li>
+                <li><span data-icon="x"></span><span>Applying lab techniques to real systems without written permission</span></li>
+                <li><span data-icon="x"></span><span>Reselling, licensing or redistributing lab payloads and briefings</span></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="hosted">
+          <div class="legal-sec-head"><b>04</b><h2>Hosted ranges</h2></div>
+          <ul class="legal-list">
+            <li><span data-icon="clock"></span><span>Sessions run on a hard teardown timer and consume your monthly metered seconds. Save artefacts outside the range before the window closes.</span></li>
+            <li><span data-icon="fingerprint"></span><span>One live range per account. Do not create additional accounts to hold parallel sessions.</span></li>
+            <li><span data-icon="globe"></span><span>Some entries are hosted by a third party rather than Skeler. Their acceptable-use terms apply inside that range and are linked from the lab page.</span></li>
+            <li><span data-icon="database"></span><span>Deliberately vulnerable services in a range may be reachable only from inside the range. Never expose an equivalent service on the public internet.</span></li>
+            <li><span data-icon="key"></span><span>Session addresses, tokens and edge URLs are personal to your session. Treat them like credentials.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="vpn">
+          <div class="legal-sec-head"><b>05</b><h2>VPN access</h2></div>
+          <div class="prose">
+            <p>
+              Enterprise Environments and several multi-host ranges connect you through a private hub.
+              Your profile is issued to one operator and carries a per-peer byte allowance and an
+              isolated route table.
+            </p>
+          </div>
+          <ul class="legal-list">
+            <li><span data-icon="lock"></span><span>Never share a profile, configuration or its private key. Treat the download like a password.</span></li>
+            <li><span data-icon="x"></span><span>No forwarding, gateway sharing, containerised NAT or tunnel software that hands hub access to another device or person.</span></li>
+            <li><span data-icon="route"></span><span>Only route the subnets the configuration advertises. Attempting to reach adjacent peers or the hub itself is an attack on the platform.</span></li>
+            <li><span data-icon="alert"></span><span>If a profile leaks, tell us immediately so we can rotate it, and note the exposure in your report.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="downloads">
+          <div class="legal-sec-head"><b>06</b><h2>Downloads and appliances</h2></div>
+          <ul class="legal-list">
+            <li><span data-icon="shield"></span><span>Verify the published SHA256 before you import an appliance. A mismatch means stop and report it.</span></li>
+            <li><span data-icon="box"></span><span>Run appliances on an isolated network — host-only or an internal virtual switch. Do not bridge a deliberately vulnerable machine onto a network you use for anything else.</span></li>
+            <li><span data-icon="x"></span><span>Do not expose an appliance to the internet, including temporary port forwarding or a cloud instance open to all sources.</span></li>
+            <li><span data-icon="copy"></span><span>Licence is for your own training on your own hardware. Do not re-host, mirror, package or sell the file.</span></li>
+            <li><span data-icon="trash"></span><span>Delete the appliance when you finish or when we ask; teaching copies are not for permanent redistribution.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="flags">
+          <div class="legal-sec-head"><b>07</b><h2>Flags, writeups and spoilers</h2></div>
+          <div class="prose">
+            <p>
+              Flags are the proof of solve and look like <span class="mono">SKLER{...}</span>. They are
+              not secrets in the operational sense, but publishing them destroys the point of a lab for
+              everyone who has not reached it.
+            </p>
+          </div>
+          <ul class="legal-list">
+            <li><span data-icon="check"></span><span>Personal writeups, private notes, videos for your own team: fine.</span></li>
+            <li><span data-icon="alert"></span><span>Public walkthroughs, flag lists or solution gists for a lab that is still in its active window: contact us first, and mark it clearly as containing spoilers.</span></li>
+            <li><span data-icon="star"></span><span>Ratings should describe your experience honestly. Bought, retaliatory or duplicated ratings are removed.</span></li>
+            <li><span data-icon="chat"></span><span>Hints are part of the product. Do not extract them by API abuse to build a spoiler index.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="exams">
+          <div class="legal-sec-head"><b>08</b><h2>Exam conduct</h2></div>
+          <ul class="legal-list">
+            <li><span data-icon="clock"></span><span>Your attempt clock starts when you start the machine. Read the objectives before you begin; time is not paused for setup problems you did not report.</span></li>
+            <li><span data-icon="file"></span><span>Reports are your own work. Do not copy another candidate's findings, template, or screenshots.</span></li>
+            <li><span data-icon="users"></span><span>Do not discuss live exam content while it is active, and do not post exclusive cohort machines or objectives anywhere.</span></li>
+            <li><span data-icon="alert"></span><span>Cheating voids the attempt, and a voided attempt may forfeit the seat or voucher used on it.</span></li>
+            <li><span data-icon="info"></span><span>Report a platform fault in-attempt with timestamps. Genuine infrastructure failures are credited; a lost attempt for an unreported fault is not reopened.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="events">
+          <div class="legal-sec-head"><b>09</b><h2>Hunts and events</h2></div>
+          <div class="prose">
+            <p>
+              Machine Hunt seats, event-mode ranges and Trust applications run under their own brief,
+              published on the event page. Where the brief and this policy differ, the brief wins for
+              the duration of the event.
+            </p>
+          </div>
+          <ul class="legal-list">
+            <li><span data-icon="ticket"></span><span>Seats are named and non-transferable unless the event page says otherwise.</span></li>
+            <li><span data-icon="activity"></span><span>Event ranges are shared infrastructure: no scoring abuse, no queue gaming, no scanning past the published target list.</span></li>
+            <li><span data-icon="clock"></span><span>Capacity is enforced during event windows; automated retry loops against a full pool are treated as abuse.</span></li>
+          </ul>
+        </section>
+
+        <section class="legal-sec" id="enforcement">
+          <div class="legal-sec-head"><b>10</b><h2>Enforcement</h2></div>
+          <div class="table-wrap">
+            <table class="endpoint-table">
+              <thead>
+                <tr><th>Severity</th><th>Example</th><th>Response</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Low</td><td>Accidental out-of-scope scan, spoiler posted without marking</td><td>Message, content hidden, session stopped</td></tr>
+                <tr><td>Medium</td><td>Quota circumvention, repeated parallel sessions, dishonest ratings</td><td>Range stopped, plan paused, credited period reviewed</td></tr>
+                <tr><td>High</td><td>Attacking the platform or another operator, shared-account resale</td><td>Suspension, evidence summary, seat forfeited</td></tr>
+                <tr><td>Severe</td><td>Illegal content, real-world harm, exposed credentials of others</td><td>Immediate closure, provider and authority notification where required</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="prose">
+            <p>
+              Actions are proportionate and explained. You can appeal any decision by email and a
+              different reviewer looks at it; for high-severity cases we send the evidence we relied on
+              unless disclosure would harm another operator.
+            </p>
+          </div>
+        </section>
+
+        <section class="legal-sec" id="research">
+          <div class="legal-sec-head"><b>11</b><h2>Safe harbour and reporting</h2></div>
+          <ul class="legal-list">
+            <li><span data-icon="check"></span><span>Good-faith security research on Skeler Labs' own services is permitted: no account takeover, no data extraction beyond proof of concept, no downtime.</span></li>
+            <li><span data-icon="check"></span><span>We will not pursue, suspend or report a researcher who follows those conditions and gives us 30 days before disclosure.</span></li>
+            <li><span data-icon="mail"></span><span>Report vulnerabilities, abusive operators or a leaked profile to <a href="mailto:skelerlabs@skelersecurity.com">skelerlabs@skelersecurity.com</a> with reproduction steps and timestamps.</span></li>
+            <li><span data-icon="receipt"></span><span>Reports handled within 5 business days; confirmed high-severity findings are acknowledged with credit if you want it.</span></li>
+          </ul>
+          <div class="legal-xrefs">
+            <span>Related documents</span>
+            <a href="/terms"><span data-icon="book"></span>Terms of Service</a>
+            <a href="/privacy"><span data-icon="lock"></span>Privacy Policy</a>
+            <a href="/data-protection"><span data-icon="shield"></span>Data Protection</a>
+            <a href="/about"><span data-icon="flag"></span>Field manual</a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="assets/js/core.js?v=37"></script>
+  <script src="assets/js/shell.js?v=31"></script>
+  <script src="assets/js/legal.js?v=1"></script>
+</body>
+</html>
