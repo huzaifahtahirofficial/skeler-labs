@@ -36,6 +36,47 @@ type User struct {
 	ID             string
 	Email          string
 	EmailConfirmed bool
+	// IsGoogle reports whether a Google identity is linked to this user. OAuth
+	// sign-ins must carry it so other providers cannot reach the Google route.
+	IsGoogle bool
+}
+
+// userPayload mirrors the GoTrue user object returned by token and user
+// endpoints. A clean Google OAuth identity lists google in identities and
+// app_metadata; linked accounts can carry several providers.
+type userPayload struct {
+	ID               string  `json:"id"`
+	Email            string  `json:"email"`
+	EmailConfirmedAt *string `json:"email_confirmed_at"`
+	AppMetadata      struct {
+		Provider  string   `json:"provider"`
+		Providers []string `json:"providers"`
+	} `json:"app_metadata"`
+	Identities []struct {
+		Provider string `json:"provider"`
+	} `json:"identities"`
+}
+
+func (p userPayload) user() User {
+	u := User{
+		ID:             p.ID,
+		Email:          p.Email,
+		EmailConfirmed: p.EmailConfirmedAt != nil && *p.EmailConfirmedAt != "",
+	}
+	if p.AppMetadata.Provider == "google" {
+		u.IsGoogle = true
+	}
+	for _, provider := range p.AppMetadata.Providers {
+		if provider == "google" {
+			u.IsGoogle = true
+		}
+	}
+	for _, identity := range p.Identities {
+		if identity.Provider == "google" {
+			u.IsGoogle = true
+		}
+	}
+	return u
 }
 
 type CreateUserParams struct {
@@ -81,25 +122,102 @@ func (c *Client) SignIn(ctx context.Context, email, password string) (User, erro
 	}
 	if status >= 200 && status < 300 {
 		var parsed struct {
-			User struct {
-				ID               string  `json:"id"`
-				Email            string  `json:"email"`
-				EmailConfirmedAt *string `json:"email_confirmed_at"`
-			} `json:"user"`
+			User userPayload `json:"user"`
 		}
 		if err := json.Unmarshal(body, &parsed); err != nil {
 			return User{}, fmt.Errorf("supabase sign-in response: %w", err)
 		}
-		return User{
-			ID:             parsed.User.ID,
-			Email:          parsed.User.Email,
-			EmailConfirmed: parsed.User.EmailConfirmedAt != nil && *parsed.User.EmailConfirmedAt != "",
-		}, nil
+		return parsed.User.user(), nil
 	}
 	if status == http.StatusBadRequest || status == http.StatusUnauthorized {
 		return User{}, ErrInvalidCredentials
 	}
 	return User{}, fmt.Errorf("supabase sign-in rejected: status %d %s", status, errorCode(body))
+}
+
+// ExchangeCode completes an OAuth PKCE flow. The browser sends the one-time
+// authorization code and the verifier it generated at start; GoTrue returns the
+// session, from which only the identity facts are kept.
+func (c *Client) ExchangeCode(ctx context.Context, authCode, codeVerifier string) (User, error) {
+	if !c.Enabled() {
+		return User{}, ErrDisabled
+	}
+	payload, err := json.Marshal(map[string]string{
+		"auth_code":     authCode,
+		"code_verifier": codeVerifier,
+	})
+	if err != nil {
+		return User{}, fmt.Errorf("supabase pkce payload: %w", err)
+	}
+	status, body, err := c.do(ctx, http.MethodPost, "/auth/v1/token?grant_type=pkce", c.anonKey, payload)
+	if err != nil {
+		return User{}, fmt.Errorf("supabase pkce exchange: %w", err)
+	}
+	if status >= 200 && status < 300 {
+		var parsed struct {
+			User userPayload `json:"user"`
+		}
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			return User{}, fmt.Errorf("supabase pkce response: %w", err)
+		}
+		return parsed.User.user(), nil
+	}
+	// GoTrue answers an unknown or expired auth code with 404 flow_state_not_found.
+	if status == http.StatusBadRequest || status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusUnprocessableEntity ||
+		(status == http.StatusNotFound && errorCode(body) == "flow_state_not_found") {
+		return User{}, ErrInvalidCredentials
+	}
+	return User{}, fmt.Errorf("supabase pkce exchange rejected: status %d %s", status, errorCode(body))
+}
+
+// UserByToken resolves a Supabase access token to its identity. Used when the
+// OAuth callback delivered tokens directly instead of a PKCE code.
+func (c *Client) UserByToken(ctx context.Context, accessToken string) (User, error) {
+	if !c.Enabled() {
+		return User{}, ErrDisabled
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/auth/v1/user", nil)
+	if err != nil {
+		return User{}, err
+	}
+	req.Header.Set("apikey", c.anonKey)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("Accept", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return User{}, fmt.Errorf("supabase user lookup: %w", err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return User{}, fmt.Errorf("supabase user read: %w", err)
+	}
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		return User{}, ErrInvalidCredentials
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return User{}, fmt.Errorf("supabase user lookup rejected: status %d %s", res.StatusCode, errorCode(body))
+	}
+	var parsed userPayload
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return User{}, fmt.Errorf("supabase user response: %w", err)
+	}
+	return parsed.user(), nil
+}
+
+// GoogleAuthorizeURL builds the GoTrue authorize URL that hands off to Google.
+// When codeChallenge is set the callback receives a one-time code (PKCE);
+// otherwise GoTrue falls back to implicit tokens in the URL fragment.
+func (c *Client) GoogleAuthorizeURL(redirectTo, codeChallenge string) string {
+	q := url.Values{}
+	q.Set("provider", "google")
+	q.Set("redirect_to", redirectTo)
+	if codeChallenge != "" {
+		q.Set("code_challenge", codeChallenge)
+		q.Set("code_challenge_method", "s256")
+	}
+	q.Set("apikey", c.anonKey)
+	return c.baseURL + "/auth/v1/authorize?" + q.Encode()
 }
 
 // CreateUser provisions an identity with a fixed id (the local user id) so the

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 )
@@ -102,6 +103,108 @@ func TestUserByEmailMatchesCaseInsensitivelyAcrossPages(t *testing.T) {
 	}
 	if _, err := c.UserByEmail(context.Background(), "missing@example.com"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing email error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestOAuthExchangeAndTokenLookup(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Query().Get("grant_type") == "pkce":
+			if r.Header.Get("apikey") != "anon-key" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["auth_code"] == "expired-flow" {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":404,"error_code":"flow_state_not_found","msg":"invalid flow state"}`))
+				return
+			}
+			if body["auth_code"] != "code-123" || body["code_verifier"] != "verifier-456" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":400,"error_code":"invalid_grant"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"access_token":"secret-token","user":{"id":"33333333-3333-4333-8333-333333333333","email":"ada@gmail.com","email_confirmed_at":"2026-01-01T00:00:00Z","app_metadata":{"provider":"google","providers":["google"]},"identities":[{"provider":"google"}]}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/auth/v1/user":
+			if r.Header.Get("apikey") != "anon-key" || r.Header.Get("Authorization") != "Bearer good-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"33333333-3333-4333-8333-333333333333","email":"ada@gmail.com","email_confirmed_at":"2026-01-01T00:00:00Z","app_metadata":{"provider":"email","providers":["email","google"]},"identities":[{"provider":"google"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := New(Options{URL: srv.URL, AnonKey: "anon-key", ServiceRoleKey: "service-key"})
+	user, err := c.ExchangeCode(context.Background(), "code-123", "verifier-456")
+	if err != nil {
+		t.Fatalf("exchange code: %v", err)
+	}
+	if user.ID != "33333333-3333-4333-8333-333333333333" || !user.IsGoogle || !user.EmailConfirmed {
+		t.Fatalf("unexpected pkce user: %+v", user)
+	}
+	if _, err := c.ExchangeCode(context.Background(), "code-123", "wrong"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("bad verifier error = %v, want ErrInvalidCredentials", err)
+	}
+	if _, err := c.ExchangeCode(context.Background(), "expired-flow", "verifier-456"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("expired flow error = %v, want ErrInvalidCredentials", err)
+	}
+
+	linked, err := c.UserByToken(context.Background(), "good-token")
+	if err != nil {
+		t.Fatalf("user by token: %v", err)
+	}
+	if !linked.IsGoogle || !linked.EmailConfirmed || linked.Email != "ada@gmail.com" {
+		t.Fatalf("unexpected linked user: %+v", linked)
+	}
+	if _, err := c.UserByToken(context.Background(), "bad-token"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("bad token error = %v, want ErrInvalidCredentials", err)
+	}
+}
+
+func TestUserPayloadRequiresConfirmedGoogleIdentity(t *testing.T) {
+	emailOnly := userPayload{}
+	emailOnly.Email = "ada@gmail.com"
+	emailOnly.AppMetadata.Provider = "email"
+	emailOnly.Identities = append(emailOnly.Identities, struct{ Provider string `json:"provider"` }{Provider: "email"})
+	if u := emailOnly.user(); u.IsGoogle || u.EmailConfirmed {
+		t.Fatalf("email-only payload should not pass google gate: %+v", u)
+	}
+	unconfirmed := userPayload{}
+	unconfirmed.Email = "ada@gmail.com"
+	unconfirmed.AppMetadata.Provider = "google"
+	if u := unconfirmed.user(); !u.IsGoogle || u.EmailConfirmed {
+		t.Fatalf("unconfirmed google payload must report unconfirmed: %+v", u)
+	}
+	stamp := "2026-01-01T00:00:00Z"
+	confirmed := userPayload{Email: "ada@gmail.com", EmailConfirmedAt: &stamp}
+	confirmed.Identities = append(confirmed.Identities, struct{ Provider string `json:"provider"` }{Provider: "google"})
+	if u := confirmed.user(); !u.IsGoogle || !u.EmailConfirmed {
+		t.Fatalf("linked google identity should pass gate: %+v", u)
+	}
+}
+
+func TestGoogleAuthorizeURLIncludesChallengeOnlyWhenGiven(t *testing.T) {
+	c := New(Options{URL: "https://example.supabase.co/", AnonKey: "anon", ServiceRoleKey: "service"})
+	withPKCE := c.GoogleAuthorizeURL("https://app.example.com/auth-callback", "challenge-x")
+	parsed, err := url.Parse(withPKCE)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	q := parsed.Query()
+	if parsed.Host != "example.supabase.co" || parsed.Path != "/auth/v1/authorize" ||
+		q.Get("provider") != "google" || q.Get("redirect_to") != "https://app.example.com/auth-callback" ||
+		q.Get("code_challenge") != "challenge-x" || q.Get("code_challenge_method") != "s256" {
+		t.Fatalf("unexpected authorize url: %s", withPKCE)
+	}
+	withoutPKCE := c.GoogleAuthorizeURL("https://app.example.com/auth-callback", "")
+	p2, _ := url.Parse(withoutPKCE)
+	if p2.Query().Has("code_challenge") || p2.Query().Has("code_challenge_method") {
+		t.Fatalf("challenge should be omitted: %s", withoutPKCE)
 	}
 }
 

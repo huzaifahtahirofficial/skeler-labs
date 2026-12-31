@@ -213,6 +213,8 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 
 	mux.HandleFunc("POST /api/auth/register", a.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
+	mux.HandleFunc("GET /api/auth/google/start", a.handleGoogleStart)
+	mux.HandleFunc("POST /api/auth/google", a.handleGoogleAuth)
 	mux.HandleFunc("POST /api/auth/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/auth/me", a.handleMe)
 	mux.HandleFunc("POST /api/auth/send-otp", a.requireAuth(a.handleSendOTP))
@@ -450,6 +452,8 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/upgrade/payments (bearer)",
 			"POST /api/auth/register",
 			"POST /api/auth/login",
+			"GET /api/auth/google/start (google oauth)",
+			"POST /api/auth/google",
 			"POST /api/auth/logout",
 			"GET /api/auth/me",
 			"PATCH /api/auth/profile (bearer)",

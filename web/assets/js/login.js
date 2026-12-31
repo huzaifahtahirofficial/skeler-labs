@@ -20,6 +20,8 @@
   const switchText = document.querySelector("[data-auth-switch-text]");
   const switchBtn = document.querySelector("[data-auth-switch]");
   const forgotRow = document.querySelector("[data-forgot-row]");
+  const googleBtn = document.querySelector("[data-google-signin]");
+  const googleLabel = document.querySelector("[data-google-label]");
   const tabs = Array.from(document.querySelectorAll("[data-auth-mode]"));
 
   const inviteCode = (new URLSearchParams(window.location.search).get("invite") || "")
@@ -173,6 +175,59 @@
     pwToggle.textContent = showing ? "Show" : "Hide";
     pwToggle.setAttribute("aria-label", showing ? "Show password" : "Hide password");
   });
+
+  // Google sign-in runs PKCE in this tab: the verifier stays in sessionStorage
+  // and only its hash travels to Supabase through the start endpoint.
+  const VERIFIER_KEY = "sk_google_verifier";
+  const NEXT_KEY = "sk_google_next";
+  const INVITE_KEY = "sk_google_invite";
+
+  function base64Url(bytes) {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function pkceChallenge() {
+    const crypto = window.crypto;
+    if (!crypto || !crypto.getRandomValues || !crypto.subtle) return "";
+    try {
+      const bytes = new Uint8Array(32);
+      crypto.getRandomValues(bytes);
+      const verifier = base64Url(bytes);
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+      const challenge = base64Url(new Uint8Array(digest));
+      try {
+        window.sessionStorage.setItem(VERIFIER_KEY, verifier);
+      } catch (err) {
+        return "";
+      }
+      return challenge;
+    } catch (err) {
+      return "";
+    }
+  }
+
+  if (googleBtn) {
+    googleBtn.addEventListener("click", async function () {
+      if (busy) return;
+      setMessage("", "");
+      try {
+        window.sessionStorage.setItem(NEXT_KEY, S.safeNext());
+        window.sessionStorage.setItem(INVITE_KEY, inviteCode);
+      } catch (err) {
+        /* the callback still works without the remembered destination */
+      }
+      const challenge = await pkceChallenge();
+      const redirect = window.location.origin + "/auth-callback";
+      let url = S.apiBase + "/api/auth/google/start?redirect=" + encodeURIComponent(redirect);
+      if (challenge) url += "&challenge=" + encodeURIComponent(challenge);
+      googleBtn.disabled = true;
+      googleBtn.setAttribute("aria-busy", "true");
+      if (googleLabel) googleLabel.textContent = "Redirecting to Google…";
+      window.location.assign(url);
+    });
+  }
 
   // An existing valid session goes straight through.
   (async function () {

@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=73">
+  <link rel="stylesheet" href="assets/css/app.css?v=74">
 </head>
 <body class="auth-body">
   <main class="auth-shell">
@@ -84,6 +84,12 @@
         </div>
 
         <form class="auth-form" data-auth-form novalidate>
+          <button class="btn btn-block auth-google" type="button" data-google-signin>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21.35 11.1h-9.17v2.92h5.27c-.23 1.5-1.7 4.4-5.27 4.4a5.9 5.9 0 0 1-5.88-6 5.9 5.9 0 0 1 5.88-6c1.68 0 2.8.72 3.44 1.34l2.34-2.27A9.8 9.8 0 0 0 12.18 2.6a9.5 9.5 0 0 0-9.5 9.5 9.5 9.5 0 0 0 9.5 9.5c5.5 0 9.13-3.86 9.13-9.3 0-.63-.07-1.1-.16-1.6z"/></svg>
+            <span data-google-label>Continue with Google</span>
+          </button>
+          <div class="auth-divider"><span>or use email</span></div>
+
           <label class="field" data-email-field>
             <span class="field-label">Email address</span>
             <input type="email" name="email" autocomplete="email" inputmode="email"
@@ -140,7 +146,7 @@
   </main>
 
   <script src="config.js"></script>
-  <script src="assets/js/core.js?v=37"></script>
-  <script src="assets/js/login.js?v=17"></script>
+  <script src="assets/js/core.js?v=38"></script>
+  <script src="assets/js/login.js?v=18"></script>
 </body>
 </html>

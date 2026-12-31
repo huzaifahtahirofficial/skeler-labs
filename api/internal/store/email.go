@@ -62,6 +62,22 @@ func (s *Store) CreateEmailVerificationToken(ctx context.Context, userID string)
 	return token, nil
 }
 
+// MarkEmailVerified stamps an account whose address was proven by an external
+// identity provider (Google) instead of an emailed link. It is idempotent and
+// never clears an earlier verification.
+func (s *Store) MarkEmailVerified(ctx context.Context, userID string) (User, error) {
+	tag, err := s.pool.Exec(ctx, `
+		update users set email_verified_at = coalesce(email_verified_at, now()), updated_at = now()
+		 where id::text = $1`, userID)
+	if err != nil {
+		return User{}, fmt.Errorf("mark email verified: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return User{}, ErrNotFound
+	}
+	return s.UserByID(ctx, userID)
+}
+
 // VerifyEmail consumes a token and stamps the account as verified. Verification
 // is idempotent for an already-verified account, but a token can only be used
 // once.

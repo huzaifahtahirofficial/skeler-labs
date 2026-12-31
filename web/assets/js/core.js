@@ -1704,6 +1704,7 @@
     isAdmin: isAdmin,
     login: login,
     register: register,
+    applyAuthPayload: applyAuthPayload,
     logout: logout,
     requireAuth: requireAuth,
     setSession: setSession,
