@@ -103,9 +103,9 @@ func (a *API) handleJoinClass(w http.ResponseWriter, r *http.Request) {
 
 func classJoinedMessage(already bool) string {
 	if already {
-		return "You are already in this class."
+		return "You are already in this batch."
 	}
-	return "You joined the class. Your progress updates as you solve assigned labs."
+	return "You joined the batch. Your progress updates as you solve assigned labs."
 }
 
 func (a *API) handleLeaveClass(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +114,7 @@ func (a *API) handleLeaveClass(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !access.IsMember {
-		writeError(w, http.StatusNotFound, "member_not_found", "You are not in this class.")
+		writeError(w, http.StatusNotFound, "member_not_found", "You are not in this batch.")
 		return
 	}
 	ctx, cancel := a.requestContext(r)
@@ -151,7 +151,7 @@ func (a *API) handleCreateClass(w http.ResponseWriter, r *http.Request) {
 	}
 	if staff == nil {
 		writeError(w, http.StatusForbidden, "university_staff_required",
-			"Only university admins and teachers can create classes.")
+			"Only university admins and teachers can create batches.")
 		return
 	}
 
@@ -160,7 +160,7 @@ func (a *API) handleCreateClass(w http.ResponseWriter, r *http.Request) {
 		candidate := strings.TrimSpace(*p.TeacherID)
 		if candidate != "" && candidate != user.ID {
 			if !uuidPattern.MatchString(candidate) {
-				writeError(w, http.StatusUnprocessableEntity, "invalid_teacher", "Choose a university teacher or admin as the class teacher.")
+				writeError(w, http.StatusUnprocessableEntity, "invalid_teacher", "Choose a university teacher or admin as the batch teacher.")
 				return
 			}
 			role, err := a.store.OrgStaffRole(ctx, staff.OrgID, candidate)
@@ -169,7 +169,7 @@ func (a *API) handleCreateClass(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if role == "" {
-				writeError(w, http.StatusUnprocessableEntity, "invalid_teacher", "Choose a university teacher or admin as the class teacher.")
+				writeError(w, http.StatusUnprocessableEntity, "invalid_teacher", "Choose a university teacher or admin as the batch teacher.")
 				return
 			}
 			teacherID = candidate
@@ -218,12 +218,12 @@ func (a *API) handleUpdateClass(w http.ResponseWriter, r *http.Request) {
 		if candidate != access.TeacherID {
 			if !canAssign {
 				writeError(w, http.StatusForbidden, "university_admin_required",
-					"Only university admins can reassign a class teacher.")
+					"Only university admins can reassign a batch teacher.")
 				return
 			}
 			if candidate != "" {
 				if !uuidPattern.MatchString(candidate) {
-					writeError(w, http.StatusUnprocessableEntity, "invalid_teacher", "Choose a university teacher or admin as the class teacher.")
+					writeError(w, http.StatusUnprocessableEntity, "invalid_teacher", "Choose a university teacher or admin as the batch teacher.")
 					return
 				}
 				role, err := a.store.OrgStaffRole(ctx, access.OrgID, candidate)
@@ -232,7 +232,7 @@ func (a *API) handleUpdateClass(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if role == "" {
-					writeError(w, http.StatusUnprocessableEntity, "invalid_teacher", "Choose a university teacher or admin as the class teacher.")
+					writeError(w, http.StatusUnprocessableEntity, "invalid_teacher", "Choose a university teacher or admin as the batch teacher.")
 					return
 				}
 			}
@@ -708,21 +708,21 @@ func (a *API) classAccess(w http.ResponseWriter, r *http.Request) (store.ClassAc
 
 func (a *API) classDenied(w http.ResponseWriter) {
 	writeError(w, http.StatusForbidden, "forbidden",
-		"You do not have access to manage this class.")
+		"You do not have access to manage this batch.")
 }
 
 func (a *API) classFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrClassNotFound):
-		writeError(w, http.StatusNotFound, "class_not_found", "That class no longer exists.")
+		writeError(w, http.StatusNotFound, "class_not_found", "That batch no longer exists.")
 	case errors.Is(err, store.ErrClassJoinCode):
 		writeError(w, http.StatusNotFound, "invalid_join_code", "That join code is not valid. Check the code from your teacher.")
 	case errors.Is(err, store.ErrNotOrgAccount):
 		writeError(w, http.StatusForbidden, "not_university_account", "This action needs an active account on the university's email domain.")
 	case errors.Is(err, store.ErrClassMemberTaken):
-		writeError(w, http.StatusConflict, "already_in_class", "That account is already in this class.")
+		writeError(w, http.StatusConflict, "already_in_class", "That account is already in this batch.")
 	case errors.Is(err, store.ErrClassMemberGone):
-		writeError(w, http.StatusNotFound, "member_not_found", "That account is not in this class.")
+		writeError(w, http.StatusNotFound, "member_not_found", "That account is not in this batch.")
 	case errors.Is(err, store.ErrStaffNotFound):
 		writeError(w, http.StatusNotFound, "staff_not_found", "That staff account no longer exists.")
 	case errors.Is(err, store.ErrStaffTaken):
@@ -730,9 +730,9 @@ func (a *API) classFail(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrStaffLastAdmin):
 		writeError(w, http.StatusConflict, "last_admin", "A university needs at least one admin account.")
 	case errors.Is(err, store.ErrClassLabNotFound):
-		writeError(w, http.StatusNotFound, "lab_not_found", "That lab is not available for classes.")
+		writeError(w, http.StatusNotFound, "lab_not_found", "That lab is not available for batches.")
 	case errors.Is(err, store.ErrClassForbidden):
-		writeError(w, http.StatusForbidden, "forbidden", "You do not have access to this class.")
+		writeError(w, http.StatusForbidden, "forbidden", "You do not have access to this batch.")
 	default:
 		a.fail(w, err)
 	}
@@ -753,7 +753,7 @@ func normalizeClassText(name, description string) (string, string, string) {
 	description = strings.TrimSpace(description)
 	switch {
 	case utf8.RuneCountInString(name) < 2 || utf8.RuneCountInString(name) > 120:
-		return "", "", "Class name must be between 2 and 120 characters."
+		return "", "", "Batch name must be between 2 and 120 characters."
 	case utf8.RuneCountInString(description) > 1000:
 		return "", "", "Description is limited to 1000 characters."
 	}

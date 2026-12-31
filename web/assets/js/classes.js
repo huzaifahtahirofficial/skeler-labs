@@ -1,7 +1,7 @@
 /* ==========================================================================
    Skeler Labs — classes.js
-   University classes with progress validated from solved labs. University
-   admins appoint teachers and manage staff; teachers create classes, attach
+   University batches with progress validated from solved labs. University
+   admins appoint teachers and manage staff; teachers create batches, attach
    labs and track rosters; students join by code or roster add. Every number
    comes from real solves through /api/classes — nothing is marked by hand.
    ========================================================================== */
@@ -151,7 +151,7 @@
       return (
         '<div class="card cls-error">' +
           S.icon("alert") +
-          "<strong>Classes could not load</strong>" +
+          "<strong>Batches could not load</strong>" +
           "<span>" + text(state.dashError) + "</span>" +
           '<button class="btn btn-sm" type="button" data-act="retry-dash">Try again</button>' +
         "</div>"
@@ -196,19 +196,19 @@
             "<h2>" + text(org.name || dash.staff.orgName || "") + "</h2>" +
             '<p class="cls-sub">' +
               (dash.staff.role === "admin"
-                ? "Every class in your organization, with progress validated straight from solved labs."
-                : "Classes assigned to you, with progress validated straight from solved labs.") +
+                ? "Every batch in your organization, with progress validated straight from solved labs."
+                : "Batches assigned to you, with progress validated straight from solved labs.") +
             "</p>" +
           "</div>" +
           '<div class="cls-panel-actions">' +
             '<button class="btn btn-primary" type="button" data-act="create-class">' +
-              S.icon("userPlus") + "Create class</button>" +
+              S.icon("userPlus") + "Create batch</button>" +
           "</div>" +
         "</div>" +
         statsStrip([
-          { label: "Classes", value: S.formatCount(classes.length) },
+          { label: "Batches", value: S.formatCount(classes.length) },
           { label: "Students", value: S.formatCount(students) },
-          { label: "Assigned labs", value: S.formatCount(labs), hint: "Across classes" },
+          { label: "Assigned labs", value: S.formatCount(labs), hint: "Across batches" },
           {
             label: "Validated solves",
             value: S.formatCount(solved) + " / " + S.formatCount(possible),
@@ -234,13 +234,13 @@
       '<section class="card cls-panel">' +
         '<div class="cls-panel-head">' +
           "<div>" +
-            '<div class="eyebrow">Platform <span class="slash">/</span> Classes</div>' +
-            "<h2>All university classes</h2>" +
-            '<p class="cls-sub">Every class across every organization. Open a class to manage its roster, labs and join code.</p>' +
+            '<div class="eyebrow">Platform <span class="slash">/</span> Batches</div>' +
+            "<h2>All university batches</h2>" +
+            '<p class="cls-sub">Every batch across every organization. Open a batch to manage its roster, labs and join code.</p>' +
           "</div>" +
         "</div>" +
         statsStrip([
-          { label: "Classes", value: S.formatCount(classes.length) },
+          { label: "Batches", value: S.formatCount(classes.length) },
           { label: "Students", value: S.formatCount(students) },
           {
             label: "Validated solves",
@@ -255,20 +255,20 @@
   function teachingSection(dash) {
     const list = dash.teaching || [];
     const adminView = dash.staff && dash.staff.role === "admin";
-    let heading = "All classes";
-    if (adminView) heading = "Organization classes";
-    else if (dash.staff) heading = "Your classes";
+    let heading = "All batches";
+    if (adminView) heading = "Organization batches";
+    else if (dash.staff) heading = "Your batches";
     let body;
     if (!list.length) {
       body = emptyBlock(
         "layers",
-        "No classes yet",
+        "No batches yet",
         dash.staff
-          ? "Create a class, assign the labs you expect students to solve and share the join code with the cohort."
-          : "No classes have been created yet.",
+          ? "Create a batch, assign the labs you expect students to solve and share the join code with the cohort."
+          : "No batches have been created yet.",
         dash.staff
           ? '<button class="btn btn-primary btn-sm" type="button" data-act="create-class">' +
-              S.icon("userPlus") + "Create class</button>"
+              S.icon("userPlus") + "Create batch</button>"
           : ""
       );
     } else {
@@ -303,7 +303,7 @@
           "<div><span>Active</span><strong>" + S.formatCount(c.activeStudents) + "</strong></div>" +
         "</div>" +
         '<div class="progress-block">' +
-          '<div class="progress-label"><span>Class completion</span><span class="tag">' + completion + "%</span></div>" +
+          '<div class="progress-label"><span>Batch completion</span><span class="tag">' + completion + "%</span></div>" +
           progressBar(completion) +
         "</div>" +
         '<div class="cls-card-foot">' +
@@ -325,7 +325,7 @@
           '<div class="cls-who"><strong>@' + text(m.handle) + "</strong><span>" + text(m.email) + "</span></div>" +
           '<span class="cls-role ' + (m.role === "admin" ? "is-admin" : "is-teacher") + '">' + text(roleLabel(m.role)) + "</span>" +
           '<span class="cls-meta">' + S.formatCount(m.classCount) + " " +
-            S.plural(num(m.classCount), "class", "classes") + " · since " + text(S.shortDate(m.grantedAt)) + "</span>" +
+            S.plural(num(m.classCount), "batch", "batches") + " · since " + text(S.shortDate(m.grantedAt)) + "</span>" +
           (canRevoke
             ? '<button class="table-action" type="button" data-act="revoke-teacher" data-id="' + text(m.userId) +
                 '" data-handle="' + text(m.handle) + '">' + S.icon("x") + "Revoke</button>"
@@ -340,7 +340,7 @@
             '<div class="eyebrow">Access <span class="slash">/</span> University admin</div>' +
             "<h2>Teachers and admins</h2>" +
             '<p class="cls-sub">Grant the teacher attribute to another account on your organization\'s email domains. ' +
-              "Teachers create and manage their own classes; only you and the platform team change staff.</p>" +
+              "Teachers create and manage their own batches; only you and the platform team change staff.</p>" +
           "</div>" +
         "</div>" +
         '<div class="cls-staff">' +
@@ -362,12 +362,12 @@
       ? '<div class="cls-enrolled">' + list.map(enrolledCard).join("") + "</div>"
       : emptyBlock(
           "cap",
-          "No classes joined",
-          "Enter the join code from your teacher to join a university class. Your progress validates automatically from solved labs."
+          "No batches joined",
+          "Enter the join code from your teacher to join a university batch. Your progress validates automatically from solved labs."
         );
     return (
       '<section class="cls-section">' +
-        '<div class="section-head"><h2>Enrolled classes <span class="count">' + list.length + "</span></h2></div>" +
+        '<div class="section-head"><h2>Enrolled batches <span class="count">' + list.length + "</span></h2></div>" +
         '<div class="card cls-join">' +
           "<div>" +
             "<strong>Join with a code</strong>" +
@@ -375,8 +375,8 @@
           "</div>" +
           '<form class="cls-join-form" data-join-form novalidate>' +
             '<label class="search-input"><span data-icon="key"></span>' +
-              '<input name="code" type="text" maxlength="12" placeholder="Join code" aria-label="Class join code" autocomplete="off" required></label>' +
-            '<button class="btn btn-primary" type="submit">Join class</button>' +
+              '<input name="code" type="text" maxlength="12" placeholder="Join code" aria-label="Batch join code" autocomplete="off" required></label>' +
+            '<button class="btn btn-primary" type="submit">Join batch</button>' +
           "</form>" +
           '<div class="form-msg" data-join-msg role="alert" aria-live="polite"></div>' +
         "</div>" +
@@ -425,13 +425,13 @@
         '<div class="cls-card-foot">' +
           '<span class="cls-meta">' + text(meta) + "</span>" +
           '<button class="btn btn-sm btn-ghost" type="button" data-act="leave" data-id="' + text(c.id) +
-            '" data-name="' + text(c.name) + '">Leave class</button>' +
+            '" data-name="' + text(c.name) + '">Leave batch</button>' +
         "</div>" +
       "</article>"
     );
   }
 
-  /* --------------------------------------------------------- class detail */
+  /* --------------------------------------------------------- batch detail */
 
   function renderDetail() {
     if (state.detailLoading && !state.detail) {
@@ -446,10 +446,10 @@
       return (
         '<div class="card cls-error">' +
           S.icon("alert") +
-          "<strong>Class could not load</strong>" +
+          "<strong>Batch could not load</strong>" +
           "<span>" + text(state.detailError) + "</span>" +
           '<div class="cls-error-actions">' +
-            '<button class="btn btn-sm" type="button" data-act="back">Back to classes</button>' +
+            '<button class="btn btn-sm" type="button" data-act="back">Back to batches</button>' +
             '<button class="btn btn-sm btn-primary" type="button" data-act="retry-detail">Try again</button>' +
           "</div>" +
         "</div>"
@@ -477,7 +477,7 @@
     return (
       '<div class="cls-stack cls-detail">' +
         '<div class="cls-crumbs">' +
-          '<button class="btn btn-sm btn-ghost" type="button" data-act="back">Back to classes</button>' +
+          '<button class="btn btn-sm btn-ghost" type="button" data-act="back">Back to batches</button>' +
         "</div>" +
         '<section class="card cls-panel">' +
           '<div class="cls-panel-head">' +
@@ -509,7 +509,7 @@
           ]) +
         "</section>" +
         '<div class="cls-tabwrap">' +
-          '<div class="tabs cls-tabs" role="tablist" aria-label="Class views">' +
+          '<div class="tabs cls-tabs" role="tablist" aria-label="Batch views">' +
             tabBtn("students", "Students", students.length) +
             tabBtn("labs", "Labs", labs.length) +
             tabBtn("activity", "Activity", activity.length) +
@@ -541,7 +541,7 @@
         }).join("")
       : '<tr><td colspan="7">' +
           '<div class="cls-empty cls-empty-sm">' + S.icon("users") +
-            "<strong>No students yet</strong><span>Add a university email above or share the join code with the class.</span>" +
+            "<strong>No students yet</strong><span>Add a university email above or share the join code with the batch.</span>" +
           "</div></td></tr>";
 
     let accountsBlock = "";
@@ -560,7 +560,7 @@
               '<div class="cls-who"><strong>@' + text(a.handle) + "</strong><span>" + text(a.email) + "</span></div>" +
               '<span class="cls-meta">' + S.formatCount(a.solves) + " " + S.plural(num(a.solves), "solve", "solves") + "</span>" +
               (a.staffRole ? '<span class="cls-role is-teacher">' + text(roleLabel(a.staffRole)) + "</span>" : "") +
-              '<button class="btn btn-sm" type="button" data-act="add-account" data-email="' + text(a.email) + '">Add to class</button>' +
+              '<button class="btn btn-sm" type="button" data-act="add-account" data-email="' + text(a.email) + '">Add to batch</button>' +
             "</div>"
           );
         }).join("");
@@ -579,7 +579,7 @@
           '<form class="cls-inline-form" data-member-form novalidate>' +
             '<label class="field cls-grow"><span class="field-label">Add student by university email</span>' +
               '<input name="email" type="email" maxlength="200" placeholder="student@university.edu" autocomplete="off" required></label>' +
-            '<button class="btn btn-primary" type="submit">Add to class</button>' +
+            '<button class="btn btn-primary" type="submit">Add to batch</button>' +
           "</form>" +
           '<form class="cls-inline-form" data-account-form novalidate>' +
             '<label class="field cls-grow"><span class="field-label">Search university accounts</span>' +
@@ -743,7 +743,7 @@
     try {
       state.dash = await S.api("/api/classes");
     } catch (err) {
-      state.dashError = err.message || "Could not load your classes.";
+      state.dashError = err.message || "Could not load your batches.";
     } finally {
       state.dashLoading = false;
     }
@@ -783,7 +783,7 @@
       if (!state.dash) refreshDash();
     } catch (err) {
       if (state.detailId !== id) return;
-      state.detailError = err.message || "Could not load this class.";
+      state.detailError = err.message || "Could not load this batch.";
     } finally {
       if (state.detailId === id) {
         state.detailLoading = false;
@@ -802,7 +802,7 @@
         render();
       }
     } catch (err) {
-      S.toast(err.message || "Could not refresh the class.", "bad");
+      S.toast(err.message || "Could not refresh the batch.", "bad");
     }
     refreshDash();
   }
@@ -881,21 +881,21 @@
         method: "POST",
         body: JSON.stringify({ code: code }),
       });
-      S.toast((res && res.message) || "Joined the class", "ok");
+      S.toast((res && res.message) || "Joined the batch", "ok");
       await refreshDash();
       render();
     } catch (err) {
-      showMsg(msg, "bad", err.message || "Could not join the class.");
-      setBusy(btn, false, "Join class");
+      showMsg(msg, "bad", err.message || "Could not join the batch.");
+      setBusy(btn, false, "Join batch");
     }
   }
 
   async function leaveClass(id, name) {
     if (!id) return;
-    if (!window.confirm("Leave " + (name ? '"' + name + '"' : "this class") +
-      "? You can rejoin with the class code while the class is active.")) return;
+    if (!window.confirm("Leave " + (name ? '"' + name + '"' : "this batch") +
+      "? You can rejoin with the join code while the batch is active.")) return;
     await S.api("/api/classes/" + encodeURIComponent(id) + "/leave", { method: "POST" });
-    S.toast("Left the class", "ok");
+    S.toast("Left the batch", "ok");
     await refreshDash();
     if (!state.detailId) render();
   }
@@ -927,7 +927,7 @@
   async function revokeTeacher(userId, handle) {
     if (!userId) return;
     if (!window.confirm("Revoke teacher access for " + (handle ? "@" + handle : "this account") +
-      "? Their classes are reassigned to you; solved progress is unchanged.")) return;
+      "? Their batches are reassigned to you; solved progress is unchanged.")) return;
     await S.api("/api/org/staff/" + encodeURIComponent(userId), { method: "DELETE" });
     S.toast("Teacher access revoked", "ok");
     await refreshDash();
@@ -957,36 +957,36 @@
         });
         teacherField =
           '<div class="field">' +
-            '<label class="field-label" for="cls-teacher">Class teacher</label>' +
+            '<label class="field-label" for="cls-teacher">Batch teacher</label>' +
             '<select id="cls-teacher" name="teacherId">' + options + "</select>" +
-            '<span class="field-help">Only university teachers and admins can own a class.</span>' +
+            '<span class="field-help">Only university teachers and admins can own a batch.</span>' +
           "</div>";
       }
-      const title = editing ? "Edit class" : "Create a class";
+      const title = editing ? "Edit batch" : "Create a batch";
       const lead = editing
-        ? "Update the class details. Progress always stays derived from solved labs."
-        : "Students join with the class code or by roster add. Assign labs and manage the roster right after.";
+        ? "Update the batch details. Progress always stays derived from solved labs."
+        : "Students join with the join code or by roster add. Assign labs and manage the roster right after.";
       const dialog = S.openDialog(
-        '<div class="eyebrow">University classes</div>' +
+        '<div class="eyebrow">University batches</div>' +
         "<h3>" + title + "</h3>" +
         "<p>" + lead + "</p>" +
         '<form class="modal-form" data-class-form novalidate>' +
           '<div class="field">' +
-            '<label class="field-label" for="cls-name">Class name</label>' +
+            '<label class="field-label" for="cls-name">Batch name</label>' +
             '<input id="cls-name" name="name" type="text" minlength="2" maxlength="120" required autocomplete="off" ' +
               'placeholder="Web Security — Fall 2026" value="' + text(editing ? c.name : "") + '">' +
           "</div>" +
           '<div class="field">' +
             '<label class="field-label" for="cls-desc">Description <span class="field-opt">optional</span></label>' +
             '<textarea id="cls-desc" name="description" maxlength="1000" rows="3" ' +
-              'placeholder="What the class covers and which labs are expected.">' +
+              'placeholder="What the batch covers and which labs are expected.">' +
               text(editing ? (c.description || "") : "") + "</textarea>" +
           "</div>" +
           teacherField +
           '<div class="form-msg" data-class-msg role="alert" aria-live="polite"></div>' +
           '<div class="modal-actions">' +
             '<button class="btn" type="button" data-dialog-cancel>Cancel</button>' +
-            '<button class="btn btn-primary" type="submit">' + (editing ? "Save changes" : "Create class") + "</button>" +
+            '<button class="btn btn-primary" type="submit">' + (editing ? "Save changes" : "Create batch") + "</button>" +
           "</div>" +
         "</form>"
       );
@@ -1020,7 +1020,7 @@
     const teacherEl = form.querySelector('[name="teacherId"]');
     if (teacherEl) body.teacherId = String(data.get("teacherId") || "");
     clearMsg(msg);
-    const label = editing ? "Save changes" : "Create class";
+    const label = editing ? "Save changes" : "Create batch";
     setBusy(btn, true, editing ? "Saving…" : "Creating…");
     try {
       if (editing) {
@@ -1031,7 +1031,7 @@
         });
         dialog.close();
         if (state.detail) state.detail.class = summary;
-        S.toast("Class updated", "ok");
+        S.toast("Batch updated", "ok");
         await refreshDetail();
       } else {
         const summary = await S.api("/api/classes", {
@@ -1039,13 +1039,13 @@
           body: JSON.stringify(body),
         });
         dialog.close();
-        S.toast("Class created", "ok");
+        S.toast("Batch created", "ok");
         await refreshDash();
         if (summary && summary.id) openClassById(summary.id);
         else render();
       }
     } catch (err) {
-      showMsg(msg, "bad", err.message || "Could not save the class.");
+      showMsg(msg, "bad", err.message || "Could not save the batch.");
       setBusy(btn, false, label);
     }
   }
@@ -1060,7 +1060,7 @@
       body: JSON.stringify({ name: c.name, description: c.description || "", isActive: next }),
     });
     if (state.detail && state.detail.class.id === c.id) state.detail.class = summary;
-    S.toast(next ? "Class activated" : "Class paused", "ok");
+    S.toast(next ? "Batch activated" : "Batch paused", "ok");
     render();
     refreshDash();
   }
@@ -1069,10 +1069,10 @@
     const d = state.detail;
     if (!d || !d.class) return;
     const c = d.class;
-    if (!window.confirm('Delete "' + c.name + '"? Students lose this class and its progress view. ' +
+    if (!window.confirm('Delete "' + c.name + '"? Students lose this batch and its progress view. ' +
       "Solved labs stay on their accounts.")) return;
     await S.api("/api/classes/" + encodeURIComponent(c.id), { method: "DELETE" });
-    S.toast("Class deleted", "ok");
+    S.toast("Batch deleted", "ok");
     state.dash = null;
     state.detail = null;
     state.accounts = [];
@@ -1128,7 +1128,7 @@
       await refreshDetail();
     } catch (err) {
       showMsg(msg, "bad", err.message || "Could not add the student.");
-      setBusy(btn, false, "Add to class");
+      setBusy(btn, false, "Add to batch");
     }
   }
 
@@ -1178,7 +1178,7 @@
     const d = state.detail;
     if (!d || !d.class || !userId) return;
     if (!window.confirm("Remove " + (handle ? "@" + handle : "this student") +
-      " from the class? Their solved labs stay on their account.")) return;
+      " from the batch? Their solved labs stay on their account.")) return;
     await S.api("/api/classes/" + encodeURIComponent(d.class.id) + "/members/" + encodeURIComponent(userId), {
       method: "DELETE",
     });
@@ -1203,7 +1203,7 @@
         method: "POST",
         body: JSON.stringify({ slug: slug }),
       });
-      S.toast("Lab assigned to the class", "ok");
+      S.toast("Lab assigned to the batch", "ok");
       await refreshDetail();
     } catch (err) {
       showMsg(msg, "bad", err.message || "Could not assign the lab.");
@@ -1214,7 +1214,7 @@
   async function removeLab(slug) {
     const d = state.detail;
     if (!d || !d.class || !slug) return;
-    if (!window.confirm("Remove " + slug + " from this class? Progress on other labs is unchanged.")) return;
+    if (!window.confirm("Remove " + slug + " from this batch? Progress on other labs is unchanged.")) return;
     await S.api("/api/classes/" + encodeURIComponent(d.class.id) + "/labs/" + encodeURIComponent(slug), {
       method: "DELETE",
     });

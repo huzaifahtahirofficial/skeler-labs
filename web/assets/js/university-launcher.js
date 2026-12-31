@@ -1,6 +1,6 @@
 /* ==========================================================================
    Skeler Labs — university-launcher.js
-   Workspace launcher for university staff and students: spaces (classes),
+   Workspace launcher for university staff and students: batches,
    content library, workspace leaderboard, lab catalog, staff and reporting.
    Every number comes from validated solves through /api/classes.
    ========================================================================== */
@@ -317,20 +317,20 @@
 
   function boardScopeShort(board) {
     const scope = (board && board.scope) || "";
-    if (scope === "org") return "All spaces";
-    if (scope === "classes") return "Your spaces";
+    if (scope === "org") return "All batches";
+    if (scope === "classes") return "Your batches";
     if (scope === "platform") return "Platform-wide";
-    if (scope === "enrolled") return "Enrolled spaces";
-    return "No spaces";
+    if (scope === "enrolled") return "Enrolled batches";
+    return "No batches";
   }
 
   function boardScopeText(board) {
     const scope = (board && board.scope) || "";
-    if (scope === "org") return "All spaces in " + (board.orgName || orgName());
-    if (scope === "classes") return "Your spaces";
-    if (scope === "platform") return "All platform spaces";
-    if (scope === "enrolled") return "Your enrolled spaces";
-    return "No spaces joined";
+    if (scope === "org") return "All batches in " + (board.orgName || orgName());
+    if (scope === "classes") return "Your batches";
+    if (scope === "platform") return "All platform batches";
+    if (scope === "enrolled") return "Your enrolled batches";
+    return "No batches joined";
   }
 
   function rankChipHTML() {
@@ -362,12 +362,12 @@
   function viewTitle() {
     switch (state.view) {
       case "spaces":
-        return "Spaces";
+        return "Batches";
       case "space":
         if (isStaff()) {
-          return (state.detail && state.detail.class && state.detail.class.name) || "Space";
+          return (state.detail && state.detail.class && state.detail.class.name) || "Batch";
         }
-        return (studentSpace() && studentSpace().name) || "Space";
+        return (studentSpace() && studentSpace().name) || "Batch";
       case "library":
         return "Content library";
       case "leaderboard":
@@ -389,7 +389,7 @@
     const activeKey = state.view === "space" ? "spaces" : state.view;
     const navDefs = [
       { key: "overview", icon: "grid", label: "Overview" },
-      { key: "spaces", icon: "layers", label: "Spaces", tag: "new" },
+      { key: "spaces", icon: "layers", label: "Batches", tag: "new" },
       { key: "library", icon: "book", label: "Content library", tag: "new" },
       { key: "leaderboard", icon: "trophy", label: "Leaderboard" },
       { key: "explore", icon: "target", label: "Explore" },
@@ -427,14 +427,14 @@
         );
       }).join("");
     } else {
-      spaceItems = '<span class="wsl-rail-empty">' + (staffMode ? "No spaces yet" : "No spaces joined") + "</span>";
+      spaceItems = '<span class="wsl-rail-empty">' + (staffMode ? "No batches yet" : "No batches joined") + "</span>";
     }
 
     let railAction = "";
     if (staffMode && canCreateSpace()) {
       railAction =
         '<button class="wsl-rail-btn" type="button" data-act="new-space">' +
-          '<span aria-hidden="true">+</span> New space' +
+          '<span aria-hidden="true">+</span> New batch' +
         "</button>";
     } else if (!staffMode) {
       railAction =
@@ -457,12 +457,12 @@
           nav +
         "</nav>" +
         '<div class="wsl-group">' +
-          '<span class="wsl-nav-label">Spaces <b>' + list.length + "</b></span>" +
+          '<span class="wsl-nav-label">Batches <b>' + list.length + "</b></span>" +
           '<div class="wsl-spaces">' + spaceItems + "</div>" +
           railAction +
         "</div>" +
         '<div class="wsl-rail-foot">' +
-          '<a class="wsl-rail-link" href="/classes">' + S.icon("layers") + "<span>Classic classes</span></a>" +
+          '<a class="wsl-rail-link" href="/classes">' + S.icon("layers") + "<span>All batches</span></a>" +
           '<a class="wsl-rail-link" href="/universities">' + S.icon("trophy") + "<span>Public rankings</span></a>" +
         "</div>" +
       "</aside>"
@@ -573,9 +573,9 @@
       ? (function () {
           const t = staffTotals(list);
           return [
-            { label: "Spaces", value: S.formatCount(list.length) },
+            { label: "Batches", value: S.formatCount(list.length) },
             { label: "Members", value: S.formatCount(t.members) },
-            { label: "Assigned labs", value: S.formatCount(t.labs), hint: "Across spaces" },
+            { label: "Assigned labs", value: S.formatCount(t.labs), hint: "Across batches" },
             {
               label: "Validated solves",
               value: S.formatCount(t.solved) + " / " + S.formatCount(t.possible),
@@ -586,7 +586,7 @@
       : (function () {
           const t = studentTotals(list);
           return [
-            { label: "Spaces", value: S.formatCount(list.length) },
+            { label: "Batches", value: S.formatCount(list.length) },
             { label: "Labs assigned", value: S.formatCount(t.labs) },
             { label: "Solved", value: S.formatCount(t.solved) },
             { label: "Progress", value: t.overall + "%", hint: "Of assigned labs" },
@@ -595,13 +595,13 @@
 
     let desc;
     if (!staffMode) {
-      desc = "Your joined spaces, with progress validated automatically from solved labs.";
+      desc = "Your joined batches, with progress validated automatically from solved labs.";
     } else if (dash.staff && dash.staff.role === "admin") {
-      desc = "Every space, roster and solve in your organization, validated automatically from solved labs.";
+      desc = "Every batch, roster and solve in your organization, validated automatically from solved labs.";
     } else if (dash.platformAdmin && !dash.staff) {
-      desc = "Every university space on the platform, validated automatically from solved labs.";
+      desc = "Every university batch on the platform, validated automatically from solved labs.";
     } else {
-      desc = "Your spaces, rosters and solves, validated automatically from solved labs.";
+      desc = "Your batches, rosters and solves, validated automatically from solved labs.";
     }
 
     let actions = "";
@@ -609,9 +609,9 @@
       actions =
         (canCreateSpace()
           ? '<button class="btn btn-primary" type="button" data-act="new-space">' +
-              S.icon("userPlus") + "New space</button>"
+              S.icon("userPlus") + "New batch</button>"
           : "") +
-        '<a class="btn" href="#/spaces">Open spaces</a>';
+        '<a class="btn" href="#/spaces">Open batches</a>';
     } else {
       actions =
         '<button class="btn btn-primary" type="button" data-act="join-space">' +
@@ -649,8 +649,8 @@
       rows =
         '<div class="wsl-list"><div class="wsl-mini-empty">' +
           (staffMode
-            ? "No spaces yet. Create a space, assign labs and share the join code with the cohort."
-            : "No spaces joined yet. Enter the join code your teacher shared to join a space.") +
+            ? "No batches yet. Create a batch, assign labs and share the join code with the cohort."
+            : "No batches joined yet. Enter the join code your teacher shared to join a batch.") +
         "</div></div>";
     } else {
       rows = '<div class="wsl-list">' + list.slice(0, 6).map(function (c) {
@@ -677,13 +677,13 @@
       }).join("") + "</div>";
     }
     const extra = list.length > 6
-      ? '<div class="wsl-mini-empty">' + (list.length - 6) + " more " + S.plural(list.length - 6, "space", "spaces") + " — open Spaces.</div>"
+      ? '<div class="wsl-mini-empty">' + (list.length - 6) + " more " + S.plural(list.length - 6, "batch", "batches") + " — open Batches.</div>"
       : "";
     return (
       '<section class="card wsl-panel">' +
         '<div class="card-head">' +
-          "<h3>Spaces <span>" + list.length + "</span></h3>" +
-          '<a class="wsl-link" href="#/spaces">All spaces ' + S.icon("arrowRight") + "</a>" +
+          "<h3>Batches <span>" + list.length + "</span></h3>" +
+          '<a class="wsl-link" href="#/spaces">All batches ' + S.icon("arrowRight") + "</a>" +
         "</div>" +
         rows +
         extra +
@@ -707,7 +707,7 @@
           '<div class="wsl-list"><div class="wsl-mini-empty">' +
             (isStaff()
               ? "No standings yet. Points appear the moment students solve assigned labs."
-              : "No standings yet. Join a space and solve assigned labs to appear on the board.") +
+              : "No standings yet. Join a batch and solve assigned labs to appear on the board.") +
           "</div></div>";
       } else {
         body = '<div class="wsl-mini-lb">' + rows.slice(0, 5).map(function (r) {
@@ -733,22 +733,22 @@
     );
   }
 
-  /* ----------------------------------------------------------------- spaces */
+  /* ----------------------------------------------------------------- batches */
 
   function viewSpaces() {
     const staffMode = isStaff();
     const list = staffMode ? ((state.dash || {}).teaching || []) : ((state.dash || {}).enrolled || []);
     const head = secHead(
-      "Workspace / Spaces",
-      "Spaces",
+      "Workspace / Batches",
+      "Batches",
       list.length,
       staffMode
-        ? "A space is a class: a roster, a set of assigned labs and progress validated from real solves."
-        : "Spaces you joined with a class code. Each space lists the labs your teacher assigned and your validated progress.",
+        ? "A batch is a roster, a set of assigned labs and progress validated from real solves."
+        : "Batches you joined with a join code. Each batch lists the labs your teacher assigned and your validated progress.",
       staffMode
         ? (canCreateSpace()
             ? '<button class="btn btn-primary" type="button" data-act="new-space">' +
-                S.icon("userPlus") + "New space</button>"
+                S.icon("userPlus") + "New batch</button>"
             : "")
         : '<button class="btn btn-primary" type="button" data-act="join-space">' +
             S.icon("key") + "Join with code</button>"
@@ -760,13 +760,13 @@
           head +
           emptyBlock(
             "layers",
-            "No spaces yet",
+            "No batches yet",
             canCreateSpace()
-              ? "Create a space, assign the labs you expect students to solve and share the join code with the cohort."
-              : "No classes have been created yet on the platform.",
+              ? "Create a batch, assign the labs you expect students to solve and share the join code with the cohort."
+              : "No batches have been created yet on the platform.",
             canCreateSpace()
               ? '<button class="btn btn-primary btn-sm" type="button" data-act="new-space">' +
-                  S.icon("userPlus") + "Create space</button>"
+                  S.icon("userPlus") + "Create batch</button>"
               : ""
           )
         );
@@ -782,8 +782,8 @@
         "</div>" +
         '<form class="cls-join-form" data-join-form novalidate>' +
           '<label class="search-input"><span data-icon="key"></span>' +
-            '<input name="code" type="text" maxlength="12" placeholder="Join code" aria-label="Space join code" autocomplete="off" required></label>' +
-          '<button class="btn btn-primary" type="submit">Join space</button>' +
+            '<input name="code" type="text" maxlength="12" placeholder="Join code" aria-label="Batch join code" autocomplete="off" required></label>' +
+          '<button class="btn btn-primary" type="submit">Join batch</button>' +
         "</form>" +
         '<div class="form-msg" data-join-msg role="alert" aria-live="polite"></div>' +
       "</div>";
@@ -793,8 +793,8 @@
         joinBar +
         emptyBlock(
           "cap",
-          "No spaces joined",
-          "Enter the join code from your teacher to join a university space. Your progress validates automatically from solved labs."
+          "No batches joined",
+          "Enter the join code from your teacher to join a university batch. Your progress validates automatically from solved labs."
         )
       );
     }
@@ -822,12 +822,12 @@
           "<div><span>Active</span><strong>" + S.formatCount(c.activeStudents) + "</strong></div>" +
         "</div>" +
         '<div class="progress-block">' +
-          '<div class="progress-label"><span>Space completion</span><span class="tag">' + completion + "%</span></div>" +
+          '<div class="progress-label"><span>Batch completion</span><span class="tag">' + completion + "%</span></div>" +
           progressBar(completion) +
         "</div>" +
         '<div class="cls-card-foot">' +
           '<span class="cls-meta">' + text(last) + "</span>" +
-          '<a class="btn btn-sm" href="#/space/' + text(c.id) + '">Open space' + S.icon("arrowRight") + "</a>" +
+          '<a class="btn btn-sm" href="#/space/' + text(c.id) + '">Open batch' + S.icon("arrowRight") + "</a>" +
         "</div>" +
       "</article>"
     );
@@ -873,7 +873,7 @@
         '<div class="cls-card-foot">' +
           '<span class="cls-meta">' + text(meta) + "</span>" +
           '<div class="wsl-actions">' +
-            '<a class="btn btn-sm" href="#/space/' + text(c.id) + '">Open space</a>' +
+            '<a class="btn btn-sm" href="#/space/' + text(c.id) + '">Open batch</a>' +
             '<button class="btn btn-sm btn-ghost" type="button" data-act="leave-space" data-id="' + text(c.id) +
               '" data-name="' + text(c.name) + '">Leave</button>' +
           "</div>" +
@@ -882,7 +882,7 @@
     );
   }
 
-  /* ------------------------------------------------------------- space view */
+  /* ------------------------------------------------------------- batch view */
 
   function viewSpace() {
     if (!isStaff()) return viewStudentSpace();
@@ -897,13 +897,13 @@
     if (state.detailError && !state.detail) {
       return (
         '<div class="cls-stack">' +
-          '<div class="cls-crumbs"><a class="btn btn-sm btn-ghost" href="#/spaces">Back to spaces</a></div>' +
+          '<div class="cls-crumbs"><a class="btn btn-sm btn-ghost" href="#/spaces">Back to batches</a></div>' +
           '<div class="card cls-error">' +
             S.icon("alert") +
-            "<strong>Space could not load</strong>" +
+            "<strong>Batch could not load</strong>" +
             "<span>" + text(state.detailError) + "</span>" +
             '<div class="cls-error-actions">' +
-              '<a class="btn btn-sm" href="#/spaces">Back to spaces</a>' +
+              '<a class="btn btn-sm" href="#/spaces">Back to batches</a>' +
               '<button class="btn btn-sm btn-primary" type="button" data-act="retry-space">Try again</button>' +
             "</div>" +
           "</div>" +
@@ -936,7 +936,7 @@
     return (
       '<div class="cls-stack">' +
         '<div class="cls-crumbs">' +
-          '<a class="btn btn-sm btn-ghost" href="#/spaces">Back to spaces</a>' +
+          '<a class="btn btn-sm btn-ghost" href="#/spaces">Back to batches</a>' +
         "</div>" +
         '<section class="card wsl-space-head">' +
           '<div class="cls-panel-head wsl-space-head-top">' +
@@ -955,7 +955,7 @@
               '<button class="btn btn-sm btn-primary" type="button" data-act="tab" data-tab="settings">Manage</button>' +
             "</div>" +
           "</div>" +
-          '<div class="tabs cls-tabs wsl-space-tabs" role="tablist" aria-label="Space views">' +
+          '<div class="tabs cls-tabs wsl-space-tabs" role="tablist" aria-label="Batch views">' +
             tabBtn("overview", "Overview") +
             tabBtn("students", "Students", students.length) +
             tabBtn("labs", "Labs", labs.length) +
@@ -969,7 +969,7 @@
     );
   }
 
-  /* ------------------------------------------------- space overview tab */
+  /* ------------------------------------------------- batch overview tab */
 
   function profileBuckets(labs, key) {
     const buckets = {};
@@ -1089,7 +1089,7 @@
       '<section class="card wsl-prof-card wsl-matrix-card">' +
         '<div class="wsl-prof-head wsl-matrix-head">' +
           "<div><h3>Completion activity</h3>" +
-            "<span>Validated solves per day across the space, split by difficulty.</span></div>" +
+            "<span>Validated solves per day across the batch, split by difficulty.</span></div>" +
           '<span class="wsl-ov-range">Last 7 days</span>' +
         "</div>" +
         '<div class="wsl-matrix-wrap">' +
@@ -1163,7 +1163,7 @@
           emptyBlock(
             "trophy",
             "No standings yet",
-            "Standings appear as soon as students join the space and solve assigned labs."
+            "Standings appear as soon as students join the batch and solve assigned labs."
           ) +
         "</div>"
       );
@@ -1218,15 +1218,15 @@
           },
         ]) +
         '<div class="wsl-settings-grid">' +
-          '<div><span>Space teacher</span><strong>' + (c.teacher ? "@" + text(c.teacher.handle) : "Unassigned") + "</strong></div>" +
+          '<div><span>Batch teacher</span><strong>' + (c.teacher ? "@" + text(c.teacher.handle) : "Unassigned") + "</strong></div>" +
           '<div><span>Status</span><strong>' + (c.isActive ? "Active" : "Paused") + "</strong></div>" +
           '<div><span>Created</span><strong>' + text(c.createdAt ? S.shortDate(c.createdAt) : "—") + "</strong></div>" +
           '<div><span>Updated</span><strong>' + text(c.updatedAt ? S.shortDate(c.updatedAt) : "—") + "</strong></div>" +
         "</div>" +
         '<div class="wsl-settings-actions">' +
-          '<button class="btn" type="button" data-act="edit-space">Edit space details</button>' +
-          '<button class="btn" type="button" data-act="toggle-active">' + (c.isActive ? "Pause space" : "Activate space") + "</button>" +
-          '<button class="btn btn-danger" type="button" data-act="delete-space">Delete space</button>' +
+          '<button class="btn" type="button" data-act="edit-space">Edit batch details</button>' +
+          '<button class="btn" type="button" data-act="toggle-active">' + (c.isActive ? "Pause batch" : "Activate batch") + "</button>" +
+          '<button class="btn btn-danger" type="button" data-act="delete-space">Delete batch</button>' +
         "</div>" +
       "</div>"
     );
@@ -1272,7 +1272,7 @@
               '<div class="cls-who"><strong>@' + text(a.handle) + "</strong><span>" + text(a.email) + "</span></div>" +
               '<span class="cls-meta">' + S.formatCount(a.solves) + " " + S.plural(num(a.solves), "solve", "solves") + "</span>" +
               (a.staffRole ? '<span class="cls-role is-teacher">' + text(roleLabel(a.staffRole)) + "</span>" : "") +
-              '<button class="btn btn-sm" type="button" data-act="add-account" data-email="' + text(a.email) + '">Add to space</button>' +
+              '<button class="btn btn-sm" type="button" data-act="add-account" data-email="' + text(a.email) + '">Add to batch</button>' +
             "</div>"
           );
         }).join("");
@@ -1291,7 +1291,7 @@
           '<form class="cls-inline-form" data-member-form novalidate>' +
             '<label class="field cls-grow"><span class="field-label">Add student by university email</span>' +
               '<input name="email" type="email" maxlength="200" placeholder="student@university.edu" autocomplete="off" required></label>' +
-            '<button class="btn btn-primary" type="submit">Add to space</button>' +
+            '<button class="btn btn-primary" type="submit">Add to batch</button>' +
           "</form>" +
           '<form class="cls-inline-form" data-account-form novalidate>' +
             '<label class="field cls-grow"><span class="field-label">Search university accounts</span>' +
@@ -1424,15 +1424,15 @@
 
   function viewStudentSpace() {
     const c = studentSpace();
-    const back = '<div class="cls-crumbs"><a class="btn btn-sm btn-ghost" href="#/spaces">Back to spaces</a></div>';
+    const back = '<div class="cls-crumbs"><a class="btn btn-sm btn-ghost" href="#/spaces">Back to batches</a></div>';
     if (!c) {
       return (
         '<div class="cls-stack">' +
           back +
           emptyBlock(
             "cap",
-            "Space not available",
-            "You may have left this space, or it no longer exists. Join again with the code your teacher shared."
+            "Batch not available",
+            "You may have left this batch, or it no longer exists. Join again with the code your teacher shared."
           ) +
         "</div>"
       );
@@ -1466,7 +1466,7 @@
             '<div class="cls-panel-actions">' +
               stateBadge(c.isActive) +
               '<button class="btn btn-sm btn-danger" type="button" data-act="leave-space" data-id="' + text(c.id) +
-                '" data-name="' + text(c.name) + '">Leave space</button>' +
+                '" data-name="' + text(c.name) + '">Leave batch</button>' +
             "</div>" +
           "</div>" +
           statsStrip([
@@ -1531,7 +1531,7 @@
       "Workspace / Content library",
       "Content library",
       slugs.length,
-      "Every lab assigned across your spaces, with validated completion per space. Assign new labs from Explore.",
+      "Every lab assigned across your batches, with validated completion per batch. Assign new labs from Explore.",
       '<a class="btn btn-primary" href="#/explore">' + S.icon("target") + "Explore labs</a>"
     );
     if (!list.length) {
@@ -1539,12 +1539,12 @@
         head +
         emptyBlock(
           "book",
-          "No spaces yet",
+          "No batches yet",
           canCreateSpace()
-            ? "Create a space and assign labs from Explore; they collect here with validated completion."
-            : "Classes created on the platform and their assigned labs appear here.",
+            ? "Create a batch and assign labs from Explore; they collect here with validated completion."
+            : "Batches created on the platform and their assigned labs appear here.",
           canCreateSpace()
-            ? '<button class="btn btn-primary btn-sm" type="button" data-act="new-space">' + S.icon("userPlus") + "Create space</button>"
+            ? '<button class="btn btn-primary btn-sm" type="button" data-act="new-space">' + S.icon("userPlus") + "Create batch</button>"
             : ""
         )
       );
@@ -1565,7 +1565,7 @@
         emptyBlock(
           "book",
           "Nothing assigned yet",
-          "Assign labs to a space from Explore. Each assigned lab appears here with completion across spaces."
+          "Assign labs to a batch from Explore. Each assigned lab appears here with completion across batches."
         )
       );
     }
@@ -1598,7 +1598,7 @@
       );
     }).join("");
     const loadingNote = state.detailsLoading
-      ? '<div class="cls-meta wsl-note">Loading remaining spaces…</div>'
+      ? '<div class="cls-meta wsl-note">Loading remaining batches…</div>'
       : "";
     return (
       head +
@@ -1613,7 +1613,7 @@
             "<thead><tr>" +
               "<th>Lab</th><th>Difficulty</th>" +
               '<th class="uni-num-col">Points</th>' +
-              "<th>Spaces</th><th>Avg completion</th>" +
+              "<th>Batches</th><th>Avg completion</th>" +
             "</tr></thead>" +
             "<tbody>" + rows + "</tbody>" +
           "</table></div>" +
@@ -1637,7 +1637,7 @@
       "Workspace / Content library",
       "Content library",
       rowsData.length,
-      "Every lab assigned by the spaces you joined, with your validated progress.",
+      "Every lab assigned by the batches you joined, with your validated progress.",
       '<a class="btn" href="#/explore">' + S.icon("target") + "Explore labs</a>"
     );
     if (!list.length) {
@@ -1645,8 +1645,8 @@
         head +
         emptyBlock(
           "book",
-          "No spaces joined",
-          "Join a space with its class code; assigned labs appear here with your validated progress.",
+          "No batches joined",
+          "Join a batch with its join code; assigned labs appear here with your validated progress.",
           '<button class="btn btn-primary btn-sm" type="button" data-act="join-space">' + S.icon("key") + "Join with code</button>"
         )
       );
@@ -1657,7 +1657,7 @@
         emptyBlock(
           "book",
           "No labs assigned yet",
-          "Once a teacher assigns labs to your spaces, they appear here and count toward your progress."
+          "Once a teacher assigns labs to your batches, they appear here and count toward your progress."
         )
       );
     }
@@ -1681,7 +1681,7 @@
         '<div class="cls-tab-body wsl-pad">' +
           '<div class="table-wrap cls-tablewrap"><table class="uni-table cls-table wsl-table">' +
             "<thead><tr>" +
-              "<th>Lab</th><th>Space</th><th>Difficulty</th>" +
+              "<th>Lab</th><th>Batch</th><th>Difficulty</th>" +
               '<th class="uni-num-col">Points</th>' +
               "<th>State</th>" +
             "</tr></thead>" +
@@ -1770,7 +1770,7 @@
           "<div>" +
             '<div class="eyebrow">Leaderboard <span class="slash">/</span> ' + text(boardScopeShort(b)) + "</div>" +
             "<h2>Workspace leaderboard</h2>" +
-            '<p class="cls-sub">Points come only from labs your spaces assign — every solve is validated automatically. ' +
+            '<p class="cls-sub">Points come only from labs your batches assign — every solve is validated automatically. ' +
               "Contribution is the share of assigned labs a member has solved.</p>" +
           "</div>" +
           '<div class="wsl-lb-meta">' +
@@ -1783,12 +1783,12 @@
 
     if (!rows.length) {
       let title = "No standings yet";
-      let body = "Points appear the moment students solve labs assigned to a space.";
+      let body = "Points appear the moment students solve labs assigned to a batch.";
       if (b.scope === "none") {
-        title = "No spaces joined";
-        body = "Join a space with its class code and solve assigned labs to appear on the workspace leaderboard.";
+        title = "No batches joined";
+        body = "Join a batch with its join code and solve assigned labs to appear on the workspace leaderboard.";
       } else if (!isStaff()) {
-        body = "Solve labs assigned to your spaces to appear on the workspace leaderboard.";
+        body = "Solve labs assigned to your batches to appear on the workspace leaderboard.";
       }
       return (
         head +
@@ -1830,15 +1830,15 @@
 
   function assignCell(lab, list) {
     if (!list.length) {
-      return '<a class="cls-muted" href="#/spaces">Create a space first</a>';
+      return '<a class="cls-muted" href="#/spaces">Create a batch first</a>';
     }
     const label = lab.title || lab.slug;
-    const opts = '<option value="">Choose space…</option>' + list.map(function (c) {
+    const opts = '<option value="">Choose batch…</option>' + list.map(function (c) {
       return '<option value="' + text(c.id) + '">' + text(c.name) + "</option>";
     }).join("");
     return (
       '<form class="wsl-assign" data-assign-form data-slug="' + text(lab.slug) + '" data-title="' + text(label) + '">' +
-        '<select name="classId" aria-label="Assign ' + text(label) + ' to a space">' + opts + "</select>" +
+        '<select name="classId" aria-label="Assign ' + text(label) + ' to a batch">' + opts + "</select>" +
         '<button class="btn btn-sm" type="submit">Assign</button>' +
       "</form>"
     );
@@ -1884,7 +1884,7 @@
         "<thead><tr>" +
           "<th>Lab</th><th>Difficulty</th><th>Category</th>" +
           '<th class="uni-num-col">Points</th>' +
-          (staffMode ? "<th>Assign to space</th>" : "") +
+          (staffMode ? "<th>Assign to batch</th>" : "") +
         "</tr></thead>" +
         "<tbody>" + body + "</tbody>" +
       "</table>"
@@ -1906,8 +1906,8 @@
       "Explore",
       catalog ? catalog.length : "—",
       staffMode
-        ? "The full lab catalog. Assign any lab straight into a space you manage; progress starts counting from real solves."
-        : "The full lab catalog. Open any lab to start; labs your spaces assign show up under Content library."
+        ? "The full lab catalog. Assign any lab straight into a batch you manage; progress starts counting from real solves."
+        : "The full lab catalog. Open any lab to start; labs your batches assign show up under Content library."
     );
     if (state.catalogError && !catalog) {
       return head + errorCard("Lab catalog could not load", state.catalogError, "retry-catalog");
@@ -1947,8 +1947,8 @@
       parts.push(
         '<div class="card"><p class="cls-sub wsl-pad-note">' +
           (staff
-            ? "Teacher access and staff are managed by your university admin. You can manage students, labs and join codes inside each space."
-            : "Platform admin view: join codes and spaces across every organization. Organization staff are managed per university.") +
+            ? "Teacher access and staff are managed by your university admin. You can manage students, labs and join codes inside each batch."
+            : "Platform admin view: join codes and batches across every organization. Organization staff are managed per university.") +
         "</p></div>"
       );
     }
@@ -1970,7 +1970,7 @@
           '<div class="cls-who"><strong>@' + text(m.handle) + "</strong><span>" + text(m.email) + "</span></div>" +
           '<span class="cls-role ' + (m.role === "admin" ? "is-admin" : "is-teacher") + '">' + text(roleLabel(m.role)) + "</span>" +
           '<span class="cls-meta">' + S.formatCount(m.classCount) + " " +
-            S.plural(num(m.classCount), "space", "spaces") + " · since " + text(S.shortDate(m.grantedAt)) + "</span>" +
+            S.plural(num(m.classCount), "batch", "batches") + " · since " + text(S.shortDate(m.grantedAt)) + "</span>" +
           (canRevoke
             ? '<button class="table-action" type="button" data-act="revoke-teacher" data-id="' + text(m.userId) +
                 '" data-handle="' + text(m.handle) + '">' + S.icon("x") + "Revoke</button>"
@@ -1985,7 +1985,7 @@
             '<div class="eyebrow">Access <span class="slash">/</span> University admin</div>' +
             "<h2>Teachers and admins</h2>" +
             '<p class="cls-sub">Grant the teacher attribute to another account on your organization\'s email domains. ' +
-              "Teachers create and manage their own spaces; only you and the platform team change staff.</p>" +
+              "Teachers create and manage their own batches; only you and the platform team change staff.</p>" +
           "</div>" +
         "</div>" +
         '<div class="cls-staff">' +
@@ -2025,7 +2025,7 @@
         }).join("")
       : '<tr><td colspan="5">' +
           '<div class="cls-empty cls-empty-sm">' + S.icon("key") +
-            "<strong>No spaces yet</strong><span>Create a space to get a join code students can enter.</span>" +
+            "<strong>No batches yet</strong><span>Create a batch to get a join code students can enter.</span>" +
           "</div></td></tr>";
     return (
       '<section class="card cls-panel">' +
@@ -2033,13 +2033,13 @@
           "<div>" +
             '<div class="eyebrow">Access <span class="slash">/</span> Join codes</div>' +
             "<h2>Join codes</h2>" +
-            '<p class="cls-sub">Students on your university\'s domains enter a code to join a space. ' +
+            '<p class="cls-sub">Students on your university\'s domains enter a code to join a batch. ' +
               "Rotating a code stops the old one immediately.</p>" +
           "</div>" +
         "</div>" +
         '<div class="cls-tab-body wsl-pad">' +
           '<div class="table-wrap cls-tablewrap"><table class="uni-table cls-table wsl-codes-table">' +
-            "<thead><tr><th>Space</th><th>Teacher</th><th>Join code</th><th>Status</th><th></th></tr></thead>" +
+            "<thead><tr><th>Batch</th><th>Teacher</th><th>Join code</th><th>Status</th><th></th></tr></thead>" +
             "<tbody>" + rows + "</tbody>" +
           "</table></div>" +
         "</div>" +
@@ -2080,7 +2080,7 @@
             '<div class="eyebrow">Directory <span class="slash">/</span> Accounts</div>' +
             "<h2>University accounts</h2>" +
             '<p class="cls-sub">Active accounts on your university\'s email domains. Grant teacher access to an account, ' +
-              "or open a space to add it to a roster.</p>" +
+              "or open a batch to add it to a roster.</p>" +
           "</div>" +
         "</div>" +
         '<form class="cls-grant" data-manage-accounts-form novalidate>' +
@@ -2109,16 +2109,16 @@
       "Workspace / Reporting",
       "Reporting",
       "",
-      "Aggregated engagement across your spaces. Every number is derived from validated solves; export CSVs for your own records.",
-      '<button class="btn" type="button" data-act="export-spaces">' + S.icon("download") + "Spaces CSV</button>" +
+      "Aggregated engagement across your batches. Every number is derived from validated solves; export CSVs for your own records.",
+      '<button class="btn" type="button" data-act="export-spaces">' + S.icon("download") + "Batches CSV</button>" +
         '<button class="btn" type="button" data-act="export-rosters">' + S.icon("download") + "Rosters CSV</button>"
     );
     const stats =
       '<section class="card cls-panel wsl-hero">' +
         statsStrip([
-          { label: "Spaces", value: S.formatCount(list.length) },
+          { label: "Batches", value: S.formatCount(list.length) },
           { label: "Members", value: S.formatCount(totals.members) },
-          { label: "Assigned labs", value: S.formatCount(totals.labs), hint: "Across spaces" },
+          { label: "Assigned labs", value: S.formatCount(totals.labs), hint: "Across batches" },
           {
             label: "Validated solves",
             value: S.formatCount(totals.solved) + " / " + S.formatCount(totals.possible),
@@ -2146,22 +2146,22 @@
         }).join("")
       : '<tr><td colspan="8">' +
           '<div class="cls-empty cls-empty-sm">' + S.icon("activity") +
-            "<strong>No spaces yet</strong><span>Reporting fills in as soon as spaces exist and students solve assigned labs.</span>" +
+            "<strong>No batches yet</strong><span>Reporting fills in as soon as batches exist and students solve assigned labs.</span>" +
           "</div></td></tr>";
 
     const spacesPanel =
       '<section class="card cls-panel">' +
         '<div class="cls-panel-head">' +
           "<div>" +
-            '<div class="eyebrow">Reporting <span class="slash">/</span> Spaces</div>' +
-            "<h2>Space performance</h2>" +
-            '<p class="cls-sub">Progress per space, validated by solved labs. Export the spaces CSV for a snapshot.</p>' +
+            '<div class="eyebrow">Reporting <span class="slash">/</span> Batches</div>' +
+            "<h2>Batch performance</h2>" +
+            '<p class="cls-sub">Progress per batch, validated by solved labs. Export the batches CSV for a snapshot.</p>' +
           "</div>" +
         "</div>" +
         '<div class="cls-tab-body wsl-pad">' +
           '<div class="table-wrap cls-tablewrap"><table class="uni-table cls-table wsl-report-table">' +
             "<thead><tr>" +
-              "<th>Space</th><th>Teacher</th>" +
+              "<th>Batch</th><th>Teacher</th>" +
               '<th class="uni-num-col">Students</th>' +
               '<th class="uni-num-col">Labs</th>' +
               '<th class="uni-num-col">Validated</th>' +
@@ -2193,7 +2193,7 @@
     } else if (!slugs.length) {
       body =
         '<div class="cls-tab-body wsl-pad">' +
-          emptyBlock("layers", "No labs assigned", "Assign labs to a space from Explore to see content coverage here.") +
+          emptyBlock("layers", "No labs assigned", "Assign labs to a batch from Explore to see content coverage here.") +
         "</div>";
     } else {
       const rows = slugs.map(function (slug) { return map[slug]; }).sort(function (a, b) {
@@ -2225,7 +2225,7 @@
             "<thead><tr>" +
               "<th>Lab</th><th>Difficulty</th>" +
               '<th class="uni-num-col">Points</th>' +
-              '<th class="uni-num-col">Spaces</th>' +
+              '<th class="uni-num-col">Batches</th>' +
               '<th class="uni-num-col">Validated solves</th>' +
               "<th>Avg completion</th>" +
             "</tr></thead>" +
@@ -2239,7 +2239,7 @@
           "<div>" +
             '<div class="eyebrow">Reporting <span class="slash">/</span> Content</div>' +
             "<h2>Content coverage</h2>" +
-            '<p class="cls-sub">How every assigned lab is performing across your spaces, derived from per-student solves.</p>' +
+            '<p class="cls-sub">How every assigned lab is performing across your batches, derived from per-student solves.</p>' +
           "</div>" +
         "</div>" +
         body +
@@ -2275,10 +2275,10 @@
   function exportSpacesCSV() {
     const list = (state.dash && state.dash.teaching) || [];
     if (!list.length) {
-      S.toast("No spaces to export yet.", "info");
+      S.toast("No batches to export yet.", "info");
       return;
     }
-    const rows = [["Space", "Teacher", "Students", "Labs", "Validated", "Possible", "Completion %", "Active students", "Last activity"]];
+    const rows = [["Batch", "Teacher", "Students", "Labs", "Validated", "Possible", "Completion %", "Active students", "Last activity"]];
     list.forEach(function (c) {
       rows.push([
         c.name,
@@ -2292,23 +2292,23 @@
         c.lastActivityAt || "",
       ]);
     });
-    downloadCSV("workspace-spaces-" + dateStamp() + ".csv", rows);
-    S.toast("Spaces CSV exported", "ok");
+    downloadCSV("workspace-batches-" + dateStamp() + ".csv", rows);
+    S.toast("Batches CSV exported", "ok");
   }
 
   function exportRostersCSV() {
     const list = (state.dash && state.dash.teaching) || [];
     if (!list.length) {
-      S.toast("No spaces to export yet.", "info");
+      S.toast("No batches to export yet.", "info");
       return;
     }
     const missing = list.some(function (c) { return !state.details[c.id]; });
     if (missing) {
       ensureDetails(true);
-      S.toast("Loading space rosters — try the export again in a moment.", "info");
+      S.toast("Loading batch rosters — try the export again in a moment.", "info");
       return;
     }
-    const rows = [["Space", "Handle", "Email", "Joined via", "Joined", "Solved", "Total", "Completion %", "XP", "Last solve"]];
+    const rows = [["Batch", "Handle", "Email", "Joined via", "Joined", "Solved", "Total", "Completion %", "XP", "Last solve"]];
     list.forEach(function (c) {
       const d = state.details[c.id] || {};
       (d.students || []).forEach(function (s) {
@@ -2354,36 +2354,36 @@
       });
       teacherField =
         '<div class="field">' +
-          '<label class="field-label" for="wsl-teacher">Space teacher</label>' +
+          '<label class="field-label" for="wsl-teacher">Batch teacher</label>' +
           '<select id="wsl-teacher" name="teacherId">' + options + "</select>" +
-          '<span class="field-help">Only university teachers and admins can own a space.</span>' +
+          '<span class="field-help">Only university teachers and admins can own a batch.</span>' +
         "</div>";
     }
-    const title = editing ? "Edit space" : "Create a space";
+    const title = editing ? "Edit batch" : "Create a batch";
     const lead = editing
-      ? "Update the space details. Progress always stays derived from solved labs."
-      : "Students join with the space code or by roster add. Assign labs and manage the roster right after.";
+      ? "Update the batch details. Progress always stays derived from solved labs."
+      : "Students join with the join code or by roster add. Assign labs and manage the roster right after.";
     const dialog = S.openDialog(
-      '<div class="eyebrow">University spaces</div>' +
+      '<div class="eyebrow">University batches</div>' +
       "<h3>" + title + "</h3>" +
       "<p>" + lead + "</p>" +
       '<form class="modal-form" data-class-form novalidate>' +
         '<div class="field">' +
-          '<label class="field-label" for="wsl-name">Space name</label>' +
+          '<label class="field-label" for="wsl-name">Batch name</label>' +
           '<input id="wsl-name" name="name" type="text" minlength="2" maxlength="120" required autocomplete="off" ' +
             'placeholder="Web Security — Fall 2026" value="' + text(editing ? c.name : "") + '">' +
         "</div>" +
         '<div class="field">' +
           '<label class="field-label" for="wsl-desc">Description <span class="field-opt">optional</span></label>' +
           '<textarea id="wsl-desc" name="description" maxlength="1000" rows="3" ' +
-            'placeholder="What the space covers and which labs are expected.">' +
+            'placeholder="What the batch covers and which labs are expected.">' +
             text(editing ? (c.description || "") : "") + "</textarea>" +
         "</div>" +
         teacherField +
         '<div class="form-msg" data-class-msg role="alert" aria-live="polite"></div>' +
         '<div class="modal-actions">' +
           '<button class="btn" type="button" data-dialog-cancel>Cancel</button>' +
-          '<button class="btn btn-primary" type="submit">' + (editing ? "Save changes" : "Create space") + "</button>" +
+          '<button class="btn btn-primary" type="submit">' + (editing ? "Save changes" : "Create batch") + "</button>" +
         "</div>" +
       "</form>"
     );
@@ -2411,7 +2411,7 @@
     const teacherEl = form.querySelector('[name="teacherId"]');
     if (teacherEl) body.teacherId = String(data.get("teacherId") || "");
     clearMsg(msg);
-    const label = editing ? "Save changes" : "Create space";
+    const label = editing ? "Save changes" : "Create batch";
     setBusy(btn, true, editing ? "Saving…" : "Creating…");
     try {
       if (editing) {
@@ -2425,7 +2425,7 @@
           state.detail.class = Object.assign({}, state.detail.class, summary, { myRole: state.detail.class.myRole });
           state.details[c.id] = state.detail;
         }
-        S.toast("Space updated", "ok");
+        S.toast("Batch updated", "ok");
         await refreshDashboard();
         render();
       } else {
@@ -2434,7 +2434,7 @@
           body: JSON.stringify(body),
         });
         dialog.close();
-        S.toast("Space created", "ok");
+        S.toast("Batch created", "ok");
         await refreshDashboard();
         await refreshBoard();
         const id = summary && summary.id ? summary.id : "";
@@ -2452,27 +2452,27 @@
         }
       }
     } catch (err) {
-      showMsg(msg, "bad", err.message || "Could not save the space.");
+      showMsg(msg, "bad", err.message || "Could not save the batch.");
       setBusy(btn, false, label);
     }
   }
 
   function openJoinDialog() {
     const dialog = S.openDialog(
-      '<div class="eyebrow">University spaces</div>' +
-      "<h3>Join a space</h3>" +
+      '<div class="eyebrow">University batches</div>' +
+      "<h3>Join a batch</h3>" +
       "<p>Enter the join code your teacher shared. Your progress validates automatically from solved labs.</p>" +
       '<form class="modal-form" data-join-dialog-form novalidate>' +
         '<div class="field">' +
           '<label class="field-label" for="wsl-join-code">Join code</label>' +
           '<input id="wsl-join-code" name="code" type="text" maxlength="12" placeholder="8-character code" ' +
             'autocomplete="off" spellcheck="false" required>' +
-          '<span class="field-help">Codes are not case sensitive; spaces and dashes are ignored.</span>' +
+          '<span class="field-help">Codes are not case sensitive; whitespace and dashes are ignored.</span>' +
         "</div>" +
         '<div class="form-msg" data-join-dialog-msg role="alert" aria-live="polite"></div>' +
         '<div class="modal-actions">' +
           '<button class="btn" type="button" data-dialog-cancel>Cancel</button>' +
-          '<button class="btn btn-primary" type="submit">Join space</button>' +
+          '<button class="btn btn-primary" type="submit">Join batch</button>' +
         "</div>" +
       "</form>"
     );
@@ -2488,7 +2488,7 @@
         const input = form.querySelector('input[name="code"]');
         const code = String((input && input.value) || "").trim();
         const btn = form.querySelector('button[type="submit"]');
-        const id = await joinWithCode(code, msg, btn, "Join space");
+        const id = await joinWithCode(code, msg, btn, "Join batch");
         if (!id) return;
         dialog.close();
         const target = "#/space/" + id;
@@ -2591,7 +2591,7 @@
     })).then(function (results) {
       state.detailsLoading = false;
       const failed = results.filter(Boolean).length;
-      if (failed) state.detailsError = "Some space details could not load.";
+      if (failed) state.detailsError = "Some batch details could not load.";
       if (state.view === "library" || state.view === "reporting") render();
     });
   }
@@ -2632,7 +2632,7 @@
     }).catch(function (err) {
       if (state.spaceId !== id) return;
       state.detailLoading = false;
-      state.detailError = err.message || "Could not load this space.";
+      state.detailError = err.message || "Could not load this batch.";
       render();
     });
   }
@@ -2650,7 +2650,7 @@
         state.detailError = "";
       }
     } catch (err) {
-      failed = err.message || "Could not refresh the space.";
+      failed = err.message || "Could not refresh the batch.";
     }
     await Promise.all([refreshDashboard(), refreshBoard()]);
     render();
@@ -2739,14 +2739,14 @@
         method: "POST",
         body: JSON.stringify({ code: code }),
       });
-      S.toast((res && res.message) || "Joined the space", "ok");
+      S.toast((res && res.message) || "Joined the batch", "ok");
       delete state.details[state.spaceId];
       delete state.detailTried[state.spaceId];
       await Promise.all([refreshDashboard(), refreshBoard()]);
       return (res && res.class && res.class.id) || "";
     } catch (err) {
-      showMsg(msg, "bad", err.message || "Could not join the space.");
-      setBusy(btn, false, label || "Join space");
+      showMsg(msg, "bad", err.message || "Could not join the batch.");
+      setBusy(btn, false, label || "Join batch");
       return "";
     }
   }
@@ -2757,17 +2757,17 @@
     const input = form.querySelector('input[name="code"]');
     const code = String((input && input.value) || "").trim();
     const btn = form.querySelector('button[type="submit"]');
-    const id = await joinWithCode(code, msg, btn, "Join space");
+    const id = await joinWithCode(code, msg, btn, "Join batch");
     if (!id) return;
     render();
   }
 
   async function leaveSpace(id, name) {
     if (!id) return;
-    if (!window.confirm("Leave " + (name ? '"' + name + '"' : "this space") +
-      "? You can rejoin with the join code while the space is active.")) return;
+    if (!window.confirm("Leave " + (name ? '"' + name + '"' : "this batch") +
+      "? You can rejoin with the join code while the batch is active.")) return;
     await S.api("/api/classes/" + encodeURIComponent(id) + "/leave", { method: "POST" });
-    S.toast("Left the space", "ok");
+    S.toast("Left the batch", "ok");
     delete state.details[id];
     delete state.detailTried[id];
     await Promise.all([refreshDashboard(), refreshBoard()]);
@@ -2812,7 +2812,7 @@
   async function revokeTeacher(userId, handle) {
     if (!userId) return;
     if (!window.confirm("Revoke teacher access for " + (handle ? "@" + handle : "this account") +
-      "? Their spaces are reassigned to you; solved progress is unchanged.")) return;
+      "? Their batches are reassigned to you; solved progress is unchanged.")) return;
     await S.api("/api/org/staff/" + encodeURIComponent(userId), { method: "DELETE" });
     S.toast("Teacher access revoked", "ok");
     await refreshDashboard();
@@ -2885,7 +2885,7 @@
       body: JSON.stringify({ name: c.name, description: c.description || "", isActive: next }),
     });
     patchSpaceFromSummary(c.id, summary);
-    S.toast(next ? "Space activated" : "Space paused", "ok");
+    S.toast(next ? "Batch activated" : "Batch paused", "ok");
     await refreshDashboard();
     render();
   }
@@ -2894,10 +2894,10 @@
     const d = state.detail;
     if (!d || !d.class) return;
     const c = d.class;
-    if (!window.confirm('Delete "' + c.name + '"? Students lose this space and its progress view. ' +
+    if (!window.confirm('Delete "' + c.name + '"? Students lose this batch and its progress view. ' +
       "Solved labs stay on their accounts.")) return;
     await S.api("/api/classes/" + encodeURIComponent(c.id), { method: "DELETE" });
-    S.toast("Space deleted", "ok");
+    S.toast("Batch deleted", "ok");
     delete state.details[c.id];
     delete state.detailTried[c.id];
     state.detail = null;
@@ -2953,7 +2953,7 @@
       await refreshDetail();
     } catch (err) {
       showMsg(msg, "bad", err.message || "Could not add the student.");
-      setBusy(btn, false, "Add to space");
+      setBusy(btn, false, "Add to batch");
     }
   }
 
@@ -3012,7 +3012,7 @@
     const id = state.spaceId;
     if (!id || !userId) return;
     if (!window.confirm("Remove " + (handle ? "@" + handle : "this student") +
-      " from the space? Their solved labs stay on their account.")) return;
+      " from the batch? Their solved labs stay on their account.")) return;
     await S.api("/api/classes/" + encodeURIComponent(id) + "/members/" + encodeURIComponent(userId), {
       method: "DELETE",
     });
@@ -3037,7 +3037,7 @@
         method: "POST",
         body: JSON.stringify({ slug: slug }),
       });
-      S.toast("Lab assigned to the space", "ok");
+      S.toast("Lab assigned to the batch", "ok");
       await refreshDetail();
     } catch (err) {
       showMsg(msg, "bad", err.message || "Could not assign the lab.");
@@ -3048,7 +3048,7 @@
   async function removeLab(slug) {
     const id = state.spaceId;
     if (!id || !slug) return;
-    if (!window.confirm("Remove " + slug + " from this space? Progress on other labs is unchanged.")) return;
+    if (!window.confirm("Remove " + slug + " from this batch? Progress on other labs is unchanged.")) return;
     await S.api("/api/classes/" + encodeURIComponent(id) + "/labs/" + encodeURIComponent(slug), {
       method: "DELETE",
     });
@@ -3064,7 +3064,7 @@
     const select = form.querySelector('select[name="classId"]');
     const classId = select ? select.value : "";
     if (!classId) {
-      showMsg(msg, "warn", "Choose a space before assigning " + title + ".");
+      showMsg(msg, "warn", "Choose a batch before assigning " + title + ".");
       if (select) select.focus();
       return;
     }

@@ -70,7 +70,7 @@
               S.icon("cap") + "<span>Universities</span>" +
             "</a>" +
             '<a class="nav-item" data-nav="classes" href="/classes">' +
-              S.icon("users") + "<span>Classes</span>" +
+              S.icon("users") + "<span>Batches</span>" +
             "</a>" +
             '<a class="nav-item" data-nav="university-launcher" href="/university-launcher">' +
               S.icon("building") + "<span>University Launcher</span>" +
@@ -247,7 +247,7 @@
         '<a href="/advance-labs">Advance Labs</a>' +
         '<a href="/enterprise-environments">Enterprise Environments</a>' +
         '<a href="/universities">Universities</a>' +
-        '<a href="/classes">Classes</a>' +
+        '<a href="/classes">Batches</a>' +
         '<a href="/account">Account</a>' +
         '<a href="/leaderboard">Leaderboard</a>' +
       "</div>" +

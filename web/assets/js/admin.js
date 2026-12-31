@@ -1682,7 +1682,7 @@
               (org.country ? " · " + S.escape(org.country) : "") +
               " · " + S.formatCount(org.seats) + " " + S.plural(org.seats, "seat") +
               " · " + S.formatCount(org.classes || 0) + " " +
-              S.plural(org.classes || 0, "class", "classes") + "</span>" +
+              S.plural(org.classes || 0, "batch", "batches") + "</span>" +
             '<span class="path-admin-desc">' + S.escape(domains) + " · " +
               S.formatCount(org.members) + " " + S.plural(org.members, "member") + " · " +
               S.formatCount(org.respects) + " respects</span>" +
@@ -2049,9 +2049,9 @@
           'aria-labelledby="org-staff-title" novalidate>' +
         '<span class="eyebrow">University staff</span>' +
         '<h3 id="org-staff-title">' + S.escape(collectionClamp(org.name, 60)) + "</h3>" +
-        '<p class="admin-note">University admins create classes, manage every class in the ' +
-          "organization and grant the teacher attribute. Teachers create classes and manage the " +
-          "classes they own. Only active accounts on this organization's email domains can hold a " +
+        '<p class="admin-note">University admins create batches, manage every batch in the ' +
+          "organization and grant the teacher attribute. Teachers create batches and manage the " +
+          "batches they own. Only active accounts on this organization's email domains can hold a " +
           "staff role.</p>" +
         '<div class="path-admin-list" data-staff-list><p class="muted">Loading staff…</p></div>' +
         '<div class="field-row">' +
@@ -2105,7 +2105,7 @@
                 '<span class="path-admin-meta">' + S.escape(m.email) + " · " +
                   staffRoleLabel(m.role) + "</span>" +
                 '<span class="path-admin-desc">' + S.formatCount(m.classCount || 0) + " " +
-                  S.plural(m.classCount || 0, "class", "classes") + " owned</span>" +
+                  S.plural(m.classCount || 0, "batch", "batches") + " owned</span>" +
               "</div>" +
               '<div class="path-admin-actions">' +
                 '<span class="admin-status is-live">' + staffRoleLabel(m.role) + "</span>" +
@@ -2125,7 +2125,7 @@
       const remove = event.target.closest("[data-staff-remove]");
       if (!remove) return;
       const handle = remove.getAttribute("data-handle") || "this account";
-      if (!window.confirm('Remove "' + handle + '" from ' + org.name + " staff? Classes they teach stay in the organization and become unassigned.")) {
+      if (!window.confirm('Remove "' + handle + '" from ' + org.name + " staff? Batches they teach stay in the organization and become unassigned.")) {
         return;
       }
       remove.disabled = true;
