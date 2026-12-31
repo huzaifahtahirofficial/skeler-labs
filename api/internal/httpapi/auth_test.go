@@ -27,6 +27,7 @@ type supaMock struct {
 	calls     []supaCall
 	others    []map[string]any
 	passwords map[string]string
+	usernames map[string]string
 }
 
 func (m *supaMock) userByEmail(email string) map[string]any {
@@ -91,6 +92,16 @@ func (m *supaMock) client(t *testing.T) *supauth.Client {
 			}
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/rest/v1/profiles":
+			id := strings.TrimPrefix(r.URL.Query().Get("id"), "eq.")
+			m.mu.Lock()
+			username := m.usernames[id]
+			m.mu.Unlock()
+			if username == "" {
+				_ = json.NewEncoder(w).Encode([]map[string]any{})
+				return
+			}
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"username": username}})
 		case r.Method == http.MethodPost && r.URL.Query().Get("grant_type") == "password":
 			email, _ := call.Body["email"].(string)
 			password, _ := call.Body["password"].(string)
@@ -141,9 +152,12 @@ func TestLinkSupabaseIdentityKeepsAcademyPasswordOnMerge(t *testing.T) {
 		others: []map[string]any{sharedEmailUser("shared-academy-id", "ada@example.com", "email")},
 	}
 	a := &API{supa: m.client(t)}
-	kept := a.linkSupabaseIdentity(context.Background(), "local-user-id", "ada@example.com", "lab-password", false)
+	kept, identityID := a.linkSupabaseIdentity(context.Background(), "local-user-id", "ada@example.com", "lab-password", false)
 	if !kept {
 		t.Fatal("merge should report the shared Academy password was kept")
+	}
+	if identityID != "shared-academy-id" {
+		t.Fatalf("merged identity id = %q, want shared-academy-id", identityID)
 	}
 	if puts := m.putsTo("shared-academy-id"); len(puts) != 0 {
 		t.Fatalf("merge must not overwrite the shared identity, got PUTs: %+v", puts)
@@ -155,7 +169,7 @@ func TestLinkSupabaseIdentityOverwritesAcademyPasswordOnExplicitChange(t *testin
 		others: []map[string]any{sharedEmailUser("shared-academy-id", "ada@example.com", "email")},
 	}
 	a := &API{supa: m.client(t)}
-	kept := a.linkSupabaseIdentity(context.Background(), "local-user-id", "ada@example.com", "new-password", true)
+	kept, _ := a.linkSupabaseIdentity(context.Background(), "local-user-id", "ada@example.com", "new-password", true)
 	if kept {
 		t.Fatal("explicit password change should overwrite the shared identity")
 	}
@@ -170,7 +184,7 @@ func TestLinkSupabaseIdentityGivesPasswordlessGoogleIdentityAPassword(t *testing
 		others: []map[string]any{sharedEmailUser("shared-google-id", "ada@gmail.com", "google")},
 	}
 	a := &API{supa: m.client(t)}
-	kept := a.linkSupabaseIdentity(context.Background(), "local-user-id", "ada@gmail.com", "lab-password", false)
+	kept, _ := a.linkSupabaseIdentity(context.Background(), "local-user-id", "ada@gmail.com", "lab-password", false)
 	if kept {
 		t.Fatal("a Google-only identity has no password to keep")
 	}
@@ -183,9 +197,12 @@ func TestLinkSupabaseIdentityGivesPasswordlessGoogleIdentityAPassword(t *testing
 func TestLinkSupabaseIdentityCreatesIdentityForFreshEmail(t *testing.T) {
 	m := &supaMock{}
 	a := &API{supa: m.client(t)}
-	kept := a.linkSupabaseIdentity(context.Background(), "local-user-id", "fresh@example.com", "lab-password", false)
+	kept, identityID := a.linkSupabaseIdentity(context.Background(), "local-user-id", "fresh@example.com", "lab-password", false)
 	if kept {
 		t.Fatal("fresh email should not report a merge")
+	}
+	if identityID != "local-user-id" {
+		t.Fatalf("fresh identity id = %q, want local-user-id", identityID)
 	}
 	if puts := m.putsTo("fresh@example.com"); len(puts) != 0 {
 		t.Fatalf("fresh email must not trigger PUTs: %+v", puts)
@@ -211,10 +228,33 @@ func TestSupabasePasswordVerifiesAcademyCredentials(t *testing.T) {
 	m := &supaMock{passwords: map[string]string{"ada@gmail.com": "academy-password"}}
 	a := &API{supa: m.client(t)}
 	user := store.User{ID: "local-user-id", Email: "ada@gmail.com"}
-	if !a.supabasePassword(context.Background(), user, "academy-password") {
-		t.Fatal("Academy password should verify through Supabase")
+	if ok, id := a.supabasePassword(context.Background(), user, "academy-password"); !ok || id == "" {
+		t.Fatal("Academy password should verify through Supabase with an identity id")
 	}
-	if a.supabasePassword(context.Background(), user, "lab-password") {
+	if ok, _ := a.supabasePassword(context.Background(), user, "lab-password"); ok {
 		t.Fatal("wrong password must not verify")
+	}
+}
+
+func TestAdoptSharedUsernameReadsProfileUsername(t *testing.T) {
+	m := &supaMock{usernames: map[string]string{"shared-id": "skeler_user"}}
+	a := &API{supa: m.client(t)}
+	// Without a store the lookup still runs and leaves the user untouched.
+	user := store.User{ID: "local-user-id", Handle: "local_handle"}
+	if got := a.adoptSharedUsername(context.Background(), user, "shared-id"); got.Handle != "local_handle" {
+		t.Fatalf("handle = %q, want unchanged without a store", got.Handle)
+	}
+	username, err := a.supa.ProfileUsername(context.Background(), "shared-id")
+	if err != nil || username != "skeler_user" {
+		t.Fatalf("ProfileUsername = %q, %v; want skeler_user", username, err)
+	}
+}
+
+func TestAdoptSharedUsernameSkipsInvalidSharedUsername(t *testing.T) {
+	m := &supaMock{usernames: map[string]string{"shared-id": "not valid!"}}
+	a := &API{supa: m.client(t)}
+	user := store.User{ID: "local-user-id", Handle: "local_handle"}
+	if got := a.adoptSharedUsername(context.Background(), user, "shared-id"); got.Handle != "local_handle" {
+		t.Fatalf("invalid shared username changed handle to %q", got.Handle)
 	}
 }

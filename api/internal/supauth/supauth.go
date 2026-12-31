@@ -297,6 +297,38 @@ func (c *Client) UserByEmail(ctx context.Context, email string) (User, error) {
 	return User{}, ErrNotFound
 }
 
+// ProfileUsername reads the SkelerSecurity Account username from the shared
+// project's profile row for an identity. The profiles table is authoritative;
+// auth user_metadata.username is only written at sign-up and goes stale after
+// profile edits. A missing profile or blank username returns an empty string.
+func (c *Client) ProfileUsername(ctx context.Context, id string) (string, error) {
+	if !c.Enabled() {
+		return "", ErrDisabled
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "", nil
+	}
+	path := "/rest/v1/profiles?select=username&id=eq." + url.QueryEscape(id) + "&limit=1"
+	status, body, err := c.do(ctx, http.MethodGet, path, c.serviceRoleKey, nil)
+	if err != nil {
+		return "", fmt.Errorf("supabase profile lookup: %w", err)
+	}
+	if status < 200 || status >= 300 {
+		return "", fmt.Errorf("supabase profile lookup rejected: status %d %s", status, errorCode(body))
+	}
+	var rows []struct {
+		Username *string `json:"username"`
+	}
+	if err := json.Unmarshal(body, &rows); err != nil {
+		return "", fmt.Errorf("supabase profile response: %w", err)
+	}
+	if len(rows) == 0 || rows[0].Username == nil {
+		return "", nil
+	}
+	return strings.TrimSpace(*rows[0].Username), nil
+}
+
 // UpdatePassword sets a new password on an identity and marks the email
 // confirmed, matching SKLRLABS's model where accounts are usable before the
 // verification link is clicked. A missing identity is reported as ErrNotFound

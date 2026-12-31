@@ -179,6 +179,8 @@ func (a *API) handleGoogleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	user = a.adoptSharedUsername(ctx, user, identity.ID)
+
 	// Google has confirmed the address, so an existing unverified account can
 	// be stamped verified here too.
 	if !newAccount && user.EmailVerifiedAt == nil {

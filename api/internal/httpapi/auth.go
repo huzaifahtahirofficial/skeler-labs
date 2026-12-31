@@ -115,19 +115,20 @@ type authUserPayload struct {
 
 // supabasePassword asks the shared Supabase Auth project to verify the account
 // email and password. Any confirmed identity for the same email is accepted.
-// Transient GoTrue failures fall through to the local hash.
-func (a *API) supabasePassword(ctx context.Context, user store.User, password string) bool {
+// Transient GoTrue failures fall through to the local hash. It also reports the
+// matched identity id so callers can read the shared account's username.
+func (a *API) supabasePassword(ctx context.Context, user store.User, password string) (bool, string) {
 	if !a.supa.Enabled() {
-		return false
+		return false, ""
 	}
 	identity, err := a.supa.SignIn(ctx, user.Email, password)
 	switch {
 	case err == nil && identity.EmailConfirmed && strings.EqualFold(identity.Email, user.Email):
-		return true
+		return true, identity.ID
 	case err != nil && !errors.Is(err, supauth.ErrInvalidCredentials):
 		slog.Warn("supabase sign-in", "user", user.ID, "err", err)
 	}
-	return false
+	return false, ""
 }
 
 // verifyPassword checks a login password. With Supabase Auth configured it is
@@ -136,18 +137,51 @@ func (a *API) supabasePassword(ctx context.Context, user store.User, password st
 // password. Accounts whose password is not in Supabase yet fall back to the
 // local bcrypt hash and are provisioned or merged on a successful check. A
 // merge locks the local hash so the Academy password becomes the account's
-// only password.
-func (a *API) verifyPassword(ctx context.Context, user store.User, storedHash, password string) bool {
-	if a.supabasePassword(ctx, user, password) {
-		return true
+// only password. The identity id is returned for username adoption.
+func (a *API) verifyPassword(ctx context.Context, user store.User, storedHash, password string) (bool, string) {
+	if ok, identityID := a.supabasePassword(ctx, user, password); ok {
+		return true, identityID
 	}
 	if bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(password)) != nil {
-		return false
+		return false, ""
 	}
-	if a.linkSupabaseIdentity(ctx, user.ID, user.Email, password, false) {
+	kept, identityID := a.linkSupabaseIdentity(ctx, user.ID, user.Email, password, false)
+	if kept {
 		a.lockLocalPassword(ctx, user.ID)
 	}
-	return true
+	return true, identityID
+}
+
+// adoptSharedUsername copies the SkelerSecurity Account username onto the lab
+// handle. The shared account is the source of truth for the username across
+// SkelerSecurity products, so the lab follows it whenever the username is a
+// valid handle and not already held by another local account.
+func (a *API) adoptSharedUsername(ctx context.Context, user store.User, identityID string) store.User {
+	if !a.supa.Enabled() || identityID == "" {
+		return user
+	}
+	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+	defer cancel()
+	username, err := a.supa.ProfileUsername(syncCtx, identityID)
+	if err != nil {
+		slog.Warn("supabase profile username", "user", user.ID, "err", err)
+		return user
+	}
+	if username == "" || !handlePattern.MatchString(username) || username == user.Handle {
+		return user
+	}
+	if a.store == nil {
+		return user
+	}
+	updated, err := a.store.UpdateHandle(syncCtx, user.ID, username)
+	if errors.Is(err, store.ErrHandleTaken) {
+		return user
+	}
+	if err != nil {
+		slog.Warn("adopt shared username", "user", user.ID, "err", err)
+		return user
+	}
+	return updated
 }
 
 // unusablePasswordHash returns a random bcrypt hash no submitted password can
@@ -187,36 +221,37 @@ func (a *API) lockLocalPassword(ctx context.Context, userID string) {
 // password to it so both apps stay in sync. A shared identity with no password
 // (Google-only) receives the supplied one. Otherwise a new identity is created
 // under the local user id. It reports whether an existing shared identity with
-// a password was kept untouched.
-func (a *API) linkSupabaseIdentity(ctx context.Context, userID, email, password string, overwriteShared bool) (kept bool) {
+// a password was kept untouched, and the id of the identity the account now
+// uses so its shared username can be adopted.
+func (a *API) linkSupabaseIdentity(ctx context.Context, userID, email, password string, overwriteShared bool) (kept bool, identityID string) {
 	if !a.supa.Enabled() {
-		return false
+		return false, ""
 	}
 	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 	defer cancel()
 
 	err := a.supa.UpdatePassword(syncCtx, userID, password)
 	if err == nil {
-		return false
+		return false, userID
 	}
 	if !errors.Is(err, supauth.ErrNotFound) {
 		slog.Warn("supabase identity update", "user", userID, "err", err)
-		return false
+		return false, ""
 	}
 
 	existing, err := a.supa.UserByEmail(syncCtx, email)
 	switch {
 	case err == nil:
 		if existing.HasPassword && !overwriteShared {
-			return true
+			return true, existing.ID
 		}
 		if err := a.supa.UpdatePassword(syncCtx, existing.ID, password); err != nil {
 			slog.Warn("supabase identity merge", "user", userID, "err", err)
 		}
-		return false
+		return false, existing.ID
 	case !errors.Is(err, supauth.ErrNotFound):
 		slog.Warn("supabase identity lookup", "user", userID, "err", err)
-		return false
+		return false, ""
 	}
 
 	err = a.supa.CreateUser(syncCtx, supauth.CreateUserParams{
@@ -230,18 +265,19 @@ func (a *API) linkSupabaseIdentity(ctx context.Context, userID, email, password 
 		// merge into it the same way.
 		if raced, findErr := a.supa.UserByEmail(syncCtx, email); findErr == nil {
 			if raced.HasPassword && !overwriteShared {
-				return true
+				return true, raced.ID
 			}
 			if updateErr := a.supa.UpdatePassword(syncCtx, raced.ID, password); updateErr != nil {
 				slog.Warn("supabase identity merge", "user", userID, "err", updateErr)
 			}
-			return false
+			return false, raced.ID
 		}
 	}
 	if err != nil {
 		slog.Warn("supabase identity create", "user", userID, "err", err)
+		return false, ""
 	}
-	return false
+	return false, userID
 }
 
 func (a *API) issueSession(w http.ResponseWriter, r *http.Request, user store.User, status int) {
@@ -346,11 +382,13 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	a.store.TouchLogin(ctx, user.ID)
 	user.LastLoginAt = timePtr(time.Now().UTC())
-	if a.linkSupabaseIdentity(ctx, user.ID, user.Email, body.Password, false) {
+	kept, identityID := a.linkSupabaseIdentity(ctx, user.ID, user.Email, body.Password, false)
+	if kept {
 		// The email already has an Academy identity; its password is the
 		// account's password, so the registration password must not log in.
 		a.lockLocalPassword(ctx, user.ID)
 	}
+	user = a.adoptSharedUsername(ctx, user, identityID)
 
 	// The account works immediately; verification only proves the address and
 	// unlocks payment mail. A mail failure must never lose the registration.
@@ -482,7 +520,8 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.verifyPassword(ctx, user, hash, body.Password) {
+	ok, identityID := a.verifyPassword(ctx, user, hash, body.Password)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is incorrect.")
 		return
 	}
@@ -490,6 +529,7 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "account_suspended", "This account is suspended. Contact an administrator.")
 		return
 	}
+	user = a.adoptSharedUsername(ctx, user, identityID)
 
 	// Progress earned on this browser before signing in follows the account.
 	if local := browserClientID(r); local != "" {
@@ -601,8 +641,8 @@ func (a *API) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	if !a.supabasePassword(ctx, account, body.CurrentPassword) &&
-		bcrypt.CompareHashAndPassword([]byte(stored), []byte(body.CurrentPassword)) != nil {
+	verified, _ := a.supabasePassword(ctx, account, body.CurrentPassword)
+	if !verified && bcrypt.CompareHashAndPassword([]byte(stored), []byte(body.CurrentPassword)) != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Current password is incorrect.")
 		return
 	}
@@ -616,7 +656,7 @@ func (a *API) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.linkSupabaseIdentity(ctx, account.ID, account.Email, body.NewPassword, true)
+	_, _ = a.linkSupabaseIdentity(ctx, account.ID, account.Email, body.NewPassword, true)
 	// Keep the current browser signed in; revoke every other session.
 	_ = a.store.DeleteOtherSessions(ctx, account.ID, sessionHash(r))
 
@@ -741,7 +781,7 @@ func (a *API) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.linkSupabaseIdentity(ctx, user.ID, user.Email, body.Password, true)
+	_, _ = a.linkSupabaseIdentity(ctx, user.ID, user.Email, body.Password, true)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,

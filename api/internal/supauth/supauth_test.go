@@ -304,3 +304,41 @@ func TestCreateUserMapsConflictAndUpdateMapsNotFound(t *testing.T) {
 		t.Fatalf("update existing: %v", err)
 	}
 }
+
+func TestProfileUsernameReadsSharedProfile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("apikey") != "service-key" || r.Header.Get("Authorization") != "Bearer service-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != "/rest/v1/profiles" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.URL.Query().Get("select") != "username" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch r.URL.Query().Get("id") {
+		case "eq.shared-id":
+			_, _ = w.Write([]byte(`[{"username":"skeler_user"}]`))
+		case "eq.blank-id":
+			_, _ = w.Write([]byte(`[{"username":null}]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer srv.Close()
+
+	c := New(Options{URL: srv.URL, AnonKey: "anon-key", ServiceRoleKey: "service-key"})
+	name, err := c.ProfileUsername(context.Background(), "shared-id")
+	if err != nil || name != "skeler_user" {
+		t.Fatalf("ProfileUsername(shared-id) = %q, %v; want skeler_user", name, err)
+	}
+	if name, err := c.ProfileUsername(context.Background(), "blank-id"); err != nil || name != "" {
+		t.Fatalf("ProfileUsername(blank-id) = %q, %v; want empty", name, err)
+	}
+	if name, err := c.ProfileUsername(context.Background(), "missing-id"); err != nil || name != "" {
+		t.Fatalf("ProfileUsername(missing-id) = %q, %v; want empty", name, err)
+	}
+}
