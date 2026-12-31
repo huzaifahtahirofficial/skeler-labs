@@ -303,6 +303,9 @@ func (s *Store) AdminDeleteOrganization(ctx context.Context, id string) error {
 }
 
 func replaceOrganizationDomains(ctx context.Context, tx pgx.Tx, organizationID string, domains []string) error {
+	if err := checkOrganizationDomainsFree(ctx, tx, organizationID, domains); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `delete from organization_domains where organization_id::text = $1`, organizationID); err != nil {
 		return fmt.Errorf("clear organization domains: %w", err)
 	}
@@ -317,6 +320,50 @@ func replaceOrganizationDomains(ctx context.Context, tx pgx.Tx, organizationID s
 			organizationID, domain); err != nil {
 			return wrapOrganizationErr(err)
 		}
+	}
+	return nil
+}
+
+// DomainTakenError carries the domains that already belong to another
+// organization so the admin can be told exactly which field failed.
+type DomainTakenError struct {
+	Domains []string
+}
+
+func (e *DomainTakenError) Error() string {
+	return "email domain already registered: " + strings.Join(e.Domains, ", ")
+}
+
+func (e *DomainTakenError) Is(target error) bool {
+	return target == ErrDomainTaken
+}
+
+func checkOrganizationDomainsFree(ctx context.Context, tx pgx.Tx, organizationID string, domains []string) error {
+	if len(domains) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+		select domain from organization_domains
+		where domain = any($1::text[])
+		  and ($2::text = '' or organization_id::text <> $2::text)
+		order by domain`, domains, organizationID)
+	if err != nil {
+		return fmt.Errorf("check organization domains: %w", err)
+	}
+	defer rows.Close()
+	taken := make([]string, 0, len(domains))
+	for rows.Next() {
+		var domain string
+		if err := rows.Scan(&domain); err != nil {
+			return fmt.Errorf("scan organization domain conflict: %w", err)
+		}
+		taken = append(taken, domain)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(taken) > 0 {
+		return &DomainTakenError{Domains: taken}
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -268,6 +269,16 @@ func (a *API) organizationFail(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrSlugTaken):
 		writeError(w, http.StatusConflict, "slug_taken", "That slug is already in use. Pick another.")
 	case errors.Is(err, store.ErrDomainTaken):
+		var taken *store.DomainTakenError
+		if errors.As(err, &taken) && len(taken.Domains) > 0 {
+			prefix := "This domain already belongs to another organization: "
+			if len(taken.Domains) > 1 {
+				prefix = "These domains already belong to another organization: "
+			}
+			writeError(w, http.StatusConflict, "domain_taken",
+				prefix+strings.Join(taken.Domains, ", ")+".")
+			return
+		}
 		writeError(w, http.StatusConflict, "domain_taken",
 			"That email domain already belongs to another organization.")
 	case errors.Is(err, store.ErrApplicationHandled):
@@ -352,7 +363,12 @@ func buildOrganizationInput(p organizationPayload) (store.OrganizationInput, str
 	}
 	for _, domain := range domains {
 		if len(domain) > 120 || !domainPattern.MatchString(domain) {
-			return store.OrganizationInput{}, "One of the domains is not a valid email domain."
+			label := domain
+			if len(label) > 80 {
+				label = label[:80] + "..."
+			}
+			return store.OrganizationInput{}, fmt.Sprintf(
+				"%q is not a valid email domain. Enter the part after @ in an email, like nust.edu.pk.", label)
 		}
 	}
 
@@ -426,8 +442,9 @@ func buildOrganizationApplicationInput(p universityApplicationPayload) (store.Or
 	}, ""
 }
 
-// normalizeDomain reduces a pasted website or email domain to the bare host
-// that is compared against the domain part of users.email_key.
+// normalizeDomain reduces a pasted website URL, email address or bare host to
+// the lower-case domain that is compared against the domain part of
+// users.email_key.
 func normalizeDomain(raw string) string {
 	d := strings.ToLower(strings.TrimSpace(raw))
 	d = strings.TrimPrefix(d, "https://")
@@ -435,8 +452,12 @@ func normalizeDomain(raw string) string {
 	if i := strings.IndexAny(d, "/?#"); i >= 0 {
 		d = d[:i]
 	}
+	if i := strings.LastIndexByte(d, '@'); i >= 0 {
+		d = d[i+1:]
+	}
+	d = strings.TrimPrefix(d, "*.")
 	d = strings.TrimPrefix(d, "www.")
-	d = strings.TrimSuffix(d, ".")
+	d = strings.TrimRight(d, ".")
 	if i := strings.IndexByte(d, ':'); i >= 0 {
 		d = d[:i]
 	}

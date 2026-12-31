@@ -12,6 +12,8 @@
 
   const TOKEN_KEY = "skeler.admin.token";
   const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,80}$/;
+  const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+  const MAX_DOMAINS = 12;
 
   const TYPES = [
     ["download", "Download"],
@@ -1781,6 +1783,33 @@
     }
   }
 
+  function normalizeDomainInput(raw) {
+    let d = String(raw || "").trim().toLowerCase();
+    d = d.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
+    const cut = d.search(/[/?#]/);
+    if (cut !== -1) d = d.slice(0, cut);
+    const at = d.lastIndexOf("@");
+    if (at !== -1) d = d.slice(at + 1);
+    d = d.replace(/^\*\./, "");
+    d = d.replace(/^www\./, "");
+    d = d.replace(/\.+$/, "");
+    const colon = d.indexOf(":");
+    if (colon !== -1) d = d.slice(0, colon);
+    return d.trim();
+  }
+
+  function domainRowHTML(value) {
+    return (
+      '<div class="domain-row">' +
+        '<input data-domain-input value="' + S.escape(value || "") + '" ' +
+          'maxlength="120" placeholder="nust.edu.pk" spellcheck="false" autocomplete="off" ' +
+          'aria-label="Email domain">' +
+        '<button type="button" class="icon-btn" data-domain-remove aria-label="Remove domain">' +
+          S.icon("x") + "</button>" +
+      "</div>"
+    );
+  }
+
   function openOrganizationDialog(org) {
     const editing = !!org;
     const draft = org || {
@@ -1817,11 +1846,14 @@
             selectField("kind", "Type", draft.kind, [["university", "University"], ["company", "Company"]]) +
             inputField("country", "Country", draft.country, 'maxlength="80" placeholder="Pakistan"') +
           "</div>" +
-          '<label class="field"><span class="field-label">Email domains</span>' +
-            '<input name="domains" value="' + S.escape((draft.domains || []).join(", ")) + '" ' +
-              'maxlength="1200" placeholder="nust.edu.pk, student.nust.edu.pk" spellcheck="false">' +
-            '<span class="field-help">Comma-separated. Existing accounts on these domains attach immediately; new sign-ups group automatically.</span>' +
-          "</label>" +
+          '<div class="field">' +
+            '<span class="field-label">Email domains</span>' +
+            '<div class="domain-editor" data-org-domains>' +
+              ((draft.domains || []).length ? draft.domains : [""]).map(domainRowHTML).join("") +
+            "</div>" +
+            '<button type="button" class="btn btn-sm btn-ghost domain-add" data-org-domain-add>Add domain</button>' +
+            '<span class="field-help">One domain per field. Existing accounts on these domains attach immediately; new sign-ups group automatically.</span>' +
+          "</div>" +
           '<div class="field-row three">' +
             inputField("seats", "Seats", draft.seats, 'type="number" min="0" max="100000" step="1"') +
             inputField("seatPricePkr", "Price / seat (PKR)", draft.seatPricePkr, 'type="number" min="0" max="100000000" step="1"') +
@@ -1852,6 +1884,43 @@
     const form = scrim.querySelector("form");
     const msg = form.querySelector("[data-org-msg]");
     const saveBtn = form.querySelector("[data-org-save]");
+    const domainWrap = form.querySelector("[data-org-domains]");
+    const addDomainBtn = form.querySelector("[data-org-domain-add]");
+
+    function syncDomainRows() {
+      const rows = domainWrap.querySelectorAll(".domain-row");
+      Array.prototype.forEach.call(rows, function (row) {
+        const remove = row.querySelector("[data-domain-remove]");
+        if (remove) remove.hidden = rows.length <= 1;
+      });
+      addDomainBtn.disabled = rows.length >= MAX_DOMAINS;
+    }
+
+    addDomainBtn.addEventListener("click", function () {
+      if (domainWrap.querySelectorAll(".domain-row").length >= MAX_DOMAINS) return;
+      domainWrap.insertAdjacentHTML("beforeend", domainRowHTML(""));
+      syncDomainRows();
+      const inputs = domainWrap.querySelectorAll("[data-domain-input]");
+      inputs[inputs.length - 1].focus();
+    });
+    domainWrap.addEventListener("click", function (event) {
+      const btn = event.target.closest("[data-domain-remove]");
+      if (!btn) return;
+      const row = btn.closest(".domain-row");
+      if (domainWrap.querySelectorAll(".domain-row").length <= 1) return;
+      row.remove();
+      syncDomainRows();
+    });
+    domainWrap.addEventListener("focusout", function (event) {
+      const input = event.target.closest("[data-domain-input]");
+      if (!input) return;
+      if (input.value.trim()) input.value = normalizeDomainInput(input.value);
+    });
+    domainWrap.addEventListener("input", function (event) {
+      const input = event.target.closest("[data-domain-input]");
+      if (input) input.removeAttribute("aria-invalid");
+    });
+    syncDomainRows();
 
     function close() {
       scrim.remove();
@@ -1867,9 +1936,22 @@
 
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
-      const domains = fieldValue(form, "domains").split(",")
-        .map(function (domain) { return domain.trim().toLowerCase(); })
-        .filter(Boolean);
+      const domains = [];
+      const seenDomains = {};
+      let invalidDomain = null;
+      Array.prototype.forEach.call(domainWrap.querySelectorAll("[data-domain-input]"), function (input) {
+        input.removeAttribute("aria-invalid");
+        if (!input.value.trim()) return;
+        input.value = normalizeDomainInput(input.value);
+        const domain = input.value;
+        if (domain.length > 120 || !DOMAIN_RE.test(domain)) {
+          if (!invalidDomain) invalidDomain = { input: input, value: domain };
+          return;
+        }
+        if (seenDomains[domain]) return;
+        seenDomains[domain] = true;
+        domains.push(domain);
+      });
 
       const payload = {
         slug: fieldValue(form, "slug").trim().toLowerCase(),
@@ -1894,6 +1976,13 @@
       }
       if (payload.name.length < 2) {
         setMsg(msg, "A name is required.", "bad");
+        return;
+      }
+      if (invalidDomain) {
+        invalidDomain.input.setAttribute("aria-invalid", "true");
+        invalidDomain.input.focus();
+        setMsg(msg, '"' + collectionClamp(invalidDomain.value, 80) +
+          '" is not a valid email domain. Enter the part after @ in an email, like nust.edu.pk.', "bad");
         return;
       }
       if (!payload.domains.length) {
@@ -1930,6 +2019,16 @@
         saveBtn.disabled = false;
         if (authExpired(err)) return;
         setMsg(msg, err.message, "bad");
+        const text = String(err.message || "").toLowerCase();
+        let conflicting = null;
+        Array.prototype.forEach.call(domainWrap.querySelectorAll("[data-domain-input]"), function (input) {
+          const value = input.value.trim().toLowerCase();
+          if (value && text.indexOf(value) !== -1) {
+            input.setAttribute("aria-invalid", "true");
+            if (!conflicting) conflicting = input;
+          }
+        });
+        if (conflicting) conflicting.focus();
       }
     });
 
