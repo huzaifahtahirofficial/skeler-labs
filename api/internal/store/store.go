@@ -27,6 +27,8 @@ var (
 	ErrInvalidStage  = errors.New("invalid flag stage")
 	ErrInvalidTrack  = errors.New("unknown track")
 	ErrDomainTaken   = errors.New("email domain already registered")
+	// ErrFreeMailDomain blocks public webmail domains from organization enrollment.
+	ErrFreeMailDomain = errors.New("public email domain cannot be enrolled")
 	// ErrApplicationHandled guards converting seat applications twice.
 	ErrApplicationHandled = errors.New("application already handled")
 	// ErrSessionNotRunning means the lab is runnable but the caller has no
@@ -561,6 +563,7 @@ func (s *Store) globalPosition(ctx context.Context, clientID string) (int, error
 // Leaderboard ranks real accounts by the XP their solves earned. The seeded
 // demo operators are gone; anonymous browsers only keep local progress until
 // they register or sign in, when that progress is merged into the account.
+// The same payload carries the university-student and country boards.
 func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, error) {
 	icons, err := s.rankIconMap(ctx)
 	if err != nil {
@@ -569,17 +572,18 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 
 	rows, err := s.pool.Query(ctx, `
 		with totals as (
-			select u.client_id, u.handle, coalesce(sum(s.points), 0)::int as xp
+			select u.client_id, u.handle, coalesce(u.country, '') as country,
+			       coalesce(sum(s.points), 0)::int as xp
 			from users u
 			left join solves s on s.client_id = u.client_id
 			where u.status = 'active'
-			group by u.client_id, u.handle
+			group by u.client_id, u.handle, u.country
 		), ranked as (
-			select t.client_id, t.handle, t.xp,
-			       row_number() over (order by t.xp desc, t.handle asc) as position
+			select t.client_id, t.handle, t.country, t.xp,
+			       row_number() over (order by t.xp desc, t.handle asc, t.client_id asc) as position
 			from totals t
 		)
-		select position, handle, xp, client_id = $1
+		select position, handle, country, xp, client_id = $1
 		from ranked
 		where position <= 8 or client_id = $1
 		order by position`, clientID)
@@ -588,10 +592,14 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 	}
 	defer rows.Close()
 
-	lb := Leaderboard{Leaders: make([]LeaderRow, 0, 8)}
+	lb := Leaderboard{
+		Leaders:      make([]LeaderRow, 0, 8),
+		Universities: make([]UniversityBoardRow, 0, 8),
+		Countries:    make([]CountryBoardRow, 0, 8),
+	}
 	for rows.Next() {
 		var row LeaderRow
-		if err := rows.Scan(&row.Rank, &row.Handle, &row.XP, &row.You); err != nil {
+		if err := rows.Scan(&row.Rank, &row.Handle, &row.Country, &row.XP, &row.You); err != nil {
 			return Leaderboard{}, fmt.Errorf("scan leader: %w", err)
 		}
 		row.Level, row.RankName, row.RankGrade, _, _ = levelForXP(row.XP)
@@ -602,7 +610,7 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 		}
 		if row.You {
 			lb.You = &LeaderYou{
-				Handle: row.Handle, XP: row.XP, Rank: row.Rank, Level: row.Level,
+				Handle: row.Handle, Country: row.Country, XP: row.XP, Rank: row.Rank, Level: row.Level,
 				RankName: row.RankName, RankGrade: row.RankGrade, RankLabel: row.RankLabel,
 				RankIcon: row.RankIcon,
 			}
@@ -611,7 +619,94 @@ func (s *Store) Leaderboard(ctx context.Context, clientID string) (Leaderboard, 
 	if err := rows.Err(); err != nil {
 		return Leaderboard{}, err
 	}
+	rows.Close()
+
+	if err := s.universityBoard(ctx, clientID, &lb); err != nil {
+		return Leaderboard{}, err
+	}
+	if err := s.countryBoard(ctx, clientID, &lb); err != nil {
+		return Leaderboard{}, err
+	}
 	return lb, nil
+}
+
+// universityBoard ranks listed universities by the combined XP of active
+// accounts on their enrolled domains.
+func (s *Store) universityBoard(ctx context.Context, clientID string, lb *Leaderboard) error {
+	rows, err := s.pool.Query(ctx, `
+		with member_xp as (
+			select o.id as org_id, o.slug, o.name, o.country, u.client_id,
+			       coalesce(sum(s.points), 0)::int as xp
+			from organizations o
+			left join organization_domains od on od.organization_id = o.id
+			left join users u on u.status = 'active'
+				and split_part(lower(u.email_key), '@', 2) = od.domain
+			left join solves s on s.client_id = u.client_id
+			where o.is_active and o.is_public and o.kind = 'university'
+			group by o.id, o.slug, o.name, o.country, u.client_id
+		)
+		select row_number() over (
+			       order by coalesce(sum(mx.xp), 0) desc, count(mx.client_id) desc, min(mx.name) asc
+			   ),
+		       mx.slug, mx.name, mx.country,
+		       count(mx.client_id)::int, coalesce(sum(mx.xp), 0)::int,
+		       exists (
+		           select 1 from users u
+		           join organization_domains od
+		             on od.domain = split_part(lower(u.email_key), '@', 2)
+		           where u.client_id = $1 and od.organization_id = mx.org_id
+		       )
+		from member_xp mx
+		group by mx.org_id, mx.slug, mx.name, mx.country
+		order by 1
+		limit 25`, clientID)
+	if err != nil {
+		return fmt.Errorf("university board: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var row UniversityBoardRow
+		if err := rows.Scan(&row.Rank, &row.Slug, &row.Name, &row.Country,
+			&row.Students, &row.XP, &row.You); err != nil {
+			return fmt.Errorf("scan university board: %w", err)
+		}
+		lb.Universities = append(lb.Universities, row)
+	}
+	return rows.Err()
+}
+
+// countryBoard aggregates active operators by their self-reported country.
+func (s *Store) countryBoard(ctx context.Context, clientID string, lb *Leaderboard) error {
+	rows, err := s.pool.Query(ctx, `
+		with totals as (
+			select u.client_id, btrim(coalesce(u.country, '')) as country,
+			       coalesce(sum(s.points), 0)::int as xp
+			from users u
+			left join solves s on s.client_id = u.client_id
+			where u.status = 'active' and btrim(coalesce(u.country, '')) <> ''
+			group by u.client_id, btrim(coalesce(u.country, ''))
+		)
+		select row_number() over (order by sum(xp) desc, count(*) desc, country asc),
+		       country, count(*)::int, sum(xp)::int,
+		       country = coalesce((select btrim(country) from users where client_id = $1), '')
+		from totals
+		group by country
+		order by 1
+		limit 25`, clientID)
+	if err != nil {
+		return fmt.Errorf("country board: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var row CountryBoardRow
+		if err := rows.Scan(&row.Rank, &row.Country, &row.Operators, &row.XP, &row.You); err != nil {
+			return fmt.Errorf("scan country board: %w", err)
+		}
+		lb.Countries = append(lb.Countries, row)
+	}
+	return rows.Err()
 }
 
 // SubmitFlag validates one proof for a lab. Challenges carry a single flag;

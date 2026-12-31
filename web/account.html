@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=77">
+  <link rel="stylesheet" href="assets/css/app.css?v=78">
 </head>
 <body>
   <main class="page" id="page">
@@ -70,7 +70,7 @@
         </section>
 
         <section class="card account-card">
-          <div class="card-head"><h2>Public handle</h2><span>Visible on the leaderboard</span></div>
+          <div class="card-head"><h2>Public profile</h2><span>Visible on the leaderboard</span></div>
           <form class="stack-form" data-handle-form novalidate>
             <label class="field">
               <span class="field-label">Handle</span>
@@ -78,8 +78,15 @@
                      autocomplete="username" required data-handle-input>
               <span class="field-help">3–24 characters. Letters, digits, dot, dash or underscore.</span>
             </label>
+            <label class="field">
+              <span class="field-label">Country <span class="field-opt">optional</span></span>
+              <select name="country" data-country-input>
+                <option value="">Not set</option>
+              </select>
+              <span class="field-help">Shown next to your handle and used for the country leaderboard.</span>
+            </label>
             <div class="form-msg" data-handle-msg role="alert"></div>
-            <button class="btn btn-primary" type="submit" data-handle-submit>Save handle</button>
+            <button class="btn btn-primary" type="submit" data-handle-submit>Save profile</button>
           </form>
         </section>
 
@@ -130,7 +137,7 @@
 
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=38"></script>
-  <script src="assets/js/shell.js?v=35"></script>
-  <script src="assets/js/account.js?v=24"></script>
+  <script src="assets/js/shell.js?v=36"></script>
+  <script src="assets/js/account.js?v=25"></script>
 </body>
 </html>

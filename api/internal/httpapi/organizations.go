@@ -281,6 +281,9 @@ func (a *API) organizationFail(w http.ResponseWriter, err error) {
 		}
 		writeError(w, http.StatusConflict, "domain_taken",
 			"That email domain already belongs to another organization.")
+	case errors.Is(err, store.ErrFreeMailDomain):
+		writeError(w, http.StatusUnprocessableEntity, "free_mail_domain",
+			"Public email providers like Gmail cannot be enrolled. Use the organization's own email domain.")
 	case errors.Is(err, store.ErrApplicationHandled):
 		writeError(w, http.StatusConflict, "application_handled", "This request has already been approved.")
 	default:
@@ -370,6 +373,10 @@ func buildOrganizationInput(p organizationPayload) (store.OrganizationInput, str
 			return store.OrganizationInput{}, fmt.Sprintf(
 				"%q is not a valid email domain. Enter the part after @ in an email, like nust.edu.pk.", label)
 		}
+		if store.IsFreeMailDomain(domain) {
+			return store.OrganizationInput{}, fmt.Sprintf(
+				"%q is a public email provider and cannot be enrolled. Use the organization's own domain.", domain)
+		}
 	}
 
 	public := true
@@ -420,6 +427,8 @@ func buildOrganizationApplicationInput(p universityApplicationPayload) (store.Or
 		return store.OrganizationApplicationInput{}, "Country is limited to 80 characters."
 	case !domainPattern.MatchString(p.Domain) || len(p.Domain) > 120:
 		return store.OrganizationApplicationInput{}, "Enter the email domain your members sign up with, such as university.edu."
+	case store.IsFreeMailDomain(p.Domain):
+		return store.OrganizationApplicationInput{}, "Public email providers like Gmail cannot be enrolled. Use your organization's own email domain."
 	case len(p.ContactName) > 120:
 		return store.OrganizationApplicationInput{}, "Contact name is limited to 120 characters."
 	case !validEmail(p.ContactEmail):

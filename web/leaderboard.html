@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=77">
+  <link rel="stylesheet" href="assets/css/app.css?v=78">
 </head>
 <body>
   <main class="page" id="page">
@@ -34,9 +34,18 @@
       </div>
     </div>
 
+    <div class="lb-scope">
+      <div class="seg" role="tablist" aria-label="Leaderboard scope">
+        <button type="button" class="active" role="tab" aria-selected="true" data-lb-tab="single">Single</button>
+        <button type="button" role="tab" aria-selected="false" data-lb-tab="universities">Universities</button>
+        <button type="button" role="tab" aria-selected="false" data-lb-tab="countries">Countries</button>
+      </div>
+      <span class="results-meta" data-lb-meta>Top 25 ranked by XP</span>
+    </div>
+
     <section class="bottom-grid">
       <article class="card leaderboard-card">
-        <div class="card-head"><h3>Top operators</h3><span>Ranked by XP</span></div>
+        <div class="card-head"><h3 data-lb-title>Top operators</h3><span data-lb-sub>Ranked by XP</span></div>
         <div class="lb-list" data-board>
           <div class="skel" style="height:270px;border:0;background:transparent"></div>
         </div>
@@ -80,6 +89,11 @@
           <p>Breaking a week resets the count. There is no purchase, freeze or repair.</p>
         </article>
         <article class="card manual-card">
+          <h3><span data-icon="globe"></span>Universities and countries</h3>
+          <p>Three boards share this page. Single ranks every operator by XP. Universities sums the XP of each university's attributed students, so a whole campus climbs together. Countries groups operators by the country set in account settings.</p>
+          <p>Set or change your country under <a href="account.html">Account settings</a>; it also shows next to your handle.</p>
+        </article>
+        <article class="card manual-card">
           <h3><span data-icon="shield"></span>Fair play</h3>
           <ul>
             <li>Flag attempts are rate limited to eight per minute.</li>
@@ -94,7 +108,7 @@
 
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=38"></script>
-  <script src="assets/js/shell.js?v=35"></script>
-  <script src="assets/js/leaderboard.js?v=17"></script>
+  <script src="assets/js/shell.js?v=36"></script>
+  <script src="assets/js/leaderboard.js?v=18"></script>
 </body>
 </html>

@@ -624,6 +624,7 @@ type LeaderRow struct {
 
 type LeaderYou struct {
 	Handle    string `json:"handle"`
+	Country   string `json:"country,omitempty"`
 	XP        int    `json:"xp"`
 	Rank      int    `json:"rank"`
 	Level     int    `json:"level"`
@@ -633,9 +634,31 @@ type LeaderYou struct {
 	RankIcon  string `json:"rankIcon,omitempty"`
 }
 
+// UniversityBoardRow ranks listed universities by the XP their students earned.
+type UniversityBoardRow struct {
+	Rank     int    `json:"rank"`
+	Slug     string `json:"slug"`
+	Name     string `json:"name"`
+	Country  string `json:"country"`
+	Students int    `json:"students"`
+	XP       int    `json:"xp"`
+	You      bool   `json:"you,omitempty"`
+}
+
+// CountryBoardRow ranks countries by the combined XP of their operators.
+type CountryBoardRow struct {
+	Rank      int    `json:"rank"`
+	Country   string `json:"country"`
+	Operators int    `json:"operators"`
+	XP        int    `json:"xp"`
+	You       bool   `json:"you"`
+}
+
 type Leaderboard struct {
-	Leaders []LeaderRow `json:"leaders"`
-	You     *LeaderYou  `json:"you,omitempty"`
+	Leaders      []LeaderRow          `json:"leaders"`
+	You          *LeaderYou           `json:"you,omitempty"`
+	Universities []UniversityBoardRow `json:"universities"`
+	Countries    []CountryBoardRow    `json:"countries"`
 }
 
 type SubmitResult struct {

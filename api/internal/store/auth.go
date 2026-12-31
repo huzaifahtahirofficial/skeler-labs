@@ -39,6 +39,7 @@ type User struct {
 	SubscriptionEndsAt *time.Time `json:"subscriptionEndsAt,omitempty"`
 	PhoneNumber        string     `json:"phoneNumber,omitempty"`
 	PhoneVerified      bool       `json:"phoneVerified"`
+	Country            string     `json:"country,omitempty"`
 	AvatarID           string     `json:"avatarId,omitempty"`
 	AvatarName         string     `json:"avatarName,omitempty"`
 	AvatarURL          string     `json:"avatarUrl,omitempty"`
@@ -97,6 +98,7 @@ const userColumns = `
     u.plan, u.plan_expires_at, u.last_login_at, u.email_verified_at, u.created_at,
     u.plan_tier, u.payment_status, u.subscription_ends_at,
     coalesce(u.phone_number, ''), u.is_phone_verified,
+    coalesce(u.country, ''),
     coalesce(u.avatar_id::text, ''),
     coalesce((select av.name from avatar_options av where av.id = u.avatar_id), ''),
     coalesce((select av.image_url from avatar_options av where av.id = u.avatar_id), '')`
@@ -106,7 +108,7 @@ func scanUser(row scanner) (User, error) {
 	err := row.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
 		&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
 		&u.PlanTier, &u.PaymentStatus, &u.SubscriptionEndsAt,
-		&u.PhoneNumber, &u.PhoneVerified,
+		&u.PhoneNumber, &u.PhoneVerified, &u.Country,
 		&u.AvatarID, &u.AvatarName, &u.AvatarURL)
 	return u, err
 }
@@ -349,7 +351,7 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, er
 	).Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status, &u.ClientID,
 		&u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
 		&u.PlanTier, &u.PaymentStatus, &u.SubscriptionEndsAt,
-		&u.PhoneNumber, &u.PhoneVerified,
+		&u.PhoneNumber, &u.PhoneVerified, &u.Country,
 		&u.AvatarID, &u.AvatarName, &u.AvatarURL, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, "", ErrNotFound
@@ -453,6 +455,22 @@ func (s *Store) UpdateHandle(ctx context.Context, userID, handle string) (User, 
 	return s.UserByID(ctx, userID)
 }
 
+// UpdateCountry stores the self-reported country shown on the country board.
+func (s *Store) UpdateCountry(ctx context.Context, userID, country string) (User, error) {
+	tag, err := s.pool.Exec(ctx, `
+		update users set country = $2, updated_at = now()
+		where id::text = $1`,
+		userID, country,
+	)
+	if err != nil {
+		return User{}, fmt.Errorf("update country: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return User{}, ErrNotFound
+	}
+	return s.UserByID(ctx, userID)
+}
+
 // SetUserAvatar points an account at an active library option. An empty id
 // clears the selection and falls back to the initials avatar.
 func (s *Store) SetUserAvatar(ctx context.Context, userID, avatarID string) (User, error) {
@@ -508,7 +526,7 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 		if err := rows.Scan(&u.ID, &u.Email, &u.Handle, &u.Role, &u.Status,
 			&u.ClientID, &u.Plan, &u.PlanExpiresAt, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt,
 			&u.PlanTier, &u.PaymentStatus, &u.SubscriptionEndsAt,
-			&u.PhoneNumber, &u.PhoneVerified,
+			&u.PhoneNumber, &u.PhoneVerified, &u.Country,
 			&u.AvatarID, &u.AvatarName, &u.AvatarURL,
 			&u.XP, &u.Solves, &u.Sessions, &u.Invites,
 		); err != nil {

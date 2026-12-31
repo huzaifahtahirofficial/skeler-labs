@@ -17,8 +17,35 @@
 
   const handleForm = document.querySelector("[data-handle-form]");
   const handleInput = document.querySelector("[data-handle-input]");
+  const countryInput = document.querySelector("[data-country-input]");
   const handleMsg = document.querySelector("[data-handle-msg]");
   const handleSubmit = document.querySelector("[data-handle-submit]");
+
+  const COUNTRY_CODES = ("AF AL DZ AS AD AO AI AQ AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BR BN BG BF BI KH CM CA CV KY CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT PR QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW").split(" ");
+
+  function fillCountries() {
+    if (!countryInput) return;
+    let names = [];
+    try {
+      const display = new Intl.DisplayNames(["en"], { type: "region" });
+      names = COUNTRY_CODES.map(function (code) {
+        const label = display.of(code);
+        return label && label !== code ? label : code;
+      }).filter(Boolean).sort(function (a, b) { return a.localeCompare(b); });
+    } catch (err) {
+      names = [];
+    }
+    const current = countryInput.value;
+    const unique = [];
+    names.forEach(function (name) {
+      if (unique.indexOf(name) === -1) unique.push(name);
+    });
+    if (current && unique.indexOf(current) === -1) unique.unshift(current);
+    countryInput.innerHTML = '<option value="">Not set</option>' + unique.map(function (name) {
+      return '<option value="' + S.escape(name) + '">' + S.escape(name) + "</option>";
+    }).join("");
+    countryInput.value = current;
+  }
 
   const passwordForm = document.querySelector("[data-password-form]");
   const currentEl = document.querySelector("[data-current-password]");
@@ -351,6 +378,16 @@
   function hydrateIdentity() {
     if (!user) return;
     handleInput.value = user.handle;
+    if (countryInput) {
+      countryInput.value = user.country || "";
+      if (countryInput.value !== (user.country || "")) {
+        const opt = document.createElement("option");
+        opt.value = user.country || "";
+        opt.textContent = user.country || "";
+        countryInput.appendChild(opt);
+        countryInput.value = user.country || "";
+      }
+    }
     document.querySelectorAll("[data-session-email]").forEach(function (el) {
       el.textContent = user.email;
     });
@@ -369,7 +406,8 @@
     profileData = p;
     const clearance = S.percent(p.solves, S.state.stats ? S.state.stats.total : 0);
     const orgChip = p.organization
-      ? '<a class="org-chip" href="/university-launcher" title="' +
+      ? '<a class="org-chip" href="' +
+          (p.organization.kind === "company" ? "/corporate-launcher" : "/university-launcher") + '" title="' +
           S.escape(p.organization.name) + ' workspace">' +
           S.icon(p.organization.kind === "company" ? "building" : "cap") +
           "<span>" + S.escape(p.organization.name) + "</span></a>"
@@ -473,12 +511,13 @@
       handleInput.focus();
       return;
     }
+    const country = countryInput ? countryInput.value : "";
     handleSubmit.disabled = true;
     setMsg(handleMsg, "", "");
     try {
       const data = await S.api("/api/auth/profile", {
         method: "PATCH",
-        body: JSON.stringify({ handle: value }),
+        body: JSON.stringify({ handle: value, country: country }),
       });
       user = data.user;
       S.updateUser(user);
@@ -489,10 +528,10 @@
       document.querySelectorAll("[data-agent-avatar], [data-agent-avatar-pill]").forEach(function (el) {
         el.innerHTML = S.avatar(data.user, el.hasAttribute("data-agent-avatar-pill") ? "sm" : "");
       });
-      setMsg(handleMsg, "Handle updated.", "ok");
-      S.toast("Handle updated.", "ok");
+      setMsg(handleMsg, "Profile updated.", "ok");
+      S.toast("Profile updated.", "ok");
     } catch (err) {
-      setMsg(handleMsg, err.message || "Could not update the handle.", "bad");
+      setMsg(handleMsg, err.message || "Could not update the profile.", "bad");
     } finally {
       handleSubmit.disabled = false;
     }
@@ -539,6 +578,7 @@
     });
   }
 
+  fillCountries();
   hydrateIdentity();
   renderMembership();
   renderEmailCard();

@@ -45,15 +45,6 @@
         "</a>" +
         '<div class="sidebar-scroll">' +
           agent +
-          '<nav class="nav-group" data-workspace-group aria-label="Workspace" hidden>' +
-            '<span class="nav-label" data-workspace-label>Workspace</span>' +
-            '<a class="nav-item" data-nav="university-launcher" data-workspace-launcher href="/university-launcher">' +
-              S.icon("building") + '<span data-workspace-launcher-label>University Launcher</span>' +
-            "</a>" +
-            '<a class="nav-item" data-nav="classes" data-workspace-batches href="/classes">' +
-              S.icon("users") + "<span>Batches</span>" +
-            "</a>" +
-          "</nav>" +
           '<nav class="nav-group" aria-label="Platform">' +
             '<span class="nav-label">Platform</span>' +
             '<a class="nav-item" data-nav="dashboard" href="/">' +
@@ -111,6 +102,17 @@
                 '<span class="nav-label">Administration</span>' + adminLink +
               "</nav>"
             : "") +
+          (guest
+            ? ""
+            : '<nav class="nav-group" aria-label="Organizations">' +
+                '<span class="nav-label">Organizations</span>' +
+                '<a class="nav-item" data-nav="corporate-launcher" href="/corporate-launcher">' +
+                  S.icon("building") + "<span>Corporate</span>" +
+                "</a>" +
+                '<a class="nav-item" data-nav="university-launcher" href="/university-launcher">' +
+                  S.icon("cap") + "<span>University</span>" +
+                "</a>" +
+              "</nav>") +
         "</div>" +
         '<div class="sidebar-foot">' +
           '<a class="sidebar-upgrade" data-upgrade-cta href="/upgrade">' +
@@ -334,40 +336,6 @@
     });
   }
 
-  // Organization navigation is derived, never stored: staff roles, enrolled
-  // email domains and batch rosters decide it. Regular learners keep the plain
-  // Platform sidebar; university and company accounts get their workspace group.
-  function workspaceInfo(user) {
-    const ws = user && user.workspace;
-    if (!ws) return null;
-    const org = ws.organization || null;
-    const staff = Boolean(ws.staffRole);
-    const hasOrg = Boolean(org);
-    const batches = Number(ws.batchCount) > 0;
-    if (!staff && !hasOrg && !batches) return null;
-    const kind = org && org.kind === "company" ? "company" : "university";
-    return {
-      label: org && org.name ? org.name : "Workspace",
-      launcher: staff || hasOrg,
-      batches: staff || hasOrg || batches,
-      launcherLabel: kind === "company" ? "Company Launcher" : "University Launcher",
-    };
-  }
-
-  function applyWorkspaceChrome(user) {
-    const info = workspaceInfo(user);
-    const group = document.querySelector("[data-workspace-group]");
-    if (!group) return;
-    group.hidden = !info;
-    if (!info) return;
-    setText("[data-workspace-label]", info.label);
-    setText("[data-workspace-launcher-label]", info.launcherLabel);
-    const launcher = group.querySelector("[data-workspace-launcher]");
-    if (launcher) launcher.hidden = !info.launcher;
-    const batches = group.querySelector("[data-workspace-batches]");
-    if (batches) batches.hidden = !info.batches;
-  }
-
   function applyHealth(health) {
     S.state.health = health;
     const ok = health && health.database === "up";
@@ -410,7 +378,6 @@
             S.state.user = merged;
             applyPlanChrome(merged);
             applyVerifyChrome(merged);
-            applyWorkspaceChrome(merged);
           }
         } catch (err) {
           /* the cached session stays authoritative while the API is unreachable */
@@ -856,7 +823,6 @@
     wireCookieSettings();
     applyPlanChrome(user);
     applyVerifyChrome(guest ? null : user);
-    applyWorkspaceChrome(guest ? null : user);
     S.icons(document);
 
     document.addEventListener("skeler:progress", function () {

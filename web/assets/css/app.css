@@ -1941,6 +1941,17 @@ kbd {
 .is-solved .lab-art { background: radial-gradient(240px 150px at 78% 32%, rgba(255, 255, 255, 0.1), transparent 68%), linear-gradient(145deg, #1a1417, #0e0b0c); }
 
 /* ----------------------------------------------------------------- bottom */
+.lb-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.lb-scope + .bottom-grid { margin-top: 12px; }
+
 .bottom-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);

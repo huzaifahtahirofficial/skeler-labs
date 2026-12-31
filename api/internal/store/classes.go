@@ -776,6 +776,15 @@ func (s *Store) ClassDashboard(ctx context.Context, userID, clientID string, pla
 		return ClassDashboard{}, err
 	}
 	out.Enrolled = enrolled
+	if out.Organization == nil {
+		org, err := s.OrganizationForClient(ctx, clientID)
+		if err != nil {
+			return ClassDashboard{}, err
+		}
+		if org != nil {
+			out.Organization = org
+		}
+	}
 	return out, nil
 }
 

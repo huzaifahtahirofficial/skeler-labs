@@ -1,14 +1,21 @@
 /* ==========================================================================
    Skeler Labs — university-launcher.js
-   Workspace launcher for university staff and students: batches,
+   Workspace launcher shared by the University and Corporate tabs: batches,
    content library, workspace leaderboard, lab catalog, staff and reporting.
-   Every number comes from validated solves through /api/classes.
+   Without a matching workspace it shows that program's public rankings and
+   the seat request form. Every number is validated solves.
    ========================================================================== */
 (function () {
   "use strict";
 
   const S = window.Skeler;
-  S.mountShell("university-launcher");
+  const pageEl = document.getElementById("page");
+  const LAUNCHER_KIND = pageEl && pageEl.getAttribute("data-wsl-kind") === "company" ? "company" : "university";
+  const LAUNCHER_NAV = LAUNCHER_KIND === "company" ? "corporate-launcher" : "university-launcher";
+  const LAUNCHER_LABEL = LAUNCHER_KIND === "company" ? "Corporate" : "University";
+  const ORG_WORD = LAUNCHER_KIND === "company" ? "company" : "university";
+  const ORG_WORD_CAP = LAUNCHER_KIND === "company" ? "Company" : "University";
+  S.mountShell(LAUNCHER_NAV, { public: true });
 
   const root = document.querySelector("[data-wsl-root]");
   if (!root) return;
@@ -20,14 +27,18 @@
     ["medium", "Medium"],
     ["hard", "Hard"],
   ];
-  const STAFF_VIEWS = ["overview", "spaces", "library", "leaderboard", "explore", "manage", "reporting"];
-  const BASE_VIEWS = ["overview", "spaces", "library", "leaderboard", "explore"];
+  const STAFF_VIEWS = ["overview", "spaces", "library", "leaderboard", "explore", "rankings", "manage", "reporting"];
+  const BASE_VIEWS = ["overview", "spaces", "library", "leaderboard", "explore", "rankings"];
   const SPACE_TABS = ["overview", "students", "labs", "leaderboard", "activity", "settings"];
 
   const state = {
     dash: null,
     dashLoading: true,
     dashError: "",
+    boards: null,
+    boardsLoading: false,
+    boardsError: "",
+    rankQuery: "",
     board: null,
     boardLoading: false,
     boardError: "",
@@ -105,7 +116,7 @@
   }
 
   function roleLabel(role) {
-    if (role === "admin") return "University admin";
+    if (role === "admin") return LAUNCHER_KIND === "company" ? "Company admin" : "University admin";
     if (role === "platform") return "Platform admin";
     if (role === "teacher") return "Teacher";
     return "Student";
@@ -238,18 +249,25 @@
     return Boolean(state.dash && state.dash.staff);
   }
 
+  function workspaceKind() {
+    const dash = state.dash || {};
+    return (dash.organization && dash.organization.kind) || (dash.staff && dash.staff.orgKind) || "";
+  }
+
   function hasWorkspace() {
     const dash = state.dash || {};
-    if (isStaff()) return true;
-    if (dash.organization) return true;
-    return (dash.enrolled || []).length > 0;
+    const kind = workspaceKind();
+    if (!kind) return Boolean(dash.platformAdmin) || (dash.enrolled || []).length > 0;
+    return kind === LAUNCHER_KIND;
   }
 
   function orgName() {
     const dash = state.dash || {};
     if (dash.organization && dash.organization.name) return dash.organization.name;
     if (dash.staff && dash.staff.orgName) return dash.staff.orgName;
-    return "Platform workspace";
+    const enrolled = dash.enrolled || [];
+    if (enrolled.length && enrolled[0].orgName) return enrolled[0].orgName;
+    return "No " + ORG_WORD + " workspace yet";
   }
 
   function orgKindLabel() {
@@ -382,6 +400,8 @@
         return "Leaderboard";
       case "explore":
         return "Explore";
+      case "rankings":
+        return LAUNCHER_LABEL + " rankings";
       case "manage":
         return "Manage";
       case "reporting":
@@ -392,19 +412,28 @@
   }
 
   function railHTML() {
-    const list = spaces();
-    const staffMode = isStaff();
-    const activeKey = state.view === "space" ? "spaces" : state.view;
-    const navDefs = [
-      { key: "overview", icon: "grid", label: "Overview" },
-      { key: "spaces", icon: "layers", label: "Batches", tag: "new" },
-      { key: "library", icon: "book", label: "Content library", tag: "new" },
-      { key: "leaderboard", icon: "trophy", label: "Leaderboard" },
-      { key: "explore", icon: "target", label: "Explore" },
-    ];
-    if (staffMode) {
-      navDefs.push({ key: "manage", icon: "shield", label: "Manage" });
-      navDefs.push({ key: "reporting", icon: "activity", label: "Reporting" });
+    const workspace = hasWorkspace();
+    const list = workspace ? spaces() : [];
+    const staffMode = workspace && isStaff();
+    const signedIn = Boolean(S.session());
+    const currentView = workspace ? state.view : "rankings";
+    const activeKey = currentView === "space" ? "spaces" : currentView;
+    let navDefs;
+    if (workspace) {
+      navDefs = [
+        { key: "overview", icon: "grid", label: "Overview" },
+        { key: "spaces", icon: "layers", label: "Batches", tag: "new" },
+        { key: "library", icon: "book", label: "Content library", tag: "new" },
+        { key: "leaderboard", icon: "trophy", label: "Leaderboard" },
+        { key: "explore", icon: "target", label: "Explore" },
+        { key: "rankings", icon: "globe", label: LAUNCHER_LABEL + " rankings" },
+      ];
+      if (staffMode) {
+        navDefs.push({ key: "manage", icon: "shield", label: "Manage" });
+        navDefs.push({ key: "reporting", icon: "activity", label: "Reporting" });
+      }
+    } else {
+      navDefs = [{ key: "rankings", icon: "globe", label: LAUNCHER_LABEL + " rankings" }];
     }
     const nav = navDefs.map(function (item) {
       const on = activeKey === item.key;
@@ -434,78 +463,72 @@
           "</a>"
         );
       }).join("");
-    } else {
+    } else if (workspace) {
       spaceItems = '<span class="wsl-rail-empty">' + (staffMode ? "No batches yet" : "No batches joined") + "</span>";
     }
 
     let railAction = "";
-    if (staffMode && canCreateSpace()) {
+    if (workspace && staffMode && canCreateSpace()) {
       railAction =
         '<button class="wsl-rail-btn" type="button" data-act="new-space">' +
           '<span aria-hidden="true">+</span> New batch' +
         "</button>";
-    } else if (!staffMode) {
+    } else if (!staffMode && signedIn) {
       railAction =
         '<button class="wsl-rail-btn" type="button" data-act="join-space">' +
           '<span aria-hidden="true">+</span> Join with code' +
         "</button>";
     }
 
-    return (
-      '<aside class="wsl-rail" aria-label="Workspace">' +
-        '<div class="wsl-org">' +
-          '<span class="wsl-org-mark">' + S.icon("building") + "</span>" +
-          '<span class="wsl-org-text">' +
-            "<strong>" + text(orgName()) + "</strong>" +
-            "<span>" + text(orgKindLabel() + " · " + myRoleLabel()) + "</span>" +
-          "</span>" +
-        "</div>" +
-        '<nav class="wsl-nav" aria-label="Workspace views">' +
-          '<span class="wsl-nav-label">Workspace</span>' +
-          nav +
-        "</nav>" +
-        '<div class="wsl-group">' +
+    const spaceGroup = workspace
+      ? '<div class="wsl-group">' +
           '<span class="wsl-nav-label">Batches <b>' + list.length + "</b></span>" +
           '<div class="wsl-spaces">' + spaceItems + "</div>" +
           railAction +
+        "</div>"
+      : "";
+
+    const foot = workspace
+      ? '<a class="wsl-rail-link" href="/classes">' + S.icon("layers") + "<span>All batches</span></a>" +
+        '<a class="wsl-rail-link" href="/leaderboard">' + S.icon("trophy") + "<span>Global leaderboard</span></a>" +
+        '<a class="wsl-rail-link" href="/universities">' + S.icon("globe") + "<span>Public rankings</span></a>"
+      : '<a class="wsl-rail-link" href="/leaderboard">' + S.icon("trophy") + "<span>Global leaderboard</span></a>" +
+        '<a class="wsl-rail-link" href="/labs">' + S.icon("layers") + "<span>Browse labs</span></a>";
+
+    return (
+      '<aside class="wsl-rail" aria-label="' + text(LAUNCHER_LABEL) + '">' +
+        '<div class="wsl-org">' +
+          '<span class="wsl-org-mark">' + S.icon(LAUNCHER_KIND === "company" ? "building" : "cap") + "</span>" +
+          '<span class="wsl-org-text">' +
+            "<strong>" + text(LAUNCHER_LABEL) + "</strong>" +
+            "<span>" + text(workspace ? orgName() + " · " + myRoleLabel() : "Seat program") + "</span>" +
+          "</span>" +
         "</div>" +
-        '<div class="wsl-rail-foot">' +
-          '<a class="wsl-rail-link" href="/classes">' + S.icon("layers") + "<span>All batches</span></a>" +
-          '<a class="wsl-rail-link" href="/universities">' + S.icon("trophy") + "<span>Public rankings</span></a>" +
-        "</div>" +
+        '<nav class="wsl-nav" aria-label="' + text(LAUNCHER_LABEL) + ' views">' +
+          '<span class="wsl-nav-label">' + (workspace ? "Workspace" : "Public") + "</span>" +
+          nav +
+        "</nav>" +
+        spaceGroup +
+        '<div class="wsl-rail-foot">' + foot + "</div>" +
       "</aside>"
     );
   }
 
   function topBarHTML() {
+    const workspace = hasWorkspace();
     return (
       '<header class="wsl-top">' +
         '<div class="wsl-top-title">' +
-          '<div class="eyebrow">' + text(orgName()) + ' <span class="slash">/</span> ' + text(myRoleLabel()) + "</div>" +
+          '<div class="eyebrow">' + text(LAUNCHER_LABEL) + ' <span class="slash">/</span> ' +
+            text(workspace ? orgName() : "Public board") + "</div>" +
           "<h1>" + text(viewTitle()) + "</h1>" +
         "</div>" +
-        '<div class="wsl-top-right">' + rankChipHTML() + "</div>" +
+        (workspace ? '<div class="wsl-top-right">' + rankChipHTML() + "</div>" : "") +
       "</header>"
     );
   }
 
   /* ----------------------------------------------------------------- render */
-
-  function viewNoWorkspace() {
-    return (
-      '<div class="cls-empty">' +
-        S.icon("cap") +
-        "<strong>No workspace yet</strong>" +
-        "<span>A workspace appears automatically for university and company accounts on an enrolled domain, or when a teacher adds you to a batch.</span>" +
-        '<div class="cls-panel-actions">' +
-          '<button class="btn btn-primary btn-sm" type="button" data-act="join-space">' +
-            S.icon("key") + "Join with code</button>" +
-          '<a class="btn btn-sm" href="/universities">Universities &amp; companies</a>' +
-          '<a class="btn btn-sm" href="/labs">Browse labs</a>' +
-        "</div>" +
-      "</div>"
-    );
-  }
 
   function render() {
     if (state.dashLoading && !state.dash) {
@@ -517,12 +540,8 @@
       S.icons(root);
       return;
     }
-    if (!hasWorkspace()) {
-      root.innerHTML = viewNoWorkspace();
-      S.icons(root);
-      return;
-    }
-    const view = state.view;
+    const workspace = hasWorkspace();
+    const view = workspace ? state.view : "rankings";
     let main = "";
     switch (view) {
       case "spaces":
@@ -539,6 +558,9 @@
         break;
       case "explore":
         main = viewExplore();
+        break;
+      case "rankings":
+        main = viewRankings();
         break;
       case "manage":
         main = isStaff() ? viewManage() : viewOverview();
@@ -574,21 +596,29 @@
   }
 
   function needsCatalog() {
+    if (!hasWorkspace()) return false;
     return state.view === "explore" || (state.view === "space" && isStaff() && state.detailTab === "labs");
   }
 
   function needsDetails() {
-    return isStaff() && (state.view === "library" || state.view === "reporting");
+    return hasWorkspace() && isStaff() && (state.view === "library" || state.view === "reporting");
   }
 
   function syncLoads() {
     if (!state.dash) return;
+    if (!hasWorkspace()) {
+      if (!state.boards && !state.boardsLoading && !state.boardsError) loadBoards();
+      return;
+    }
     if (needsCatalog() && !state.catalog && !state.catalogLoading && !state.catalogError) {
       ensureCatalog();
     }
     if (needsDetails()) ensureDetails();
     if (state.view === "leaderboard" && !state.board && !state.boardLoading && !state.boardError) {
       loadLeaderboard();
+    }
+    if (state.view === "rankings" && !state.boards && !state.boardsLoading && !state.boardsError) {
+      loadBoards();
     }
   }
 
@@ -628,7 +658,7 @@
     } else if (dash.staff && dash.staff.role === "admin") {
       desc = "Every batch, roster and solve in your organization, validated automatically from solved labs.";
     } else if (dash.platformAdmin && !dash.staff) {
-      desc = "Every university batch on the platform, validated automatically from solved labs.";
+      desc = "Every batch on the platform, validated automatically from solved labs.";
     } else {
       desc = "Your batches, rosters and solves, validated automatically from solved labs.";
     }
@@ -807,7 +837,7 @@
       '<div class="card cls-join">' +
         "<div>" +
           "<strong>Join with a code</strong>" +
-          "<span>Signed in on a university email? Enter the code your teacher shared.</span>" +
+          "<span>Signed in on a " + ORG_WORD + " email? Enter the code your teacher shared.</span>" +
         "</div>" +
         '<form class="cls-join-form" data-join-form novalidate>' +
           '<label class="search-input"><span data-icon="key"></span>' +
@@ -823,7 +853,7 @@
         emptyBlock(
           "cap",
           "No batches joined",
-          "Enter the join code from your teacher to join a university batch. Your progress validates automatically from solved labs."
+          "Enter the join code from your teacher to join a " + ORG_WORD + " batch. Your progress validates automatically from solved labs."
         )
       );
     }
@@ -1235,7 +1265,7 @@
                 S.icon("copy") + "Copy</button>"
             : "") +
           '<button class="btn btn-sm" type="button" data-act="rotate-code" data-id="' + text(c.id) + '">New code</button>' +
-          '<span class="cls-meta">Students on the ' + text(c.orgName || "university") + " domain can enter this code to join.</span>" +
+          '<span class="cls-meta">Students on the ' + text(c.orgName || ORG_WORD) + " domain can enter this code to join.</span>" +
         "</div>" +
         statsStrip([
           { label: "Students", value: S.formatCount(c.memberCount) },
@@ -1283,18 +1313,18 @@
         }).join("")
       : '<tr><td colspan="7">' +
           '<div class="cls-empty cls-empty-sm">' + S.icon("users") +
-            "<strong>No students yet</strong><span>Add a university email above or share the join code with the cohort.</span>" +
+            "<strong>No students yet</strong><span>Add a " + ORG_WORD + " email above or share the join code with the cohort.</span>" +
           "</div></td></tr>";
 
     let accountsBlock = "";
     if (accountsFor) {
       let inner = "";
       if (state.accountsLoading) {
-        inner = '<div class="cls-muted cls-accounts-note">Searching university accounts…</div>';
+        inner = '<div class="cls-muted cls-accounts-note">Searching ' + ORG_WORD + ' accounts…</div>';
       } else if (state.accountError) {
         inner = '<div class="cls-muted cls-accounts-note">' + text(state.accountError) + "</div>";
       } else if (!state.accounts.length) {
-        inner = '<div class="cls-muted cls-accounts-note">No active accounts matched on this university\'s domains.</div>';
+        inner = '<div class="cls-muted cls-accounts-note">No active accounts matched on this ' + ORG_WORD + "'s domains.</div>";
       } else {
         inner = state.accounts.map(function (a) {
           return (
@@ -1309,8 +1339,8 @@
       }
       accountsBlock =
         '<div class="cls-accounts">' +
-          '<div class="cls-accounts-head"><strong>University accounts</strong>' +
-            "<span>" + state.accounts.length + " matched on " + text(c.orgName || "the university") + " domains</span></div>" +
+          '<div class="cls-accounts-head"><strong>' + ORG_WORD_CAP + ' accounts</strong>' +
+            "<span>" + state.accounts.length + " matched on " + text(c.orgName || ("the " + ORG_WORD)) + " domains</span></div>" +
           inner +
         "</div>";
     }
@@ -1319,12 +1349,12 @@
       '<div class="cls-tab-body">' +
         '<div class="cls-toolbar">' +
           '<form class="cls-inline-form" data-member-form novalidate>' +
-            '<label class="field cls-grow"><span class="field-label">Add student by university email</span>' +
-              '<input name="email" type="email" maxlength="200" placeholder="student@university.edu" autocomplete="off" required></label>' +
+            '<label class="field cls-grow"><span class="field-label">Add student by ' + ORG_WORD + ' email</span>' +
+              '<input name="email" type="email" maxlength="200" placeholder="' + (LAUNCHER_KIND === "company" ? "name@company.com" : "student@university.edu") + '" autocomplete="off" required></label>' +
             '<button class="btn btn-primary" type="submit">Add to batch</button>' +
           "</form>" +
           '<form class="cls-inline-form" data-account-form novalidate>' +
-            '<label class="field cls-grow"><span class="field-label">Search university accounts</span>' +
+            '<label class="field cls-grow"><span class="field-label">Search ' + ORG_WORD + ' accounts</span>' +
               '<input name="q" type="search" maxlength="80" minlength="2" placeholder="Email or handle" autocomplete="off" ' +
                 'data-account-input value="' + text(state.accountsQuery) + '"></label>' +
             '<button class="btn" type="submit">Search</button>' +
@@ -1842,6 +1872,259 @@
     );
   }
 
+  /* --------------------------------------------------------------- rankings */
+
+  function boardRows() {
+    const boards = state.boards || {};
+    return LAUNCHER_KIND === "company" ? (boards.companies || []) : (boards.universities || []);
+  }
+
+  function boardTotals() {
+    const boards = state.boards || {};
+    const all = (boards.universities || []).concat(boards.companies || []);
+    let members = 0;
+    let respects = 0;
+    all.forEach(function (item) {
+      members += num(item.members);
+      respects += num(item.respects);
+    });
+    return { orgs: all.length, members: members, respects: respects };
+  }
+
+  function visibleRankOrgs() {
+    const q = String(state.rankQuery || "").trim().toLowerCase();
+    const items = boardRows();
+    if (!q) return items;
+    return items.filter(function (item) {
+      return (item.name || "").toLowerCase().indexOf(q) !== -1 ||
+        (item.country || "").toLowerCase().indexOf(q) !== -1;
+    });
+  }
+
+  function clipText(value, max) {
+    const str = String(value || "");
+    return str.length > max ? str.slice(0, max - 1).trimEnd() + "…" : str;
+  }
+
+  function rankGlyph(item) {
+    if (item.logoUrl) {
+      return '<img class="uni-logo" src="' + text(item.logoUrl) + '" alt="" loading="lazy" decoding="async">';
+    }
+    const name = item.kind === "company" ? "building" : "cap";
+    return '<span class="uni-glyph" aria-hidden="true">' + S.icon(name) + "</span>";
+  }
+
+  function rankOrgCell(item) {
+    const kindLabel = item.kind === "company" ? "Company" : "University";
+    const sub = item.about ? clipText(item.about, 72) : kindLabel;
+    const name = item.websiteUrl
+      ? '<a href="' + text(item.websiteUrl) + '" target="_blank" rel="noopener noreferrer">' + text(item.name) + "</a>"
+      : text(item.name);
+    return (
+      '<div class="uni-org">' + rankGlyph(item) +
+        '<div class="uni-org-name"><strong>' + name + "</strong><span>" + text(sub) + "</span></div>" +
+      "</div>"
+    );
+  }
+
+  function rankEmptyRow(icon, title, hint, action) {
+    return (
+      '<tr><td colspan="5"><div class="uni-inline-empty">' +
+        S.icon(icon) +
+        "<strong>" + text(title) + "</strong>" +
+        "<span>" + hint + "</span>" +
+        (action || "") +
+      "</div></td></tr>"
+    );
+  }
+
+  function rankingsBodyHTML() {
+    const all = boardRows();
+    const rows = visibleRankOrgs();
+    if (!rows.length) {
+      if (all.length) {
+        return rankEmptyRow("search", "No match", "Try another name or country.");
+      }
+      const emptyTitle = LAUNCHER_KIND === "company" ? "No corporate seat programs yet" : "No university seat programs yet";
+      const emptyHint = LAUNCHER_KIND === "company"
+        ? "Companies appear here once their email domain is activated."
+        : "Universities appear here once their email domain is activated.";
+      return rankEmptyRow(
+        LAUNCHER_KIND === "company" ? "building" : "cap",
+        emptyTitle,
+        text(emptyHint),
+        '<button class="btn btn-sm" type="button" data-act="request-seats">Request seats</button>'
+      );
+    }
+    return rows.map(function (item, index) {
+      const country = item.country ? text(item.country) : '<span class="uni-muted">—</span>';
+      return (
+        "<tr>" +
+          '<td class="uni-rank">' + (index + 1) + "</td>" +
+          "<td>" + rankOrgCell(item) + "</td>" +
+          '<td class="uni-hide-sm">' + country + "</td>" +
+          '<td class="uni-num-col"><span class="uni-metric">' + S.formatCount(item.members) + "</span></td>" +
+          '<td class="uni-num-col"><span class="uni-metric">' + S.formatCount(item.respects) + "</span></td>" +
+        "</tr>"
+      );
+    }).join("");
+  }
+
+  function updateRankings() {
+    const body = root.querySelector("[data-wsl-rank-body]");
+    if (body) body.innerHTML = rankingsBodyHTML();
+    const count = root.querySelector("[data-wsl-rank-count]");
+    if (count) count.textContent = String(visibleRankOrgs().length);
+  }
+
+  function viewRankings() {
+    if (!state.boards) {
+      if (state.boardsError) return errorCard("Rankings could not load", state.boardsError, "retry-boards");
+      return skeletonCard(320);
+    }
+    const company = LAUNCHER_KIND === "company";
+    const totals = boardTotals();
+    const count = visibleRankOrgs().length;
+    const intro = company
+      ? "Buy a block of seats for a team, register your work email domains, and every account on those domains is grouped under your company — existing or new. No invite links, no roster exports, no separate logins to administer."
+      : "Buy a block of seats for a term, register your email domains, and every account on those domains is grouped under your university — students, faculty and staff, existing or new. No invite links, no roster exports, no separate logins to administer.";
+    const applyCopy = company
+      ? "Tell us the company, the email domain and roughly how many seats you need. We confirm the term price, activate the domain, and your board starts filling with the accounts already on it."
+      : "Tell us the organization, the email domain and roughly how many seats you need. We confirm the term price, activate the domain, and your board starts filling with the accounts already on it.";
+
+    const actions = S.session()
+      ? '<div class="cls-panel-actions">' +
+          '<button class="btn btn-sm" type="button" data-act="join-space">' + S.icon("key") + "Join with code</button>" +
+          '<button class="btn btn-primary btn-sm" type="button" data-act="request-seats">Request seats' + S.icon("arrowRight") + "</button>" +
+        "</div>"
+      : '<div class="cls-panel-actions">' +
+          '<a class="btn btn-primary btn-sm" href="/login?next=' +
+            text(encodeURIComponent(window.location.pathname)) + '">Sign in to request seats</a>' +
+        "</div>";
+
+    const head =
+      '<section class="card wsl-lb-head">' +
+        '<div class="wsl-lb-head-top">' +
+          "<div>" +
+            '<div class="eyebrow">' + text(LAUNCHER_LABEL) + ' <span class="slash">/</span> Seat program</div>' +
+            "<h2>" + text(company ? "Corporate board" : "University board") + "</h2>" +
+            '<p class="cls-sub">' + text(intro) + "</p>" +
+          "</div>" +
+          actions +
+        "</div>" +
+      "</section>";
+
+    const rail =
+      '<div class="uni-rail" role="group" aria-label="Program totals">' +
+        '<div class="uni-rail-item"><strong>' + S.formatCount(totals.orgs) + "</strong><span>Organizations</span></div>" +
+        '<div class="uni-rail-item"><strong>' + S.formatCount(totals.members) + "</strong><span>Accounts attributed</span></div>" +
+        '<div class="uni-rail-item"><strong>' + S.formatCount(totals.respects) + "</strong><span>Respects earned</span></div>" +
+      "</div>";
+
+    const board =
+      '<div class="card uni-board">' +
+        '<div class="card-head">' +
+          "<h2>" + (company ? "Corporate ranking" : "University ranking") + "</h2>" +
+          '<span><b data-wsl-rank-count>' + count + "</b> listed</span>" +
+        "</div>" +
+        '<div class="uni-toolbar">' +
+          '<label class="search-input">' + S.icon("search") +
+            '<input type="search" placeholder="Search organization or country" autocomplete="off" ' +
+              'aria-label="Search organizations" data-wsl-rank-q value="' + text(state.rankQuery) + '">' +
+          "</label>" +
+        "</div>" +
+        '<div class="table-wrap"><table class="uni-table">' +
+          "<thead><tr>" +
+            '<th class="uni-rank-col">#</th>' +
+            "<th>" + (company ? "Company" : "University") + "</th>" +
+            '<th class="uni-hide-sm">Country</th>' +
+            '<th class="uni-num-col">Members</th>' +
+            '<th class="uni-num-col">Respects</th>' +
+          "</tr></thead>" +
+          '<tbody data-wsl-rank-body>' + rankingsBodyHTML() + "</tbody>" +
+        "</table></div>" +
+      "</div>";
+
+    const how =
+      '<div class="manual-grid">' +
+        '<article class="card manual-card">' +
+          '<h3>' + S.icon("star") + "Seats are the billing unit</h3>" +
+          "<p>You buy a block of seats for a term. A seat is not a shared login: every person keeps their own account, progress, streak and rank, so nothing has to be reset between cohorts.</p>" +
+        "</article>" +
+        '<article class="card manual-card">' +
+          '<h3>' + S.icon("globe") + "Your domain is the roster</h3>" +
+          "<p>Give us the domains your organization uses. Attribution is a database join against the email domain, so existing accounts attach the moment the domain goes live and every new sign-up lands in the right group automatically.</p>" +
+        "</article>" +
+        '<article class="card manual-card">' +
+          '<h3>' + S.icon("activity") + "The board maintains itself</h3>" +
+          "<p>Member counts and respects are derived from real solves, not copied into a spreadsheet. When someone graduates or leaves, the numbers follow their account with no manual cleanup.</p>" +
+        "</article>" +
+        '<article class="card manual-card">' +
+          '<h3>' + S.icon("users") + "Batches with validated progress</h3>" +
+          "<p>" + text(ORG_WORD_CAP) + " admins grant the teacher attribute to accounts on their domains. Teachers create batches, attach labs and watch a live dashboard where each student's progress is validated automatically from solved labs — no manual marking. <a href=\"/classes\">Open batch progress</a>.</p>" +
+        "</article>" +
+      "</div>";
+
+    const form =
+      '<section class="uni-apply" data-wsl-apply>' +
+        '<div class="uni-apply-copy">' +
+          '<div class="eyebrow">Request <span class="slash">/</span> Seat program</div>' +
+          "<h2>" + (company ? "Open a corporate seat program" : "Open a university seat program") + "</h2>" +
+          '<p class="page-sub">' + text(applyCopy) + "</p>" +
+          '<ul class="uni-checklist">' +
+            '<li>' + S.icon("check") + "Existing accounts on the domain attach on activation</li>" +
+            '<li>' + S.icon("check") + "New sign-ups are grouped automatically</li>" +
+            '<li>' + S.icon("check") + "Members keep their own XP, streaks and rank</li>" +
+            '<li>' + S.icon("check") + "One invoice per seat, per term</li>" +
+          "</ul>" +
+          '<p class="uni-note">Need SSO, SCIM provisioning or a private instance? That is our enterprise track — say so in the message and we will route the request there.</p>' +
+        "</div>" +
+        '<form class="card uni-form" data-wsl-apply-form novalidate>' +
+          '<div class="field">' +
+            '<label class="field-label" for="wsl-apply-name">Organization name</label>' +
+            '<input id="wsl-apply-name" name="name" type="text" maxlength="120" required ' +
+              'placeholder="' + (company ? "Acme Security" : "National University of Sciences") + '" autocomplete="organization">' +
+          "</div>" +
+          '<div class="field">' +
+            '<label class="field-label" for="wsl-apply-domain">Email domain</label>' +
+            '<input id="wsl-apply-domain" name="domain" type="text" maxlength="120" required ' +
+              'placeholder="' + (company ? "company.com" : "university.edu") + '" autocomplete="off" spellcheck="false">' +
+            '<span class="field-help">Accounts already registered with this domain join immediately. Public email providers cannot be enrolled.</span>' +
+          "</div>" +
+          '<div class="field">' +
+            '<label class="field-label" for="wsl-apply-seats">Seats</label>' +
+            '<input id="wsl-apply-seats" name="seats" type="number" min="1" max="100000" step="1" required placeholder="100" inputmode="numeric">' +
+          "</div>" +
+          '<div class="field">' +
+            '<label class="field-label" for="wsl-apply-country">Country <span class="field-opt">optional</span></label>' +
+            '<input id="wsl-apply-country" name="country" type="text" maxlength="80" placeholder="Pakistan" autocomplete="country-name">' +
+          "</div>" +
+          '<div class="field">' +
+            '<label class="field-label" for="wsl-apply-contact">Contact name <span class="field-opt">optional</span></label>' +
+            '<input id="wsl-apply-contact" name="contactName" type="text" maxlength="120" placeholder="Program lead" autocomplete="name">' +
+          "</div>" +
+          '<div class="field span-2">' +
+            '<label class="field-label" for="wsl-apply-email">Contact email</label>' +
+            '<input id="wsl-apply-email" name="contactEmail" type="email" maxlength="200" required ' +
+              'placeholder="' + (company ? "you@company.com" : "you@university.edu") + '" autocomplete="email">' +
+            '<span class="field-help">Seat quotes and activation go to this address.</span>' +
+          "</div>" +
+          '<div class="field span-2">' +
+            '<label class="field-label" for="wsl-apply-message">Anything we should know? <span class="field-opt">optional</span></label>' +
+            '<textarea id="wsl-apply-message" name="message" maxlength="1500" rows="4" ' +
+              'placeholder="Cohort size, term dates, procurement requirements, SSO…"></textarea>' +
+          "</div>" +
+          '<div class="uni-form-foot span-2">' +
+            '<button class="btn btn-primary" type="submit" data-wsl-apply-submit>Send seat request' + S.icon("arrowRight") + "</button>" +
+            '<span class="form-hint">We reply by email. No payment is taken on this form.</span>' +
+          "</div>" +
+          '<div class="form-msg span-2" data-wsl-apply-msg role="alert" aria-live="polite"></div>' +
+        "</form>" +
+      "</section>";
+
+    return '<div class="wsl-stack">' + head + rail + board + how + form + "</div>";
+  }
+
   /* ---------------------------------------------------------------- explore */
 
   function diffOptions(current) {
@@ -1977,8 +2260,8 @@
       parts.push(
         '<div class="card"><p class="cls-sub wsl-pad-note">' +
           (staff
-            ? "Teacher access and staff are managed by your university admin. You can manage students, labs and join codes inside each batch."
-            : "Platform admin view: join codes and batches across every organization. Organization staff are managed per university.") +
+            ? "Teacher access and staff are managed by your " + ORG_WORD + " admin. You can manage students, labs and join codes inside each batch."
+            : "Platform admin view: join codes and batches across every organization. Organization staff are managed per " + ORG_WORD + ".") +
         "</p></div>"
       );
     }
@@ -1986,7 +2269,7 @@
       "Workspace / Manage",
       "Manage",
       "",
-      "Staff access, join codes and the university account directory."
+      "Staff access, join codes and the " + ORG_WORD + " account directory."
     );
     return head + '<div class="cls-stack">' + parts.join("") + "</div>";
   }
@@ -2012,7 +2295,7 @@
       '<section class="card cls-panel">' +
         '<div class="cls-panel-head">' +
           "<div>" +
-            '<div class="eyebrow">Access <span class="slash">/</span> University admin</div>' +
+            '<div class="eyebrow">Access <span class="slash">/</span> ' + text(LAUNCHER_LABEL) + ' admin</div>' +
             "<h2>Teachers and admins</h2>" +
             '<p class="cls-sub">Grant the teacher attribute to another account on your organization\'s email domains. ' +
               "Teachers create and manage their own batches; only you and the platform team change staff.</p>" +
@@ -2022,8 +2305,8 @@
           (rows || emptyBlock("users", "No staff yet", "Grant teacher access to an account below.")) +
         "</div>" +
         '<form class="cls-grant" data-grant-form novalidate>' +
-          '<label class="field cls-grow"><span class="field-label">University email</span>' +
-            '<input name="email" type="email" maxlength="200" placeholder="name@university.edu" autocomplete="off" required></label>' +
+          '<label class="field cls-grow"><span class="field-label">' + text(ORG_WORD_CAP) + ' email</span>' +
+            '<input name="email" type="email" maxlength="200" placeholder="' + (LAUNCHER_KIND === "company" ? "name@company.com" : "name@university.edu") + '" autocomplete="off" required></label>' +
           '<button class="btn btn-primary" type="submit">Grant teacher access</button>' +
         "</form>" +
         '<div class="form-msg cls-grant-msg" data-grant-msg role="alert" aria-live="polite"></div>' +
@@ -2063,7 +2346,7 @@
           "<div>" +
             '<div class="eyebrow">Access <span class="slash">/</span> Join codes</div>' +
             "<h2>Join codes</h2>" +
-            '<p class="cls-sub">Students on your university\'s domains enter a code to join a batch. ' +
+            '<p class="cls-sub">Students on your ' + ORG_WORD + '\'s domains enter a code to join a batch. ' +
               "Rotating a code stops the old one immediately.</p>" +
           "</div>" +
         "</div>" +
@@ -2081,13 +2364,13 @@
     const results = state.accounts;
     let inner = "";
     if (state.accountsLoading) {
-      inner = '<div class="cls-muted cls-accounts-note">Searching university accounts…</div>';
+      inner = '<div class="cls-muted cls-accounts-note">Searching ' + ORG_WORD + ' accounts…</div>';
     } else if (state.accountError) {
       inner = '<div class="cls-muted cls-accounts-note">' + text(state.accountError) + "</div>";
     } else if (!state.accountsQuery) {
-      inner = '<div class="cls-muted cls-accounts-note">Search by email or handle to find students and teachers on your university\'s domains.</div>';
+      inner = '<div class="cls-muted cls-accounts-note">Search by email or handle to find students and teachers on your ' + ORG_WORD + '\'s domains.</div>';
     } else if (!results.length) {
-      inner = '<div class="cls-muted cls-accounts-note">No active accounts matched on this university\'s domains.</div>';
+      inner = '<div class="cls-muted cls-accounts-note">No active accounts matched on this ' + ORG_WORD + '\'s domains.</div>';
     } else {
       inner = results.map(function (a) {
         return (
@@ -2108,8 +2391,8 @@
         '<div class="cls-panel-head">' +
           "<div>" +
             '<div class="eyebrow">Directory <span class="slash">/</span> Accounts</div>' +
-            "<h2>University accounts</h2>" +
-            '<p class="cls-sub">Active accounts on your university\'s email domains. Grant teacher access to an account, ' +
+            "<h2>" + text(ORG_WORD_CAP) + " accounts</h2>" +
+            '<p class="cls-sub">Active accounts on your ' + ORG_WORD + '\'s email domains. Grant teacher access to an account, ' +
               "or open a batch to add it to a roster.</p>" +
           "</div>" +
         "</div>" +
@@ -2386,7 +2669,7 @@
         '<div class="field">' +
           '<label class="field-label" for="wsl-teacher">Batch teacher</label>' +
           '<select id="wsl-teacher" name="teacherId">' + options + "</select>" +
-          '<span class="field-help">Only university teachers and admins can own a batch.</span>' +
+          '<span class="field-help">Only ' + ORG_WORD + ' teachers and admins can own a batch.</span>' +
         "</div>";
     }
     const title = editing ? "Edit batch" : "Create a batch";
@@ -2401,7 +2684,7 @@
         "<em>Every active account on your organization's email domains joins automatically. Removed students stay out until re-added.</em></span>" +
       "</label>";
     const dialog = S.openDialog(
-      '<div class="eyebrow">University batches</div>' +
+      '<div class="eyebrow">' + text(LAUNCHER_LABEL) + " batches</div>" +
       "<h3>" + title + "</h3>" +
       "<p>" + lead + "</p>" +
       '<form class="modal-form" data-class-form novalidate>' +
@@ -2498,7 +2781,7 @@
 
   function openJoinDialog() {
     const dialog = S.openDialog(
-      '<div class="eyebrow">University batches</div>' +
+      '<div class="eyebrow">' + text(LAUNCHER_LABEL) + " batches</div>" +
       "<h3>Join a batch</h3>" +
       "<p>Enter the join code your teacher shared. Your progress validates automatically from solved labs.</p>" +
       '<form class="modal-form" data-join-dialog-form novalidate>' +
@@ -2550,12 +2833,20 @@
     try {
       state.dash = await S.api("/api/classes");
     } catch (err) {
-      state.dashError = err.message || "Could not load your workspace.";
+      if (err && (err.status === 401 || err.status === 403)) {
+        state.dash = { staff: null, organization: null, platformAdmin: false, teaching: [], enrolled: [], orgStaff: [] };
+      } else {
+        state.dashError = err.message || "Could not load your workspace.";
+      }
     } finally {
       state.dashLoading = false;
     }
-    if (state.dash) onRoute();
-    else render();
+    if (state.dash) {
+      onRoute();
+      if (hasWorkspace() && !state.board && !state.boardLoading) loadLeaderboard();
+    } else {
+      render();
+    }
   }
 
   async function refreshDashboard() {
@@ -2569,6 +2860,7 @@
 
   async function loadLeaderboard() {
     if (state.boardLoading) return;
+    if (state.dash && !hasWorkspace()) return;
     state.boardLoading = true;
     state.boardError = "";
     try {
@@ -2580,6 +2872,65 @@
       state.boardLoading = false;
     }
     render();
+  }
+
+  async function loadBoards() {
+    if (state.boardsLoading) return;
+    state.boardsLoading = true;
+    state.boardsError = "";
+    try {
+      state.boards = await S.api("/api/universities");
+    } catch (err) {
+      state.boardsError = err.message || "Could not load the rankings.";
+    } finally {
+      state.boardsLoading = false;
+    }
+    if (!hasWorkspace() || state.view === "rankings") render();
+  }
+
+  async function submitApply(form) {
+    const msg = form.querySelector("[data-wsl-apply-msg]");
+    const btn = form.querySelector("[data-wsl-apply-submit]");
+    function say(kind, message) {
+      if (!msg) return;
+      msg.className = "form-msg span-2" + (kind ? " " + kind + " show" : "");
+      msg.textContent = message || "";
+    }
+    say("", "");
+    const data = new FormData(form);
+    const payload = {
+      name: String(data.get("name") || "").trim(),
+      kind: LAUNCHER_KIND,
+      country: String(data.get("country") || "").trim(),
+      domain: String(data.get("domain") || "").trim(),
+      contactName: String(data.get("contactName") || "").trim(),
+      contactEmail: String(data.get("contactEmail") || "").trim(),
+      seats: Number(data.get("seats") || 0),
+      message: String(data.get("message") || "").trim(),
+    };
+    if (!payload.name || !payload.domain || !payload.contactEmail) {
+      say("bad", "Organization name, email domain and contact email are required.");
+      return;
+    }
+    setBusy(btn, true, "Sending…");
+    try {
+      const result = await S.api("/api/universities/apply", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      form.reset();
+      say("ok", (result && result.message) ||
+        "Your seat request is in. Our team replies from the billing address you shared.");
+      S.toast("Seat request sent", "ok");
+      if (msg && msg.scrollIntoView) msg.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (err) {
+      say("bad", err.message || "The request could not be sent. Try again in a moment.");
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.innerHTML = "Send seat request" + S.icon("arrowRight");
+      }
+    }
   }
 
   async function refreshBoard() {
@@ -2831,7 +3182,7 @@
     clearMsg(msg);
     const email = String(new FormData(form).get("email") || "").trim();
     if (!email) {
-      showMsg(msg, "bad", "Enter the account's university email address.");
+      showMsg(msg, "bad", "Enter the account's " + ORG_WORD + " email address.");
       return;
     }
     const btn = form.querySelector('button[type="submit"]');
@@ -2867,7 +3218,7 @@
     if (q.length < 2) {
       state.accounts = [];
       state.accountsLoading = false;
-      state.accountError = "Type at least 2 characters to search university accounts.";
+      state.accountError = "Type at least 2 characters to search " + ORG_WORD + " accounts.";
       state.focusAccounts = true;
       render();
       return;
@@ -2980,7 +3331,7 @@
     clearMsg(msg);
     const email = String(new FormData(form).get("email") || "").trim();
     if (!email) {
-      showMsg(msg, "bad", "Enter the student's university email address.");
+      showMsg(msg, "bad", "Enter the student's " + ORG_WORD + " email address.");
       return;
     }
     const btn = form.querySelector('button[type="submit"]');
@@ -3006,7 +3357,7 @@
       state.accounts = [];
       state.accountsQuery = q;
       state.accountsLoading = false;
-      state.accountError = "Type at least 2 characters to search university accounts.";
+      state.accountError = "Type at least 2 characters to search " + ORG_WORD + " accounts.";
       state.focusAccounts = true;
       render();
       return;
@@ -3151,6 +3502,19 @@
         state.board = null;
         loadLeaderboard();
         return;
+      case "retry-boards":
+        state.boardsError = "";
+        state.boards = null;
+        state.boardsLoading = false;
+        render();
+        return;
+      case "request-seats": {
+        const apply = root.querySelector("[data-wsl-apply]");
+        if (apply && apply.scrollIntoView) apply.scrollIntoView({ behavior: "smooth", block: "start" });
+        const field = root.querySelector("#wsl-apply-name");
+        if (field) field.focus({ preventScroll: true });
+        return;
+      }
       case "retry-catalog":
         state.catalogError = "";
         ensureCatalog();
@@ -3266,12 +3630,22 @@
     if (form.matches("[data-assign-form]")) {
       event.preventDefault();
       assignFromExplore(form);
+      return;
+    }
+    if (form.matches("[data-wsl-apply-form]")) {
+      event.preventDefault();
+      submitApply(form);
     }
   });
 
   root.addEventListener("input", function (event) {
     const target = event.target;
     if (!target || !target.matches) return;
+    if (target.matches("[data-wsl-rank-q]")) {
+      state.rankQuery = target.value || "";
+      updateRankings();
+      return;
+    }
     if (target.matches("[data-wsl-explore-q]")) {
       state.exploreQuery = target.value || "";
       updateExploreBody();
@@ -3310,5 +3684,4 @@
   /* ------------------------------------------------------------------- boot */
 
   loadDashboard();
-  loadLeaderboard();
 })();

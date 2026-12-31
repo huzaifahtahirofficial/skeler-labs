@@ -584,29 +584,59 @@ func (a *API) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Handle string `json:"handle"`
+		Handle  *string `json:"handle"`
+		Country *string `json:"country"`
 	}
 	if !decodeAuthBody(w, r, &body) {
 		return
 	}
-	body.Handle = strings.TrimSpace(body.Handle)
-	if !handlePattern.MatchString(body.Handle) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_handle",
-			"Handles are 3–24 characters: letters, digits, dot, dash or underscore.")
+	if body.Handle == nil && body.Country == nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_profile",
+			"Send a handle or country to update.")
 		return
+	}
+	handle := ""
+	if body.Handle != nil {
+		handle = strings.TrimSpace(*body.Handle)
+		if !handlePattern.MatchString(handle) {
+			writeError(w, http.StatusUnprocessableEntity, "invalid_handle",
+				"Handles are 3–24 characters: letters, digits, dot, dash or underscore.")
+			return
+		}
+	}
+	country := ""
+	if body.Country != nil {
+		country = strings.Join(strings.Fields(*body.Country), " ")
+		if len([]rune(country)) > 80 {
+			writeError(w, http.StatusUnprocessableEntity, "invalid_country",
+				"Country is limited to 80 characters.")
+			return
+		}
 	}
 
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	updated, err := a.store.UpdateHandle(ctx, user.ID, body.Handle)
-	if errors.Is(err, store.ErrHandleTaken) {
-		writeError(w, http.StatusConflict, "handle_taken", "That handle is already in use. Pick another one.")
-		return
+	updated := *user
+	if body.Handle != nil {
+		u, err := a.store.UpdateHandle(ctx, user.ID, handle)
+		if errors.Is(err, store.ErrHandleTaken) {
+			writeError(w, http.StatusConflict, "handle_taken", "That handle is already in use. Pick another one.")
+			return
+		}
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		updated = u
 	}
-	if err != nil {
-		a.fail(w, err)
-		return
+	if body.Country != nil {
+		u, err := a.store.UpdateCountry(ctx, user.ID, country)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		updated = u
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
 }

@@ -11,16 +11,33 @@
   const dossierEl = document.querySelector("[data-dossier]");
   const solvesEl = document.querySelector("[data-solves]");
   const solvedCountEl = document.querySelector("[data-solved-count]");
+  const titleEl = document.querySelector("[data-lb-title]");
+  const subEl = document.querySelector("[data-lb-sub]");
+  const metaEl = document.querySelector("[data-lb-meta]");
+  const scopeEl = document.querySelector(".lb-scope");
+  const tabs = Array.prototype.slice.call(document.querySelectorAll("[data-lb-tab]"));
+
+  const TABS = {
+    single: { title: "Top operators", sub: "Ranked by XP", meta: "Top 25 operators by XP" },
+    universities: { title: "University ranking", sub: "Sum of student XP", meta: "Top 25 universities by student XP" },
+    countries: { title: "Country ranking", sub: "Sum of operator XP", meta: "Top 25 countries by operator XP" },
+  };
+
   let lastProfile = null;
+  const state = { tab: "single", lb: null, failed: false };
 
   function profileHref(handle) {
     return "/u/" + encodeURIComponent(handle || "");
   }
 
+  function rankText(rank) {
+    return String(rank).padStart(2, "0");
+  }
+
   function rowHTML(row) {
     return (
       '<div class="lb-row' + (row.you ? " you" : "") + '">' +
-        '<span class="lb-rank">' + String(row.rank).padStart(2, "0") + "</span>" +
+        '<span class="lb-rank">' + rankText(row.rank) + "</span>" +
         '<span class="lb-handle">' + S.avatar(row.handle, "xs") +
           '<strong><a class="lb-handle-link" href="' + S.escape(profileHref(row.handle)) + '">' +
             S.escape(row.handle) + "</a></strong>" +
@@ -41,20 +58,107 @@
     );
   }
 
-  function renderBoard(lb) {
+  function groupRowHTML(row, meta) {
+    return (
+      '<div class="lb-row' + (row.you ? " you" : "") + '">' +
+        '<span class="lb-rank">' + rankText(row.rank) + "</span>" +
+        '<span class="lb-handle">' +
+          "<strong>" + S.escape(row.name || row.country) + "</strong>" +
+          (row.country && row.name ? '<span class="country">' + S.escape(row.country) + "</span>" : "") +
+          (row.you ? '<span class="lb-you-label">YOU</span>' : "") +
+        "</span>" +
+        '<span class="lb-xp">' + meta + "</span>" +
+      "</div>"
+    );
+  }
+
+  function singleHTML(lb) {
     if (!lb || !lb.leaders || !lb.leaders.length) {
-      boardEl.innerHTML = '<p class="muted" style="font-size:12px">No ranked operators yet.</p>';
-      return;
+      return '<p class="muted" style="font-size:12px;padding:10px">No ranked operators yet.</p>';
     }
     let rows = lb.leaders.map(rowHTML).join("");
     if (lb.you && !lb.leaders.some(function (row) { return row.you; })) {
       rows += rowHTML({
-        rank: lb.you.rank, handle: lb.you.handle, xp: lb.you.xp,
+        rank: lb.you.rank, handle: lb.you.handle, country: lb.you.country, xp: lb.you.xp,
         rankLabel: lb.you.rankLabel, rankIcon: lb.you.rankIcon, you: true,
       });
     }
-    boardEl.innerHTML = rows;
+    return rows;
+  }
+
+  function universitiesHTML(lb) {
+    const rows = (lb && lb.universities) || [];
+    if (!rows.length) {
+      return S.emptyState("cap", "No university accounts ranked yet",
+        "Universities climb the board as their attributed students earn XP. Open the University tab to see the seat program.",
+        '<a class="btn btn-sm btn-primary" href="/university-launcher">University launcher</a>');
+    }
+    return rows.map(function (row) {
+      return groupRowHTML(row,
+        row.students + (row.students === 1 ? " student" : " students") + " · " +
+        S.formatCount(row.xp) + " XP");
+    }).join("");
+  }
+
+  function countriesHTML(lb) {
+    const rows = (lb && lb.countries) || [];
+    let html = "";
+    if (!rows.length) {
+      html = S.emptyState("globe", "No country standings yet",
+        "Set a country in Account settings and it joins the board as soon as you bank XP.", "");
+    } else {
+      html = rows.map(function (row) {
+        return groupRowHTML(row,
+          row.operators + (row.operators === 1 ? " operator" : " operators") + " · " +
+          S.formatCount(row.xp) + " XP");
+      }).join("");
+    }
+    if (lb && lb.you && !lb.you.country) {
+      html += '<p class="muted" style="font-size:12px;padding:10px 10px 4px">' +
+        'No country on your profile yet. Add it in <a href="account.html">Account settings</a> to join this board.</p>';
+    }
+    return html;
+  }
+
+  function renderBoard() {
+    const spec = TABS[state.tab] || TABS.single;
+    if (titleEl) titleEl.textContent = spec.title;
+    if (subEl) subEl.textContent = spec.sub;
+    if (metaEl) metaEl.textContent = spec.meta;
+    if (state.failed) {
+      boardEl.innerHTML = '<p class="muted" style="font-size:12px;padding:10px">Leaderboard unavailable. Check the uplink.</p>';
+      return;
+    }
+    if (!state.lb) {
+      boardEl.innerHTML = '<div class="skel" style="height:300px;border:0;background:transparent"></div>';
+      return;
+    }
+    if (state.tab === "universities") {
+      boardEl.innerHTML = universitiesHTML(state.lb);
+    } else if (state.tab === "countries") {
+      boardEl.innerHTML = countriesHTML(state.lb);
+    } else {
+      boardEl.innerHTML = singleHTML(state.lb);
+    }
     S.icons(boardEl);
+  }
+
+  function selectTab(tab) {
+    if (!TABS[tab]) return;
+    state.tab = tab;
+    tabs.forEach(function (btn) {
+      const on = btn.getAttribute("data-lb-tab") === tab;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    renderBoard();
+  }
+
+  if (scopeEl) {
+    scopeEl.addEventListener("click", function (event) {
+      const btn = event.target.closest("[data-lb-tab]");
+      if (btn) selectTab(btn.getAttribute("data-lb-tab"));
+    });
   }
 
   function renderDossier(p) {
@@ -136,7 +240,7 @@
   });
 
   async function init() {
-    boardEl.innerHTML = '<div class="skel" style="height:300px;border:0;background:transparent"></div>';
+    renderBoard();
     dossierEl.innerHTML = '<div class="skel" style="height:340px"></div>';
     solvesEl.innerHTML = '<div class="skel" style="height:160px"></div>';
 
@@ -149,10 +253,12 @@
     if (results[2].status === "fulfilled") S.state.stats = results[2].value;
 
     if (results[0].status === "fulfilled") {
-      renderBoard(results[0].value);
+      state.lb = results[0].value;
+      state.failed = false;
     } else {
-      boardEl.innerHTML = '<p class="muted" style="font-size:12px">Leaderboard unavailable. Check the uplink.</p>';
+      state.failed = true;
     }
+    renderBoard();
 
     if (results[1].status === "fulfilled") {
       renderDossier(results[1].value);

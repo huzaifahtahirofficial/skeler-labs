@@ -314,6 +314,9 @@ func replaceOrganizationDomains(ctx context.Context, tx pgx.Tx, organizationID s
 		if domain == "" || seen[domain] {
 			continue
 		}
+		if IsFreeMailDomain(domain) {
+			return ErrFreeMailDomain
+		}
 		seen[domain] = true
 		if _, err := tx.Exec(ctx,
 			`insert into organization_domains (organization_id, domain) values ($1::uuid, $2)`,
@@ -469,6 +472,9 @@ func (s *Store) ApproveOrganizationApplication(ctx context.Context, id string) (
 	}
 	if a.Status == "approved" {
 		return Organization{}, ErrApplicationHandled
+	}
+	if IsFreeMailDomain(a.Domain) {
+		return Organization{}, ErrFreeMailDomain
 	}
 
 	slug, err := uniqueOrganizationSlug(ctx, tx, a.Name)
