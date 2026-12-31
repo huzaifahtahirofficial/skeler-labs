@@ -15,6 +15,7 @@ type classPayload struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	IsActive    *bool   `json:"isActive"`
+	AutoRoster  *bool   `json:"autoRoster"`
 	TeacherID   *string `json:"teacherId"`
 }
 
@@ -176,7 +177,8 @@ func (a *API) handleCreateClass(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	summary, err := a.store.CreateClass(ctx, staff.OrgID, user.ID, teacherID, name, description)
+	autoRoster := p.AutoRoster != nil && *p.AutoRoster
+	summary, err := a.store.CreateClass(ctx, staff.OrgID, user.ID, teacherID, name, description, autoRoster)
 	if err != nil {
 		a.classFail(w, err)
 		return
@@ -240,7 +242,7 @@ func (a *API) handleUpdateClass(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	summary, err := a.store.UpdateClass(ctx, access.ClassID, name, description, active, teacherID)
+	summary, err := a.store.UpdateClass(ctx, access.ClassID, name, description, active, teacherID, p.AutoRoster)
 	if err != nil {
 		a.classFail(w, err)
 		return

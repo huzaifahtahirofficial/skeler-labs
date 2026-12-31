@@ -566,7 +566,14 @@ func (a *API) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Not signed in.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+	workspace, err := a.store.WorkspaceSummary(ctx, user.ID, user.ClientID)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": user, "workspace": workspace})
 }
 
 func (a *API) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {

@@ -322,6 +322,8 @@ strong { color: var(--white); font-weight: 600; }
   margin-top: 16px;
 }
 
+.nav-group[hidden] { display: none; }
+
 .nav-label {
   display: block;
   margin: 0 10px 7px;
@@ -1124,6 +1126,30 @@ kbd {
 
 .field-opt { color: var(--muted-2); letter-spacing: 0; text-transform: none; }
 .field-help { color: var(--muted-2); font-size: 10.5px; line-height: 1.5; }
+
+.field-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.field-check input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin-top: 1px;
+  flex: 0 0 auto;
+  accent-color: var(--red-bright);
+  cursor: pointer;
+}
+
+.field-check span { display: flex; flex-direction: column; gap: 3px; }
+.field-check strong { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.field-check em { font-style: normal; color: var(--muted-2); font-size: 10.5px; line-height: 1.5; }
 
 .field input,
 .field select,

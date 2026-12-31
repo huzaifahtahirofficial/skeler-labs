@@ -62,6 +62,7 @@
   }
 
   function viaLabel(via) {
+    if (via === "domain") return "Auto-rostered";
     return via === "code" ? "Join code" : "Roster";
   }
 
@@ -291,7 +292,8 @@
         '<div class="cls-card-head">' +
           '<div class="cls-card-title">' +
             "<h3>" + text(c.name) + "</h3>" +
-            '<span class="cls-orgline">' + text(c.orgName) + " · " + text(teacher) + "</span>" +
+            '<span class="cls-orgline">' + text(c.orgName) + " · " + text(teacher) +
+              (c.autoRoster ? " · Auto-rostered" : "") + "</span>" +
           "</div>" +
           stateBadge(c.isActive) +
         "</div>" +
@@ -883,6 +885,7 @@
       });
       S.toast((res && res.message) || "Joined the batch", "ok");
       await refreshDash();
+      if (S.hydrateShell) S.hydrateShell();
       render();
     } catch (err) {
       showMsg(msg, "bad", err.message || "Could not join the batch.");
@@ -897,6 +900,7 @@
     await S.api("/api/classes/" + encodeURIComponent(id) + "/leave", { method: "POST" });
     S.toast("Left the batch", "ok");
     await refreshDash();
+    if (S.hydrateShell) S.hydrateShell();
     if (!state.detailId) render();
   }
 
@@ -965,7 +969,14 @@
       const title = editing ? "Edit batch" : "Create a batch";
       const lead = editing
         ? "Update the batch details. Progress always stays derived from solved labs."
-        : "Students join with the join code or by roster add. Assign labs and manage the roster right after.";
+        : "Add a batch for your organization. Auto-roster enrolls every account on your domains, or share the join code.";
+      const autoChecked = editing ? Boolean(c.autoRoster) : true;
+      const autoField =
+        '<label class="field-check" for="cls-auto">' +
+          '<input id="cls-auto" name="autoRoster" type="checkbox"' + (autoChecked ? " checked" : "") + ">" +
+          "<span><strong>Auto-roster my organization</strong>" +
+          "<em>Every active account on your organization's email domains joins automatically. Removed students stay out until re-added.</em></span>" +
+        "</label>";
       const dialog = S.openDialog(
         '<div class="eyebrow">University batches</div>' +
         "<h3>" + title + "</h3>" +
@@ -983,6 +994,7 @@
               text(editing ? (c.description || "") : "") + "</textarea>" +
           "</div>" +
           teacherField +
+          autoField +
           '<div class="form-msg" data-class-msg role="alert" aria-live="polite"></div>' +
           '<div class="modal-actions">' +
             '<button class="btn" type="button" data-dialog-cancel>Cancel</button>' +
@@ -1016,6 +1028,7 @@
     const body = {
       name: String(data.get("name") || "").trim(),
       description: String(data.get("description") || "").trim(),
+      autoRoster: Boolean(data.get("autoRoster")),
     };
     const teacherEl = form.querySelector('[name="teacherId"]');
     if (teacherEl) body.teacherId = String(data.get("teacherId") || "");

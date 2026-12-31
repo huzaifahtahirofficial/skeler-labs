@@ -47,10 +47,14 @@
           S.icon("target") + "Continue lab</a>"
       : '<a class="btn btn-primary btn-sm" href="labs.html">' + S.icon("layers") + "Browse labs</a>";
     const orgChip = p.organization
-      ? '<a class="org-chip" href="universities.html" title="' +
-          S.escape(p.organization.name) + ' seat program">' +
+      ? '<a class="org-chip" href="/university-launcher" title="' +
+          S.escape(p.organization.name) + ' workspace">' +
           S.icon(p.organization.kind === "company" ? "building" : "cap") +
           "<span>" + S.escape(p.organization.name) + "</span></a>"
+      : "";
+    const ws = (S.currentUser && S.currentUser() || {}).workspace;
+    const wsAction = ws && (ws.staffRole || ws.organization)
+      ? '<a class="btn btn-sm" href="/university-launcher">' + S.icon("building") + "Workspace</a>"
       : "";
 
     return (
@@ -69,6 +73,7 @@
           "<i> / " + (stats.total || 0) + "</i></strong></span>" +
       "</div>" +
       '<div class="dash-head-actions">' +
+        wsAction +
         '<a class="btn btn-sm" href="/u/' + encodeURIComponent(p.handle) + '">' +
           S.icon("fingerprint") + "Public profile</a>" +
         '<button class="btn btn-sm" type="button" data-dash-share>' +

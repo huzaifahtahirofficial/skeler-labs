@@ -45,6 +45,15 @@
         "</a>" +
         '<div class="sidebar-scroll">' +
           agent +
+          '<nav class="nav-group" data-workspace-group aria-label="Workspace" hidden>' +
+            '<span class="nav-label" data-workspace-label>Workspace</span>' +
+            '<a class="nav-item" data-nav="university-launcher" data-workspace-launcher href="/university-launcher">' +
+              S.icon("building") + '<span data-workspace-launcher-label>University Launcher</span>' +
+            "</a>" +
+            '<a class="nav-item" data-nav="classes" data-workspace-batches href="/classes">' +
+              S.icon("users") + "<span>Batches</span>" +
+            "</a>" +
+          "</nav>" +
           '<nav class="nav-group" aria-label="Platform">' +
             '<span class="nav-label">Platform</span>' +
             '<a class="nav-item" data-nav="dashboard" href="/">' +
@@ -65,15 +74,6 @@
             "</a>" +
             '<a class="nav-item" data-nav="leaderboard" href="/leaderboard">' +
               S.icon("trophy") + "<span>Leaderboard</span>" +
-            "</a>" +
-            '<a class="nav-item" data-nav="universities" href="/universities">' +
-              S.icon("cap") + "<span>Universities</span>" +
-            "</a>" +
-            '<a class="nav-item" data-nav="classes" href="/classes">' +
-              S.icon("users") + "<span>Batches</span>" +
-            "</a>" +
-            '<a class="nav-item" data-nav="university-launcher" href="/university-launcher">' +
-              S.icon("building") + "<span>University Launcher</span>" +
             "</a>" +
             '<a class="nav-item" data-nav="manual" href="/about">' +
               S.icon("book") + "<span>Manual</span>" +
@@ -246,8 +246,7 @@
         '<a href="/exams">Certification Exams</a>' +
         '<a href="/advance-labs">Advance Labs</a>' +
         '<a href="/enterprise-environments">Enterprise Environments</a>' +
-        '<a href="/universities">Universities</a>' +
-        '<a href="/classes">Batches</a>' +
+        '<a href="/universities">Universities &amp; companies</a>' +
         '<a href="/account">Account</a>' +
         '<a href="/leaderboard">Leaderboard</a>' +
       "</div>" +
@@ -335,6 +334,40 @@
     });
   }
 
+  // Organization navigation is derived, never stored: staff roles, enrolled
+  // email domains and batch rosters decide it. Regular learners keep the plain
+  // Platform sidebar; university and company accounts get their workspace group.
+  function workspaceInfo(user) {
+    const ws = user && user.workspace;
+    if (!ws) return null;
+    const org = ws.organization || null;
+    const staff = Boolean(ws.staffRole);
+    const hasOrg = Boolean(org);
+    const batches = Number(ws.batchCount) > 0;
+    if (!staff && !hasOrg && !batches) return null;
+    const kind = org && org.kind === "company" ? "company" : "university";
+    return {
+      label: org && org.name ? org.name : "Workspace",
+      launcher: staff || hasOrg,
+      batches: staff || hasOrg || batches,
+      launcherLabel: kind === "company" ? "Company Launcher" : "University Launcher",
+    };
+  }
+
+  function applyWorkspaceChrome(user) {
+    const info = workspaceInfo(user);
+    const group = document.querySelector("[data-workspace-group]");
+    if (!group) return;
+    group.hidden = !info;
+    if (!info) return;
+    setText("[data-workspace-label]", info.label);
+    setText("[data-workspace-launcher-label]", info.launcherLabel);
+    const launcher = group.querySelector("[data-workspace-launcher]");
+    if (launcher) launcher.hidden = !info.launcher;
+    const batches = group.querySelector("[data-workspace-batches]");
+    if (batches) batches.hidden = !info.batches;
+  }
+
   function applyHealth(health) {
     S.state.health = health;
     const ok = health && health.database === "up";
@@ -372,9 +405,12 @@
         try {
           const me = await S.api("/api/auth/me", { skipAuthRedirect: true });
           if (me && me.user) {
-            S.updateUser(me.user);
-            applyPlanChrome(me.user);
-            applyVerifyChrome(me.user);
+            const merged = Object.assign({}, me.user, { workspace: me.workspace || null });
+            S.updateUser(merged);
+            S.state.user = merged;
+            applyPlanChrome(merged);
+            applyVerifyChrome(merged);
+            applyWorkspaceChrome(merged);
           }
         } catch (err) {
           /* the cached session stays authoritative while the API is unreachable */
@@ -820,6 +856,7 @@
     wireCookieSettings();
     applyPlanChrome(user);
     applyVerifyChrome(guest ? null : user);
+    applyWorkspaceChrome(guest ? null : user);
     S.icons(document);
 
     document.addEventListener("skeler:progress", function () {

@@ -118,6 +118,7 @@ type ClassSummary struct {
 	Description    string     `json:"description"`
 	JoinCode       string     `json:"joinCode,omitempty"`
 	IsActive       bool       `json:"isActive"`
+	AutoRoster     bool       `json:"autoRoster"`
 	OrganizationID string     `json:"organizationId"`
 	OrgSlug        string     `json:"orgSlug"`
 	OrgName        string     `json:"orgName"`
@@ -175,6 +176,15 @@ type ClassDashboard struct {
 	Teaching      []ClassSummary       `json:"teaching"`
 	Enrolled      []StudentClass       `json:"enrolled"`
 	OrgStaff      []StaffMember        `json:"orgStaff,omitempty"`
+}
+
+// Workspace is the derived affiliation summary attached to the session. It is
+// never stored: staff roles, organization domains and batch rosters decide it.
+type Workspace struct {
+	Organization *ProfileOrganization `json:"organization,omitempty"`
+	StaffRole    string               `json:"staffRole,omitempty"`
+	BatchCount   int                  `json:"batchCount"`
+	Source       string               `json:"source,omitempty"`
 }
 
 // ClassStudentRow is one student's validated progress inside a class.
@@ -326,7 +336,7 @@ func (a ClassAccess) CanManage(platformAdmin bool) bool {
 }
 
 const classSummarySelect = `
-	select c.id::text, c.name, c.description, c.join_code, c.is_active,
+	select c.id::text, c.name, c.description, c.join_code, c.is_active, c.auto_roster,
 	       c.organization_id::text, o.slug, o.name, o.kind,
 	       c.created_at, c.updated_at,
 	       coalesce(t.id::text, ''), coalesce(t.email, ''), coalesce(t.handle, ''),
@@ -356,7 +366,7 @@ func scanClassSummary(row scanner) (ClassSummary, error) {
 	var c ClassSummary
 	var teacherID, teacherEmail, teacherHandle string
 	err := row.Scan(
-		&c.ID, &c.Name, &c.Description, &c.JoinCode, &c.IsActive,
+		&c.ID, &c.Name, &c.Description, &c.JoinCode, &c.IsActive, &c.AutoRoster,
 		&c.OrganizationID, &c.OrgSlug, &c.OrgName, &c.OrgKind,
 		&c.CreatedAt, &c.UpdatedAt,
 		&teacherID, &teacherEmail, &teacherHandle,
@@ -662,12 +672,71 @@ func (s *Store) ClassAccessFor(ctx context.Context, classID, userID string) (Cla
 	return a, nil
 }
 
+// WorkspaceSummary resolves the derived workspace for the session so the shell
+// can show organization navigation only to the accounts it belongs to. Batch
+// membership is synced against auto-roster batches first, so a new account on
+// an enrolled domain lands in its organization's batches without a join code.
+func (s *Store) WorkspaceSummary(ctx context.Context, userID, clientID string) (Workspace, error) {
+	if err := s.syncAutoRosterForUser(ctx, userID); err != nil {
+		return Workspace{}, err
+	}
+	out := Workspace{}
+	staff, err := s.StaffByUser(ctx, userID)
+	if err != nil {
+		return Workspace{}, err
+	}
+	if staff != nil {
+		out.StaffRole = staff.Role
+		out.Organization = &ProfileOrganization{Slug: staff.OrgSlug, Name: staff.OrgName, Kind: staff.OrgKind}
+		out.Source = "staff"
+	} else {
+		org, err := s.OrganizationForClient(ctx, clientID)
+		if err != nil {
+			return Workspace{}, err
+		}
+		if org != nil {
+			out.Organization = org
+			out.Source = "org"
+		}
+	}
+	if err := s.pool.QueryRow(ctx, `
+		select count(*)::int
+		from class_members cm
+		join classes c on c.id = cm.class_id
+		join organizations o on o.id = c.organization_id and o.is_active
+		where cm.user_id::text = $1`, userID).Scan(&out.BatchCount); err != nil {
+		return Workspace{}, fmt.Errorf("workspace batch count: %w", err)
+	}
+	if out.Organization == nil && out.BatchCount > 0 {
+		var org ProfileOrganization
+		err := s.pool.QueryRow(ctx, `
+			select o.slug, o.name, o.kind
+			from class_members cm
+			join classes c on c.id = cm.class_id
+			join organizations o on o.id = c.organization_id and o.is_active
+			where cm.user_id::text = $1
+			order by cm.joined_at
+			limit 1`, userID).Scan(&org.Slug, &org.Name, &org.Kind)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Workspace{}, fmt.Errorf("workspace organization: %w", err)
+		}
+		if err == nil {
+			out.Organization = &org
+			out.Source = "batch"
+		}
+	}
+	return out, nil
+}
+
 // ClassDashboard assembles the staff and student views for one account.
 func (s *Store) ClassDashboard(ctx context.Context, userID, clientID string, platformAdmin bool) (ClassDashboard, error) {
 	out := ClassDashboard{
 		PlatformAdmin: platformAdmin,
 		Teaching:      []ClassSummary{},
 		Enrolled:      []StudentClass{},
+	}
+	if err := s.syncAutoRosterForUser(ctx, userID); err != nil {
+		return ClassDashboard{}, err
 	}
 	staff, err := s.StaffByUser(ctx, userID)
 	if err != nil {
@@ -886,6 +955,11 @@ func (s *Store) JoinClassByCode(ctx context.Context, userID, clientID, rawCode s
 	if err != nil {
 		return nil, false, fmt.Errorf("join class: %w", err)
 	}
+	if _, err := s.pool.Exec(ctx, `
+		delete from class_member_removals where class_id::text = $1 and user_id::text = $2`,
+		classID, userID); err != nil {
+		return nil, false, fmt.Errorf("join class tombstone: %w", err)
+	}
 	already := tag.RowsAffected() == 0
 	enrolled, err := s.EnrolledClasses(ctx, userID, clientID)
 	if err != nil {
@@ -900,12 +974,20 @@ func (s *Store) JoinClassByCode(ctx context.Context, userID, clientID, rawCode s
 }
 
 // LeaveClass removes the signed-in student from a class. Missing membership is
-// treated as already left.
+// treated as already left. The removal is tombstoned so auto-roster batches do
+// not pull the student back in on their next visit.
 func (s *Store) LeaveClass(ctx context.Context, classID, userID string) error {
 	if _, err := s.pool.Exec(ctx, `
 		delete from class_members where class_id::text = $1 and user_id::text = $2`,
 		classID, userID); err != nil {
 		return fmt.Errorf("leave class: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, `
+		insert into class_member_removals (class_id, user_id)
+		select c.id, u.id from classes c, users u
+		where c.id::text = $1 and u.id::text = $2
+		on conflict (class_id, user_id) do nothing`, classID, userID); err != nil {
+		return fmt.Errorf("leave class tombstone: %w", err)
 	}
 	return nil
 }
@@ -923,13 +1005,19 @@ func (s *Store) AddClassMemberByEmail(ctx context.Context, classID, orgID, rawEm
 	if err != nil {
 		return fmt.Errorf("add class member: %w", err)
 	}
+	if _, err := s.pool.Exec(ctx, `
+		delete from class_member_removals where class_id::text = $1 and user_id::text = $2`,
+		classID, account.UserID); err != nil {
+		return fmt.Errorf("add class member tombstone: %w", err)
+	}
 	if tag.RowsAffected() == 0 {
 		return ErrClassMemberTaken
 	}
 	return nil
 }
 
-// RemoveClassMember drops one account from a class roster.
+// RemoveClassMember drops one account from a class roster and tombstones the
+// removal so auto-roster does not re-add them later.
 func (s *Store) RemoveClassMember(ctx context.Context, classID, userID string) error {
 	tag, err := s.pool.Exec(ctx, `
 		delete from class_members where class_id::text = $1 and user_id::text = $2`, classID, userID)
@@ -938,6 +1026,11 @@ func (s *Store) RemoveClassMember(ctx context.Context, classID, userID string) e
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrClassMemberGone
+	}
+	if _, err := s.pool.Exec(ctx, `
+		insert into class_member_removals (class_id, user_id) values ($1::uuid, $2::uuid)
+		on conflict (class_id, user_id) do nothing`, classID, userID); err != nil {
+		return fmt.Errorf("remove class member tombstone: %w", err)
 	}
 	return nil
 }
@@ -982,8 +1075,55 @@ func (s *Store) RemoveClassLab(ctx context.Context, classID, slug string) error 
 	return nil
 }
 
-// CreateClass inserts a class with a fresh join code.
-func (s *Store) CreateClass(ctx context.Context, orgID, createdBy, teacherID, name, description string) (ClassSummary, error) {
+// bulkAutoRosterClass adds every active account on the class organization's
+// domains to the roster, skipping accounts that were explicitly removed.
+func (s *Store) bulkAutoRosterClass(ctx context.Context, classID string) error {
+	_, err := s.pool.Exec(ctx, `
+		insert into class_members (class_id, user_id, added_by, joined_via)
+		select c.id, u.id, c.created_by, 'domain'
+		from classes c
+		join organizations o on o.id = c.organization_id and o.is_active
+		join organization_domains od on od.organization_id = c.organization_id
+		join users u on u.status = 'active'
+			and split_part(lower(u.email_key), '@', 2) = od.domain
+		where c.id::text = $1 and c.auto_roster
+		  and not exists (
+		      select 1 from class_member_removals r
+		      where r.class_id = c.id and r.user_id = u.id
+		  )
+		on conflict (class_id, user_id) do nothing`, classID)
+	if err != nil {
+		return fmt.Errorf("bulk auto roster: %w", err)
+	}
+	return nil
+}
+
+// syncAutoRosterForUser pulls one account into every active auto-roster batch
+// whose organization owns their verified email domain.
+func (s *Store) syncAutoRosterForUser(ctx context.Context, userID string) error {
+	_, err := s.pool.Exec(ctx, `
+		insert into class_members (class_id, user_id, added_by, joined_via)
+		select c.id, u.id, c.created_by, 'domain'
+		from users u
+		join classes c on c.auto_roster
+		join organizations o on o.id = c.organization_id and o.is_active
+		join organization_domains od on od.organization_id = c.organization_id
+			and od.domain = split_part(lower(u.email_key), '@', 2)
+		where u.id::text = $1 and u.status = 'active'
+		  and not exists (
+		      select 1 from class_member_removals r
+		      where r.class_id = c.id and r.user_id = u.id
+		  )
+		on conflict (class_id, user_id) do nothing`, userID)
+	if err != nil {
+		return fmt.Errorf("sync auto roster: %w", err)
+	}
+	return nil
+}
+
+// CreateClass inserts a class with a fresh join code. Auto-rostered classes
+// immediately pull in every active account on the organization's domains.
+func (s *Store) CreateClass(ctx context.Context, orgID, createdBy, teacherID, name, description string, autoRoster bool) (ClassSummary, error) {
 	var classID string
 	var lastErr error
 	for attempt := 0; attempt < 5; attempt++ {
@@ -992,10 +1132,15 @@ func (s *Store) CreateClass(ctx context.Context, orgID, createdBy, teacherID, na
 			return ClassSummary{}, err
 		}
 		err = s.pool.QueryRow(ctx, `
-			insert into classes (organization_id, name, description, join_code, teacher_id, created_by, is_active)
-			values ($1::uuid, $2, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, true)
-			returning id::text`, orgID, name, description, code, teacherID, createdBy).Scan(&classID)
+			insert into classes (organization_id, name, description, join_code, teacher_id, created_by, is_active, auto_roster)
+			values ($1::uuid, $2, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, true, $7)
+			returning id::text`, orgID, name, description, code, teacherID, createdBy, autoRoster).Scan(&classID)
 		if err == nil {
+			if autoRoster {
+				if err := s.bulkAutoRosterClass(ctx, classID); err != nil {
+					return ClassSummary{}, err
+				}
+			}
 			return s.classSummary(ctx, classID)
 		}
 		var pgErr *pgconn.PgError
@@ -1009,23 +1154,34 @@ func (s *Store) CreateClass(ctx context.Context, orgID, createdBy, teacherID, na
 }
 
 // UpdateClass edits a class. The teacher only moves when teacherID is non-nil;
-// an empty string clears the assignment.
-func (s *Store) UpdateClass(ctx context.Context, classID, name, description string, isActive bool, teacherID *string) (ClassSummary, error) {
+// an empty string clears the assignment. autoRoster is only touched when
+// non-nil; turning it on rosters every matching domain account right away.
+func (s *Store) UpdateClass(ctx context.Context, classID, name, description string, isActive bool, teacherID *string, autoRoster *bool) (ClassSummary, error) {
 	target := ""
 	if teacherID != nil {
 		target = *teacherID
+	}
+	rosterOn := false
+	if autoRoster != nil {
+		rosterOn = *autoRoster
 	}
 	tag, err := s.pool.Exec(ctx, `
 		update classes set
 			name = $2, description = $3, is_active = $4,
 			teacher_id = case when $5::boolean then nullif($6, '')::uuid else teacher_id end,
+			auto_roster = case when $7::boolean then $8::boolean else auto_roster end,
 			updated_at = now()
-		where id::text = $1`, classID, name, description, isActive, teacherID != nil, target)
+		where id::text = $1`, classID, name, description, isActive, teacherID != nil, target, autoRoster != nil, rosterOn)
 	if err != nil {
 		return ClassSummary{}, fmt.Errorf("update class: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ClassSummary{}, ErrClassNotFound
+	}
+	if autoRoster != nil && *autoRoster {
+		if err := s.bulkAutoRosterClass(ctx, classID); err != nil {
+			return ClassSummary{}, err
+		}
 	}
 	return s.classSummary(ctx, classID)
 }
