@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,8 +8,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/skelersecurity/skeler-labs/internal/store"
 	"github.com/skelersecurity/skeler-labs/internal/supauth"
@@ -147,18 +143,13 @@ func (a *API) handleGoogleAuth(w http.ResponseWriter, r *http.Request) {
 		}
 		// Google-only accounts have no password here; the random hash keeps the
 		// column filled while never matching a login until one is set by reset.
-		secret := make([]byte, 32)
-		if _, err := rand.Read(secret); err != nil {
-			a.fail(w, err)
-			return
-		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(base64.RawURLEncoding.EncodeToString(secret)), bcrypt.DefaultCost)
+		hash, err := unusablePasswordHash()
 		if err != nil {
 			a.fail(w, err)
 			return
 		}
 		created, createErr := a.store.CreateUser(ctx, email, store.HandleFromEmail(email),
-			string(hash), "member", browserClientID(r), true)
+			hash, "member", browserClientID(r), true)
 		if errors.Is(createErr, store.ErrEmailTaken) {
 			// Registered through another path between the lookup and insert.
 			user, _, err = a.store.UserByEmail(ctx, email)

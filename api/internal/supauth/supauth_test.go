@@ -188,6 +188,59 @@ func TestUserPayloadRequiresConfirmedGoogleIdentity(t *testing.T) {
 	}
 }
 
+func TestUserPayloadTracksPasswordCredential(t *testing.T) {
+	emailOnly := userPayload{}
+	emailOnly.Email = "ada@gmail.com"
+	emailOnly.AppMetadata.Provider = "email"
+	if u := emailOnly.user(); !u.HasPassword || u.IsGoogle {
+		t.Fatalf("email identity should report password: %+v", u)
+	}
+	googleOnly := userPayload{}
+	googleOnly.Email = "ada@gmail.com"
+	googleOnly.AppMetadata.Provider = "google"
+	googleOnly.AppMetadata.Providers = []string{"google"}
+	if u := googleOnly.user(); u.HasPassword || !u.IsGoogle {
+		t.Fatalf("google-only identity must not report password: %+v", u)
+	}
+	linked := userPayload{}
+	linked.Email = "ada@gmail.com"
+	linked.AppMetadata.Provider = "email"
+	linked.AppMetadata.Providers = []string{"email", "google"}
+	if u := linked.user(); !u.HasPassword || !u.IsGoogle {
+		t.Fatalf("linked identity should report both: %+v", u)
+	}
+}
+
+func TestUserByEmailReadsCredentialProviders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") != "1" {
+			_, _ = w.Write([]byte(`{"users":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"users":[
+			{"id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","email":"academy@example.com","email_confirmed_at":"2026-01-01T00:00:00Z","app_metadata":{"provider":"email","providers":["email"]}},
+			{"id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","email":"google@example.com","email_confirmed_at":"2026-01-01T00:00:00Z","app_metadata":{"provider":"google","providers":["google"]}}
+		]}`))
+	}))
+	defer srv.Close()
+
+	c := New(Options{URL: srv.URL, AnonKey: "anon-key", ServiceRoleKey: "service-key"})
+	academy, err := c.UserByEmail(context.Background(), "academy@example.com")
+	if err != nil {
+		t.Fatalf("academy lookup: %v", err)
+	}
+	if !academy.HasPassword || academy.IsGoogle || !academy.EmailConfirmed {
+		t.Fatalf("academy identity should have a password: %+v", academy)
+	}
+	google, err := c.UserByEmail(context.Background(), "google@example.com")
+	if err != nil {
+		t.Fatalf("google lookup: %v", err)
+	}
+	if google.HasPassword || !google.IsGoogle {
+		t.Fatalf("google-only identity should have no password: %+v", google)
+	}
+}
+
 func TestGoogleAuthorizeURLIncludesChallengeOnlyWhenGiven(t *testing.T) {
 	c := New(Options{URL: "https://example.supabase.co/", AnonKey: "anon", ServiceRoleKey: "service"})
 	withPKCE := c.GoogleAuthorizeURL("https://app.example.com/auth-callback", "challenge-x")

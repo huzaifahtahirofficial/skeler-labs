@@ -39,6 +39,9 @@ type User struct {
 	// IsGoogle reports whether a Google identity is linked to this user. OAuth
 	// sign-ins must carry it so other providers cannot reach the Google route.
 	IsGoogle bool
+	// HasPassword reports whether an email/password credential exists on the
+	// identity. Google-only identities have none.
+	HasPassword bool
 }
 
 // userPayload mirrors the GoTrue user object returned by token and user
@@ -63,17 +66,26 @@ func (p userPayload) user() User {
 		Email:          p.Email,
 		EmailConfirmed: p.EmailConfirmedAt != nil && *p.EmailConfirmedAt != "",
 	}
-	if p.AppMetadata.Provider == "google" {
+	switch p.AppMetadata.Provider {
+	case "google":
 		u.IsGoogle = true
+	case "email":
+		u.HasPassword = true
 	}
 	for _, provider := range p.AppMetadata.Providers {
-		if provider == "google" {
+		switch provider {
+		case "google":
 			u.IsGoogle = true
+		case "email":
+			u.HasPassword = true
 		}
 	}
 	for _, identity := range p.Identities {
-		if identity.Provider == "google" {
+		switch identity.Provider {
+		case "google":
 			u.IsGoogle = true
+		case "email":
+			u.HasPassword = true
 		}
 	}
 	return u
@@ -268,22 +280,14 @@ func (c *Client) UserByEmail(ctx context.Context, email string) (User, error) {
 			return User{}, fmt.Errorf("supabase list users rejected: status %d %s", status, errorCode(body))
 		}
 		var parsed struct {
-			Users []struct {
-				ID               string  `json:"id"`
-				Email            string  `json:"email"`
-				EmailConfirmedAt *string `json:"email_confirmed_at"`
-			} `json:"users"`
+			Users []userPayload `json:"users"`
 		}
 		if err := json.Unmarshal(body, &parsed); err != nil {
 			return User{}, fmt.Errorf("supabase list users response: %w", err)
 		}
 		for _, u := range parsed.Users {
 			if strings.EqualFold(u.Email, want) {
-				return User{
-					ID:             u.ID,
-					Email:          u.Email,
-					EmailConfirmed: u.EmailConfirmedAt != nil && *u.EmailConfirmedAt != "",
-				}, nil
+				return u.user(), nil
 			}
 		}
 		if len(parsed.Users) < 1000 {
