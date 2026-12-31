@@ -20,6 +20,14 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      # Supabase Auth (GoTrue) credential store. All three values are required
+      # together; leaving them empty keeps local bcrypt authentication only.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
       # Shared bearer token for admin automation. Optional: admins can sign in
       # with their account instead.
       - key: ADMIN_TOKEN

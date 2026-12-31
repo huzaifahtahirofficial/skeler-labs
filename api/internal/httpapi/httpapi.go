@@ -23,6 +23,7 @@ import (
 	"github.com/skelersecurity/skeler-labs/internal/pingram"
 	"github.com/skelersecurity/skeler-labs/internal/storage"
 	"github.com/skelersecurity/skeler-labs/internal/store"
+	"github.com/skelersecurity/skeler-labs/internal/supauth"
 	"github.com/skelersecurity/skeler-labs/internal/vpnhub"
 )
 
@@ -50,6 +51,9 @@ type API struct {
 	vpnHub *vpnhub.Client
 	// pingram delivers phone one-time codes. It is disabled without an API key.
 	pingram *pingram.Client
+	// supa stores and verifies account credentials in Supabase Auth when the
+	// URL and keys are configured; otherwise local bcrypt remains the only check.
+	supa *supauth.Client
 
 	// mailDrain is single-flight so concurrent payment submissions do not all
 	// run their own delivery pass; mailDrainAgain requests one more pass when a
@@ -108,6 +112,11 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 			NotificationType: cfg.PingramOTPType,
 			Sender:           cfg.PingramSender,
 		}),
+		supa: supauth.New(supauth.Options{
+			URL:            cfg.SupabaseURL,
+			AnonKey:        cfg.SupabaseAnonKey,
+			ServiceRoleKey: cfg.SupabaseServiceRoleKey,
+		}),
 		mailer: mailer.New(mailer.Options{
 			From:        cfg.MailFrom,
 			RelayURL:    cfg.MailRelayURL,
@@ -117,6 +126,10 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 			SMTPUser:    cfg.SMTPUser,
 			SMTPPass:    cfg.SMTPPass,
 		}),
+	}
+
+	if a.supa.Enabled() {
+		slog.Info("supabase auth enabled", "url", cfg.SupabaseURL)
 	}
 
 	mux := http.NewServeMux()

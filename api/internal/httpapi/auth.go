@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/skelersecurity/skeler-labs/internal/store"
+	"github.com/skelersecurity/skeler-labs/internal/supauth"
 )
 
 const (
@@ -110,6 +111,83 @@ type authUserPayload struct {
 	Token     string     `json:"token"`
 	ExpiresAt time.Time  `json:"expiresAt"`
 	User      store.User `json:"user"`
+}
+
+// verifyPassword checks a login password. With Supabase Auth configured it is
+// asked first; any confirmed identity for the account's email is accepted, so
+// accounts merged with an existing shared identity sign in with the merged
+// password. Accounts whose password is not in Supabase yet fall back to the
+// local bcrypt hash and are provisioned or merged on a successful check.
+func (a *API) verifyPassword(ctx context.Context, user store.User, storedHash, password string) bool {
+	if a.supa.Enabled() {
+		identity, err := a.supa.SignIn(ctx, user.Email, password)
+		switch {
+		case err == nil && identity.EmailConfirmed && strings.EqualFold(identity.Email, user.Email):
+			return true
+		case err != nil && !errors.Is(err, supauth.ErrInvalidCredentials):
+			slog.Warn("supabase sign-in", "user", user.ID, "err", err)
+		}
+	}
+	if bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(password)) != nil {
+		return false
+	}
+	a.linkSupabaseIdentity(ctx, user.ID, user.Email, password)
+	return true
+}
+
+// linkSupabaseIdentity keeps each local account in sync with Supabase Auth
+// without changing the database schema. The identity keyed to the local user
+// id is updated first. When only the email exists in the shared project (the
+// sibling app's account), that identity is merged by updating its password
+// instead of creating a duplicate; otherwise a new identity is created under
+// the local user id.
+func (a *API) linkSupabaseIdentity(ctx context.Context, userID, email, password string) {
+	if !a.supa.Enabled() {
+		return
+	}
+	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
+	defer cancel()
+
+	err := a.supa.UpdatePassword(syncCtx, userID, password)
+	if err == nil {
+		return
+	}
+	if !errors.Is(err, supauth.ErrNotFound) {
+		slog.Warn("supabase identity update", "user", userID, "err", err)
+		return
+	}
+
+	existing, err := a.supa.UserByEmail(syncCtx, email)
+	switch {
+	case err == nil:
+		if err := a.supa.UpdatePassword(syncCtx, existing.ID, password); err != nil {
+			slog.Warn("supabase identity merge", "user", userID, "err", err)
+		}
+		return
+	case !errors.Is(err, supauth.ErrNotFound):
+		slog.Warn("supabase identity lookup", "user", userID, "err", err)
+		return
+	}
+
+	err = a.supa.CreateUser(syncCtx, supauth.CreateUserParams{
+		ID:           userID,
+		Email:        email,
+		Password:     password,
+		EmailConfirm: true,
+	})
+	if errors.Is(err, supauth.ErrEmailExists) {
+		// Another request created the identity between the lookup and insert;
+		// merge into it the same way.
+		if raced, findErr := a.supa.UserByEmail(syncCtx, email); findErr == nil {
+			if updateErr := a.supa.UpdatePassword(syncCtx, raced.ID, password); updateErr != nil {
+				slog.Warn("supabase identity merge", "user", userID, "err", updateErr)
+			}
+			return
+		}
+	}
+	if err != nil {
+		slog.Warn("supabase identity create", "user", userID, "err", err)
+	}
 }
 
 func (a *API) issueSession(w http.ResponseWriter, r *http.Request, user store.User, status int) {
@@ -214,6 +292,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	a.store.TouchLogin(ctx, user.ID)
 	user.LastLoginAt = timePtr(time.Now().UTC())
+	a.linkSupabaseIdentity(ctx, user.ID, user.Email, body.Password)
 
 	// The account works immediately; verification only proves the address and
 	// unlocks payment mail. A mail failure must never lose the registration.
@@ -345,7 +424,7 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)); err != nil {
+	if !a.verifyPassword(ctx, user, hash, body.Password) {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is incorrect.")
 		return
 	}
@@ -478,6 +557,7 @@ func (a *API) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	a.linkSupabaseIdentity(ctx, account.ID, account.Email, body.NewPassword)
 	// Keep the current browser signed in; revoke every other session.
 	_ = a.store.DeleteOtherSessions(ctx, account.ID, sessionHash(r))
 
@@ -602,6 +682,7 @@ func (a *API) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	a.linkSupabaseIdentity(ctx, user.ID, user.Email, body.Password)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,

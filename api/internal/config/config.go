@@ -20,6 +20,12 @@ type Config struct {
 	// DBMaxConns caps the pgx pool. Event launches fan out many short queries
 	// at once, so the ceiling is configurable instead of a fixed small number.
 	DBMaxConns int
+	// Supabase Auth (GoTrue) stores and verifies account credentials. The URL,
+	// anon key and service-role key are required together; leaving any of them
+	// empty keeps local bcrypt authentication only.
+	SupabaseURL            string
+	SupabaseAnonKey        string
+	SupabaseServiceRoleKey string
 	// AdminToken guards every /api/admin route for automation. Accounts with
 	// the admin role can also use the portal through their session.
 	AdminToken string
@@ -188,11 +194,14 @@ func Load() Config {
 			"ALLOWED_ORIGINS",
 			"http://localhost:3000,http://127.0.0.1:3000,http://localhost:5500,http://127.0.0.1:5500",
 		)),
-		AutoMigrate:      env("AUTO_MIGRATE", "true") == "true",
-		Version:          version,
-		DBMaxConns:       clampInt(envInt("DB_MAX_CONNS", 20), 4, 60),
-		AdminToken:       strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
-		MaintenanceToken: strings.TrimSpace(os.Getenv("MAINTENANCE_TOKEN")),
+		AutoMigrate:            env("AUTO_MIGRATE", "true") == "true",
+		Version:                version,
+		DBMaxConns:             clampInt(envInt("DB_MAX_CONNS", 20), 4, 60),
+		SupabaseURL:            strings.TrimRight(strings.TrimSpace(firstEnv("SUPABASE_URL", "VITE_SUPABASE_URL")), "/"),
+		SupabaseAnonKey:        firstEnv("SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"),
+		SupabaseServiceRoleKey: strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY")),
+		AdminToken:             strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
+		MaintenanceToken:       strings.TrimSpace(os.Getenv("MAINTENANCE_TOKEN")),
 		// Bootstrap credentials must come from the environment; never bake a
 		// real account into the repository. Empty values simply skip seeding.
 		BootstrapAdminEmail:    strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")),
@@ -259,6 +268,12 @@ func Load() Config {
 		PingramSender:            strings.TrimSpace(os.Getenv("PINGRAM_SENDER")),
 		RequirePhoneVerification: env("PHONE_VERIFICATION_REQUIRED", "false") == "true",
 	}
+}
+
+// SupabaseAuthEnabled reports whether credentials can be stored and verified
+// in Supabase Auth (GoTrue).
+func (c Config) SupabaseAuthEnabled() bool {
+	return c.SupabaseURL != "" && c.SupabaseAnonKey != "" && c.SupabaseServiceRoleKey != ""
 }
 
 // FlyPaidImage is the image paid-org machines run. A dedicated override is
@@ -485,10 +500,10 @@ const maxFlyLabSlots = 3
 const maxFlyPaidLabSlots = 200
 
 const (
-	defaultFlyLabRegion     = "sin"
-	defaultFlyLabMemoryMB   = 256
-	defaultFlyLabCPUs       = 1
-	defaultFlyLabTTL        = 30 * time.Minute
+	defaultFlyLabRegion   = "sin"
+	defaultFlyLabMemoryMB = 256
+	defaultFlyLabCPUs     = 1
+	defaultFlyLabTTL      = 30 * time.Minute
 	// 1600h of a 256MB shared-cpu-1x machine is about $4.85 at Fly's $2.19/mo
 	// rate, keeping the personal org inside its $5 monthly included credit.
 	defaultFlyLabMonthlyPoolHours = 1600
