@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -212,12 +213,34 @@ type ClassActivityRow struct {
 	SolvedAt time.Time `json:"solvedAt"`
 }
 
+// ClassProfileBucket is aggregated progress for one difficulty or category
+// inside a class, derived from the attached labs and their validated solves.
+type ClassProfileBucket struct {
+	Key        string `json:"key"`
+	Labs       int    `json:"labs"`
+	Solved     int    `json:"solved"`
+	Possible   int    `json:"possible"`
+	Completion int    `json:"completion"`
+}
+
+// ClassDayActivity is the number of validated solves in a class on one UTC day.
+type ClassDayActivity struct {
+	Date   string `json:"date"`
+	Total  int    `json:"total"`
+	Easy   int    `json:"easy"`
+	Medium int    `json:"medium"`
+	Hard   int    `json:"hard"`
+}
+
 // ClassDetail bundles a class with its roster, labs and recent solves.
 type ClassDetail struct {
-	Class    ClassSummary       `json:"class"`
-	Students []ClassStudentRow  `json:"students"`
-	Labs     []ClassLabRow      `json:"labs"`
-	Activity []ClassActivityRow `json:"activity"`
+	Class             ClassSummary         `json:"class"`
+	Students          []ClassStudentRow    `json:"students"`
+	Labs              []ClassLabRow        `json:"labs"`
+	Activity          []ClassActivityRow   `json:"activity"`
+	DifficultyProfile []ClassProfileBucket `json:"difficultyProfile"`
+	CategoryProfile   []ClassProfileBucket `json:"categoryProfile"`
+	Daily             []ClassDayActivity   `json:"daily"`
 }
 
 // ClassAccess is the permission snapshot for one class and one account.
@@ -231,6 +254,71 @@ type ClassAccess struct {
 	IsOrgStaff  bool
 	IsTeacher   bool
 	IsMember    bool
+}
+
+// ClassLeaderboardRow is one member's standing across a workspace scope.
+type ClassLeaderboardRow struct {
+	Rank         int        `json:"rank"`
+	UserID       string     `json:"userId"`
+	Handle       string     `json:"handle"`
+	Points       int        `json:"points"`
+	Solved       int        `json:"solved"`
+	Total        int        `json:"total"`
+	Contribution int        `json:"contribution"`
+	IsMe         bool       `json:"isMe"`
+	LastSolvedAt *time.Time `json:"lastSolvedAt,omitempty"`
+}
+
+// ClassLeaderboard ranks members by validated points across the classes an
+// account can see: the organization, a teacher's classes, every class for the
+// platform team, or a student's enrolled classes.
+type ClassLeaderboard struct {
+	Scope   string                `json:"scope"`
+	OrgName string                `json:"orgName,omitempty"`
+	Total   int                   `json:"total"`
+	Rows    []ClassLeaderboardRow `json:"rows"`
+}
+
+type leaderboardEntry struct {
+	userID     string
+	handle     string
+	points     int
+	solved     int
+	total      int
+	lastSolved *time.Time
+}
+
+func buildClassLeaderboard(scope, orgName, meID string, entries []leaderboardEntry) ClassLeaderboard {
+	sort.SliceStable(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
+		if a.points != b.points {
+			return a.points > b.points
+		}
+		if a.solved != b.solved {
+			return a.solved > b.solved
+		}
+		return a.handle < b.handle
+	})
+	out := ClassLeaderboard{
+		Scope:   scope,
+		OrgName: orgName,
+		Total:   len(entries),
+		Rows:    make([]ClassLeaderboardRow, 0, len(entries)),
+	}
+	for i, e := range entries {
+		out.Rows = append(out.Rows, ClassLeaderboardRow{
+			Rank:         i + 1,
+			UserID:       e.userID,
+			Handle:       e.handle,
+			Points:       e.points,
+			Solved:       e.solved,
+			Total:        e.total,
+			Contribution: completionPercent(e.solved, e.total),
+			IsMe:         meID != "" && e.userID == meID,
+			LastSolvedAt: e.lastSolved,
+		})
+	}
+	return out
 }
 
 func (a ClassAccess) CanManage(platformAdmin bool) bool {
@@ -988,10 +1076,12 @@ func (s *Store) ClassDetail(ctx context.Context, classID string) (ClassDetail, e
 		return ClassDetail{}, err
 	}
 	out := ClassDetail{
-		Class:    summary,
-		Students: []ClassStudentRow{},
-		Labs:     []ClassLabRow{},
-		Activity: []ClassActivityRow{},
+		Class:             summary,
+		Students:          []ClassStudentRow{},
+		Labs:              []ClassLabRow{},
+		Activity:          []ClassActivityRow{},
+		DifficultyProfile: []ClassProfileBucket{},
+		CategoryProfile:   []ClassProfileBucket{},
 	}
 
 	studentRows, err := s.pool.Query(ctx, `
@@ -1085,5 +1175,252 @@ func (s *Store) ClassDetail(ctx context.Context, classID string) (ClassDetail, e
 	if err := activityRows.Err(); err != nil {
 		return ClassDetail{}, err
 	}
+
+	out.DifficultyProfile, out.CategoryProfile = buildClassProfiles(out.Labs)
+
+	today := time.Now().UTC()
+	startDay := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -6)
+	dayRows, err := s.pool.Query(ctx, `
+		select to_char(s.solved_at at time zone 'UTC', 'YYYY-MM-DD'), l.difficulty, count(*)::int
+		from class_members cm
+		join users u on u.id = cm.user_id and u.status = 'active'
+		join class_labs cl on cl.class_id = cm.class_id
+		join labs l on l.id = cl.lab_id and l.is_active and not l.exam_exclusive
+		join solves s on s.client_id = u.client_id and s.lab_id = cl.lab_id
+		where cm.class_id::text = $1 and s.solved_at >= $2
+		group by 1, 2`, classID, startDay)
+	if err != nil {
+		return ClassDetail{}, fmt.Errorf("class daily activity: %w", err)
+	}
+	defer dayRows.Close()
+	daily := make([]classDayCount, 0, 16)
+	for dayRows.Next() {
+		var row classDayCount
+		if err := dayRows.Scan(&row.Day, &row.Difficulty, &row.Count); err != nil {
+			return ClassDetail{}, fmt.Errorf("scan class daily activity: %w", err)
+		}
+		daily = append(daily, row)
+	}
+	if err := dayRows.Err(); err != nil {
+		return ClassDetail{}, err
+	}
+	out.Daily = buildClassDaily(today, daily)
 	return out, nil
+}
+
+type classDayCount struct {
+	Day        string
+	Difficulty string
+	Count      int
+}
+
+var difficultyOrder = []string{"easy", "medium", "hard"}
+
+func difficultyRank(key string) int {
+	for i, d := range difficultyOrder {
+		if d == key {
+			return i
+		}
+	}
+	return len(difficultyOrder)
+}
+
+// buildClassProfiles groups per-lab progress into difficulty and category
+// buckets. Possible solves are members times labs; solved is the sum of
+// members who validated each lab.
+func buildClassProfiles(labs []ClassLabRow) (difficulty []ClassProfileBucket, category []ClassProfileBucket) {
+	diffBuckets := map[string]*ClassProfileBucket{}
+	catBuckets := map[string]*ClassProfileBucket{}
+	add := func(m map[string]*ClassProfileBucket, key string, lab ClassLabRow) {
+		b, ok := m[key]
+		if !ok {
+			b = &ClassProfileBucket{Key: key}
+			m[key] = b
+		}
+		b.Labs++
+		b.Solved += lab.SolvedBy
+		b.Possible += lab.Members
+	}
+	for _, lab := range labs {
+		d := strings.ToLower(strings.TrimSpace(lab.Difficulty))
+		if d == "" {
+			d = "unknown"
+		}
+		add(diffBuckets, d, lab)
+		c := strings.TrimSpace(lab.Category)
+		if c == "" {
+			c = "Other"
+		}
+		add(catBuckets, c, lab)
+	}
+	collect := func(m map[string]*ClassProfileBucket, less func(a, b string) bool) []ClassProfileBucket {
+		out := make([]ClassProfileBucket, 0, len(m))
+		for _, b := range m {
+			b.Completion = completionPercent(b.Solved, b.Possible)
+			out = append(out, *b)
+		}
+		sort.Slice(out, func(i, j int) bool { return less(out[i].Key, out[j].Key) })
+		return out
+	}
+	difficulty = collect(diffBuckets, func(a, b string) bool {
+		ra, rb := difficultyRank(a), difficultyRank(b)
+		if ra != rb {
+			return ra < rb
+		}
+		return a < b
+	})
+	category = collect(catBuckets, func(a, b string) bool {
+		return strings.ToLower(a) < strings.ToLower(b)
+	})
+	return difficulty, category
+}
+
+// buildClassDaily fills the seven UTC days ending at today with validated solve
+// counts, split by difficulty.
+func buildClassDaily(today time.Time, rows []classDayCount) []ClassDayActivity {
+	day := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -6)
+	out := make([]ClassDayActivity, 7)
+	index := make(map[string]int, 7)
+	for i := range out {
+		key := day.AddDate(0, 0, i).Format("2006-01-02")
+		out[i] = ClassDayActivity{Date: key}
+		index[key] = i
+	}
+	for _, row := range rows {
+		i, ok := index[row.Day]
+		if !ok || row.Count <= 0 {
+			continue
+		}
+		out[i].Total += row.Count
+		switch strings.ToLower(strings.TrimSpace(row.Difficulty)) {
+		case "easy":
+			out[i].Easy += row.Count
+		case "medium":
+			out[i].Medium += row.Count
+		case "hard":
+			out[i].Hard += row.Count
+		}
+	}
+	return out
+}
+
+// ClassLeaderboard ranks members across every class the signed-in account can
+// see. Points and contribution come straight from solves on the labs attached
+// to those classes.
+func (s *Store) ClassLeaderboard(ctx context.Context, userID string, platformAdmin bool) (ClassLeaderboard, error) {
+	scope := "none"
+	orgName := ""
+	var ids []string
+	var err error
+
+	staff, err := s.StaffByUser(ctx, userID)
+	if err != nil {
+		return ClassLeaderboard{}, err
+	}
+	switch {
+	case staff != nil && staff.Role == "admin":
+		scope, orgName = "org", staff.OrgName
+		ids, err = s.leaderboardClassIDs(ctx, `
+			select c.id::text from classes c
+			join organizations o on o.id = c.organization_id and o.is_active
+			where c.organization_id::text = $1`, staff.OrgID)
+	case staff != nil:
+		scope, orgName = "classes", staff.OrgName
+		ids, err = s.leaderboardClassIDs(ctx, `
+			select c.id::text from classes c
+			join organizations o on o.id = c.organization_id and o.is_active
+			where c.organization_id::text = $1 and c.teacher_id::text = $2`, staff.OrgID, userID)
+	case platformAdmin:
+		scope = "platform"
+		ids, err = s.leaderboardClassIDs(ctx, `
+			select c.id::text from classes c
+			join organizations o on o.id = c.organization_id and o.is_active`)
+	default:
+		scope = "enrolled"
+		ids, err = s.leaderboardClassIDs(ctx, `
+			select cm.class_id::text from class_members cm
+			join classes c on c.id = cm.class_id
+			join organizations o on o.id = c.organization_id and o.is_active
+			where cm.user_id::text = $1`, userID)
+	}
+	if err != nil {
+		return ClassLeaderboard{}, err
+	}
+	if len(ids) == 0 {
+		if scope == "enrolled" {
+			scope = "none"
+		}
+		return buildClassLeaderboard(scope, orgName, userID, nil), nil
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		with scope_classes as (
+			select c.id from classes c where c.id::text = any($1::text[])
+		),
+		members as (
+			select distinct cm.user_id
+			from class_members cm
+			join scope_classes sc on sc.id = cm.class_id
+			join users u on u.id = cm.user_id and u.status = 'active'
+		),
+		member_labs as (
+			select cm.user_id, l.id as lab_id
+			from class_members cm
+			join scope_classes sc on sc.id = cm.class_id
+			join class_labs cl on cl.class_id = cm.class_id
+			join labs l on l.id = cl.lab_id and l.is_active and not l.exam_exclusive
+			group by cm.user_id, l.id
+		),
+		progress as (
+			select m.user_id,
+			       count(ml.lab_id)::int as total,
+			       count(s.lab_id)::int as solved,
+			       coalesce(sum(s.points), 0)::int as points,
+			       max(s.solved_at) as last_solved
+			from members m
+			join users u on u.id = m.user_id
+			left join member_labs ml on ml.user_id = m.user_id
+			left join solves s on s.lab_id = ml.lab_id and s.client_id = u.client_id
+			group by m.user_id
+		)
+		select u.id::text, u.handle, p.points, p.solved, p.total, p.last_solved
+		from progress p
+		join users u on u.id = p.user_id
+		order by p.points desc, p.solved desc, u.handle asc
+		limit 500`, ids)
+	if err != nil {
+		return ClassLeaderboard{}, fmt.Errorf("class leaderboard: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make([]leaderboardEntry, 0, 32)
+	for rows.Next() {
+		var e leaderboardEntry
+		if err := rows.Scan(&e.userID, &e.handle, &e.points, &e.solved, &e.total, &e.lastSolved); err != nil {
+			return ClassLeaderboard{}, fmt.Errorf("scan leaderboard row: %w", err)
+		}
+		entries = append(entries, e)
+	}
+	if err := rows.Err(); err != nil {
+		return ClassLeaderboard{}, err
+	}
+	return buildClassLeaderboard(scope, orgName, userID, entries), nil
+}
+
+func (s *Store) leaderboardClassIDs(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("leaderboard classes: %w", err)
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0, 8)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan leaderboard class: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

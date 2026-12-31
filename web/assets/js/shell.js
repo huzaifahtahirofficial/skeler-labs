@@ -72,6 +72,9 @@
             '<a class="nav-item" data-nav="classes" href="/classes">' +
               S.icon("users") + "<span>Classes</span>" +
             "</a>" +
+            '<a class="nav-item" data-nav="university-launcher" href="/university-launcher">' +
+              S.icon("building") + "<span>University Launcher</span>" +
+            "</a>" +
             '<a class="nav-item" data-nav="manual" href="/about">' +
               S.icon("book") + "<span>Manual</span>" +
             "</a>" +

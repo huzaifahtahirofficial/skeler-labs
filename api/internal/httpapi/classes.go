@@ -52,6 +52,21 @@ func (a *API) handleClassesDashboard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dash)
 }
 
+// handleClassesLeaderboard returns members ranked by validated points across
+// the classes the signed-in account can see.
+func (a *API) handleClassesLeaderboard(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	board, err := a.store.ClassLeaderboard(ctx, user.ID, user.Role == "admin")
+	if err != nil {
+		a.classFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, board)
+}
+
 /* ---------------------------------------------------------- classes: student */
 
 func (a *API) handleJoinClass(w http.ResponseWriter, r *http.Request) {
