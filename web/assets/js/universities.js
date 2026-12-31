@@ -1,8 +1,8 @@
 /* ==========================================================================
    Skeler Labs — universities.js
-   Public seat programs: organization board, domain attribution copy and the
-   inbound seat request form. Every row is privacy-safe and comes from the
-   public /api/universities endpoint.
+   Public seat programs: separate university and corporate rankings, domain
+   attribution copy and the inbound seat request form. Every row is
+   privacy-safe and comes from the public /api/universities endpoint.
    ========================================================================== */
 (function () {
   "use strict";
@@ -10,15 +10,29 @@
   const S = window.Skeler;
   S.mountShell("universities", { public: true });
 
-  const bodyEl = document.querySelector("[data-uni-body]");
+  const boards = {
+    university: {
+      body: document.querySelector('[data-uni-body="university"]'),
+      count: document.querySelector("[data-uni-count-university]"),
+      label: "University",
+      empty: "No university seat programs yet",
+      emptyHint: "Universities appear here once their email domain is activated.",
+    },
+    company: {
+      body: document.querySelector('[data-uni-body="company"]'),
+      count: document.querySelector("[data-uni-count-company]"),
+      label: "Company",
+      empty: "No corporate seat programs yet",
+      emptyHint: "Companies appear here once their email domain is activated.",
+    },
+  };
   const searchEl = document.querySelector("[data-uni-search]");
-  const filterEl = document.querySelector("[data-uni-filters]");
-  const countEl = document.querySelector("[data-uni-count]");
+  const totalEl = document.querySelector("[data-uni-count]");
   const formEl = document.querySelector("[data-uni-form]");
   const msgEl = document.querySelector("[data-uni-msg]");
   const submitEl = document.querySelector("[data-uni-submit]");
 
-  const state = { items: [], kind: "", q: "" };
+  const state = { universities: [], companies: [], q: "" };
 
   function text(value) {
     return S.escape(value || "");
@@ -51,44 +65,41 @@
     );
   }
 
-  function visibleItems() {
+  function visible(items) {
     const q = state.q.trim().toLowerCase();
-    return state.items.filter(function (item) {
-      if (state.kind && item.kind !== state.kind) return false;
-      if (!q) return true;
+    if (!q) return items;
+    return items.filter(function (item) {
       return (item.name || "").toLowerCase().indexOf(q) !== -1 ||
         (item.country || "").toLowerCase().indexOf(q) !== -1;
     });
   }
 
-  function render() {
-    if (!bodyEl) return;
-    const rows = visibleItems();
+  function emptyRow(icon, title, hint, action) {
+    return (
+      '<tr><td colspan="5"><div class="uni-inline-empty">' +
+        S.icon(icon) +
+        "<strong>" + title + "</strong>" +
+        "<span>" + hint + "</span>" +
+        (action || "") +
+      "</div></td></tr>"
+    );
+  }
 
-    if (!state.items.length) {
-      bodyEl.innerHTML =
-        '<tr><td colspan="5"><div class="uni-inline-empty">' +
-          S.icon("cap") +
-          "<strong>No seat programs on the board yet</strong>" +
-          '<span>Organizations appear here once a domain is activated. ' +
-            '<a href="#apply">Request seats</a> to open one.</span>' +
-        "</div></td></tr>";
-      if (countEl) countEl.textContent = "0";
-      return;
-    }
+  function renderBoard(kind) {
+    const meta = boards[kind];
+    if (!meta.body) return;
+    const all = kind === "company" ? state.companies : state.universities;
+    const rows = visible(all);
 
     if (!rows.length) {
-      bodyEl.innerHTML =
-        '<tr><td colspan="5"><div class="uni-inline-empty">' +
-          S.icon("search") +
-          "<strong>No match</strong>" +
-          "<span>Try another name, country or organization type.</span>" +
-        "</div></td></tr>";
-      if (countEl) countEl.textContent = "0";
+      meta.body.innerHTML = all.length
+        ? emptyRow("search", "No match", "Try another name or country.")
+        : emptyRow("cap", meta.empty, meta.emptyHint + ' <a href="#apply">Request seats</a> to open one.');
+      if (meta.count) meta.count.textContent = "0";
       return;
     }
 
-    bodyEl.innerHTML = rows.map(function (item, index) {
+    meta.body.innerHTML = rows.map(function (item, index) {
       const country = item.country ? text(item.country) : '<span class="uni-muted">—</span>';
       return (
         "<tr>" +
@@ -101,62 +112,59 @@
       );
     }).join("");
 
-    if (countEl) countEl.textContent = String(rows.length);
+    if (meta.count) meta.count.textContent = String(rows.length);
+  }
+
+  function render() {
+    renderBoard("university");
+    renderBoard("company");
   }
 
   function paintRail() {
-    const members = state.items.reduce(function (sum, item) { return sum + (item.members || 0); }, 0);
-    const respects = state.items.reduce(function (sum, item) { return sum + (item.respects || 0); }, 0);
+    const all = state.universities.concat(state.companies);
+    const members = all.reduce(function (sum, item) { return sum + (item.members || 0); }, 0);
+    const respects = all.reduce(function (sum, item) { return sum + (item.respects || 0); }, 0);
     const set = function (selector, value) {
       const el = document.querySelector(selector);
       if (el) el.textContent = value;
     };
-    set("[data-rail-orgs]", S.formatCount(state.items.length));
+    set("[data-rail-orgs]", S.formatCount(all.length));
     set("[data-rail-members]", S.formatCount(members));
     set("[data-rail-respects]", S.formatCount(respects));
+    if (totalEl) totalEl.textContent = String(all.length);
+  }
 
-    const university = state.items.filter(function (item) { return item.kind === "university"; }).length;
-    const company = state.items.filter(function (item) { return item.kind === "company"; }).length;
-    set("[data-uni-n-all]", state.items.length);
-    set("[data-uni-n-university]", university);
-    set("[data-uni-n-company]", company);
+  function showUnavailable(message) {
+    const row = emptyRow(
+      "server",
+      "Boards unavailable",
+      text(message),
+      '<button class="btn btn-sm" type="button" data-uni-retry>Try again</button>'
+    );
+    Object.keys(boards).forEach(function (kind) {
+      if (boards[kind].body) boards[kind].body.innerHTML = row;
+      if (boards[kind].count) boards[kind].count.textContent = "—";
+    });
+    const retry = document.querySelector("[data-uni-retry]");
+    if (retry) retry.addEventListener("click", load);
   }
 
   async function load() {
-    if (!bodyEl) return;
+    if (!boards.university.body && !boards.company.body) return;
     try {
       const data = await S.api("/api/universities");
-      state.items = (data && data.items) || [];
+      state.universities = (data && data.universities) || [];
+      state.companies = (data && data.companies) || [];
       paintRail();
       render();
     } catch (err) {
-      bodyEl.innerHTML =
-        '<tr><td colspan="5"><div class="uni-inline-empty">' +
-          S.icon("server") +
-          "<strong>Board unavailable</strong>" +
-          "<span>" + text(err.message || "The API did not respond.") + "</span>" +
-          '<button class="btn btn-sm" type="button" data-uni-retry>Try again</button>' +
-        "</div></td></tr>";
-      const retry = document.querySelector("[data-uni-retry]");
-      if (retry) retry.addEventListener("click", load);
+      showUnavailable(err.message || "The API did not respond.");
     }
   }
 
   if (searchEl) {
     searchEl.addEventListener("input", function () {
       state.q = searchEl.value || "";
-      render();
-    });
-  }
-
-  if (filterEl) {
-    filterEl.addEventListener("click", function (event) {
-      const btn = event.target.closest("[data-uni-kind]");
-      if (!btn) return;
-      state.kind = btn.getAttribute("data-uni-kind") || "";
-      filterEl.querySelectorAll("[data-uni-kind]").forEach(function (chip) {
-        chip.classList.toggle("is-on", chip === btn);
-      });
       render();
     });
   }

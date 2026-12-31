@@ -69,6 +69,9 @@
             '<a class="nav-item" data-nav="universities" href="/universities">' +
               S.icon("cap") + "<span>Universities</span>" +
             "</a>" +
+            '<a class="nav-item" data-nav="classes" href="/classes">' +
+              S.icon("users") + "<span>Classes</span>" +
+            "</a>" +
             '<a class="nav-item" data-nav="manual" href="/about">' +
               S.icon("book") + "<span>Manual</span>" +
             "</a>" +
@@ -241,6 +244,7 @@
         '<a href="/advance-labs">Advance Labs</a>' +
         '<a href="/enterprise-environments">Enterprise Environments</a>' +
         '<a href="/universities">Universities</a>' +
+        '<a href="/classes">Classes</a>' +
         '<a href="/account">Account</a>' +
         '<a href="/leaderboard">Leaderboard</a>' +
       "</div>" +

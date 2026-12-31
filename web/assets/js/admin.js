@@ -1664,6 +1664,12 @@
     }
     orgsEl.innerHTML = state.orgs.map(function (org) {
       const domains = (org.domains || []).join(", ") || "no domains";
+      const staff = org.staff || [];
+      const staffText = staff.length
+        ? staff.map(function (m) {
+            return S.escape(m.handle) + " (" + (m.role === "admin" ? "admin" : "teacher") + ")";
+          }).join(", ")
+        : "no staff appointed";
       return (
         '<article class="path-admin-item">' +
           organizationGlyph(org) +
@@ -1672,13 +1678,18 @@
             '<span class="path-admin-meta">' + S.escape(org.slug) + " · " +
               (org.kind === "company" ? "Company" : "University") +
               (org.country ? " · " + S.escape(org.country) : "") +
-              " · " + S.formatCount(org.seats) + " " + S.plural(org.seats, "seat") + "</span>" +
+              " · " + S.formatCount(org.seats) + " " + S.plural(org.seats, "seat") +
+              " · " + S.formatCount(org.classes || 0) + " " +
+              S.plural(org.classes || 0, "class", "classes") + "</span>" +
             '<span class="path-admin-desc">' + S.escape(domains) + " · " +
               S.formatCount(org.members) + " " + S.plural(org.members, "member") + " · " +
               S.formatCount(org.respects) + " respects</span>" +
+            '<span class="path-admin-desc">Staff: ' + staffText + "</span>" +
           "</div>" +
           '<div class="path-admin-actions">' +
             organizationVisibility(org) +
+            '<button class="btn btn-sm" type="button" data-org-staff data-id="' +
+              S.escape(org.id) + '">Staff</button>' +
             '<button class="btn btn-sm" type="button" data-org-edit data-id="' +
               S.escape(org.id) + '">Edit</button>' +
             '<button class="btn btn-sm btn-danger" type="button" data-org-delete data-id="' +
@@ -1926,6 +1937,143 @@
     if (first) first.focus();
   }
 
+  function staffRoleLabel(role) {
+    return role === "admin" ? "University admin" : "Teacher";
+  }
+
+  function openStaffDialog(org) {
+    const base = "/api/admin/organizations/" + encodeURIComponent(org.id) + "/staff";
+    const scrim = document.createElement("div");
+    scrim.className = "modal-scrim";
+    scrim.innerHTML =
+      '<form class="modal-card is-wide path-form" role="dialog" aria-modal="true" ' +
+          'aria-labelledby="org-staff-title" novalidate>' +
+        '<span class="eyebrow">University staff</span>' +
+        '<h3 id="org-staff-title">' + S.escape(collectionClamp(org.name, 60)) + "</h3>" +
+        '<p class="admin-note">University admins create classes, manage every class in the ' +
+          "organization and grant the teacher attribute. Teachers create classes and manage the " +
+          "classes they own. Only active accounts on this organization's email domains can hold a " +
+          "staff role.</p>" +
+        '<div class="path-admin-list" data-staff-list><p class="muted">Loading staff…</p></div>' +
+        '<div class="field-row">' +
+          '<label class="field"><span class="field-label">Account email</span>' +
+            '<input name="email" type="email" maxlength="200" placeholder="teacher@university.edu" ' +
+              'autocomplete="off" spellcheck="false">' +
+            '<span class="field-help">Existing account on one of the organization\'s domains.</span>' +
+          "</label>" +
+          selectField("role", "Role", "teacher", [["teacher", "Teacher"], ["admin", "University admin"]]) +
+        "</div>" +
+        '<div class="form-msg" data-staff-msg role="alert"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-ghost" data-staff-cancel>Close</button>' +
+          '<button type="submit" class="btn btn-primary" data-staff-add>Appoint</button>' +
+        "</div>" +
+      "</form>";
+    document.body.appendChild(scrim);
+
+    const form = scrim.querySelector("form");
+    const listEl = form.querySelector("[data-staff-list]");
+    const msg = form.querySelector("[data-staff-msg]");
+    const addBtn = form.querySelector("[data-staff-add]");
+
+    function close() {
+      scrim.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", function (event) {
+      if (event.target === scrim || event.target.closest("[data-staff-cancel]")) close();
+    });
+
+    async function refresh() {
+      try {
+        const data = await adminApi(base);
+        const items = data.items || [];
+        if (!items.length) {
+          listEl.innerHTML = '<p class="muted">No staff yet. Appoint the first university admin below.</p>';
+          return;
+        }
+        listEl.innerHTML = items.map(function (m) {
+          return (
+            '<article class="path-admin-item">' +
+              '<span class="path-admin-thumb is-glyph">' +
+                S.icon(m.role === "admin" ? "shield" : "cap") + "</span>" +
+              '<div class="path-admin-copy">' +
+                "<strong>" + S.escape(m.handle) + "</strong>" +
+                '<span class="path-admin-meta">' + S.escape(m.email) + " · " +
+                  staffRoleLabel(m.role) + "</span>" +
+                '<span class="path-admin-desc">' + S.formatCount(m.classCount || 0) + " " +
+                  S.plural(m.classCount || 0, "class", "classes") + " owned</span>" +
+              "</div>" +
+              '<div class="path-admin-actions">' +
+                '<span class="admin-status is-live">' + staffRoleLabel(m.role) + "</span>" +
+                '<button class="btn btn-sm btn-danger" type="button" data-staff-remove data-id="' +
+                  S.escape(m.userId) + '" data-handle="' + S.escape(m.handle) + '">Remove</button>' +
+              "</div>" +
+            "</article>"
+          );
+        }).join("");
+      } catch (err) {
+        if (authExpired(err)) return;
+        listEl.innerHTML = '<p class="muted">Staff list unavailable. ' + S.escape(err.message || "") + "</p>";
+      }
+    }
+
+    listEl.addEventListener("click", async function (event) {
+      const remove = event.target.closest("[data-staff-remove]");
+      if (!remove) return;
+      const handle = remove.getAttribute("data-handle") || "this account";
+      if (!window.confirm('Remove "' + handle + '" from ' + org.name + " staff? Classes they teach stay in the organization and become unassigned.")) {
+        return;
+      }
+      remove.disabled = true;
+      try {
+        await adminApi(base + "/" + encodeURIComponent(remove.getAttribute("data-id")), {
+          method: "DELETE",
+        });
+        S.toast("Staff role removed.", "ok");
+        await refresh();
+        await loadUniversitiesAdmin();
+      } catch (err) {
+        remove.disabled = false;
+        if (authExpired(err)) return;
+        S.toast(err.message || "Could not remove staff.", "warn");
+      }
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const email = fieldValue(form, "email").trim().toLowerCase();
+      const role = fieldValue(form, "role") || "teacher";
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) {
+        setMsg(msg, "Enter a valid account email on the university domains.", "bad");
+        return;
+      }
+      addBtn.disabled = true;
+      setMsg(msg, "", "");
+      try {
+        await adminApi(base, {
+          method: "POST",
+          body: JSON.stringify({ email: email, role: role }),
+        });
+        form.reset();
+        S.toast(staffRoleLabel(role) + " appointed.", "ok");
+        await refresh();
+        await loadUniversitiesAdmin();
+      } catch (err) {
+        if (authExpired(err)) return;
+        setMsg(msg, err.message || "Could not appoint staff.", "bad");
+      } finally {
+        addBtn.disabled = false;
+      }
+    });
+
+    refresh();
+  }
+
   async function deleteOrganization(org) {
     if (!window.confirm('Delete "' + org.name + '"? Domains stop attributing and the public listing disappears. Accounts are not touched.')) {
       return;
@@ -1995,6 +2143,12 @@
         if (edit) {
           const org = organizationById(edit.getAttribute("data-id"));
           if (org) openOrganizationDialog(org);
+          return;
+        }
+        const staff = event.target.closest("[data-org-staff]");
+        if (staff) {
+          const org = organizationById(staff.getAttribute("data-id"));
+          if (org) openStaffDialog(org);
           return;
         }
         const remove = event.target.closest("[data-org-delete]");

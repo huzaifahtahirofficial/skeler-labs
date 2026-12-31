@@ -154,6 +154,22 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/community", a.handleCommunity)
 	mux.HandleFunc("GET /api/universities", a.handleUniversities)
 	mux.HandleFunc("POST /api/universities/apply", a.handleUniversityApply)
+	mux.HandleFunc("GET /api/classes", a.requireAuth(a.handleClassesDashboard))
+	mux.HandleFunc("POST /api/classes", a.requireAuth(a.handleCreateClass))
+	mux.HandleFunc("POST /api/classes/join", a.requireAuth(a.handleJoinClass))
+	mux.HandleFunc("GET /api/classes/{id}", a.requireAuth(a.handleClassDetail))
+	mux.HandleFunc("PUT /api/classes/{id}", a.requireAuth(a.handleUpdateClass))
+	mux.HandleFunc("DELETE /api/classes/{id}", a.requireAuth(a.handleDeleteClass))
+	mux.HandleFunc("POST /api/classes/{id}/code", a.requireAuth(a.handleRotateClassCode))
+	mux.HandleFunc("POST /api/classes/{id}/members", a.requireAuth(a.handleAddClassMember))
+	mux.HandleFunc("DELETE /api/classes/{id}/members/{userId}", a.requireAuth(a.handleRemoveClassMember))
+	mux.HandleFunc("POST /api/classes/{id}/labs", a.requireAuth(a.handleAddClassLab))
+	mux.HandleFunc("DELETE /api/classes/{id}/labs/{slug}", a.requireAuth(a.handleRemoveClassLab))
+	mux.HandleFunc("POST /api/classes/{id}/leave", a.requireAuth(a.handleLeaveClass))
+	mux.HandleFunc("GET /api/org/staff", a.requireAuth(a.handleOrgStaffList))
+	mux.HandleFunc("GET /api/org/accounts", a.requireAuth(a.handleOrgAccounts))
+	mux.HandleFunc("POST /api/org/staff", a.requireAuth(a.handleGrantOrgStaff))
+	mux.HandleFunc("DELETE /api/org/staff/{userId}", a.requireAuth(a.handleRevokeOrgStaff))
 	mux.HandleFunc("GET /api/hunts", a.handleHunts)
 	mux.HandleFunc("GET /api/hunts/certificate/{code}", a.handleHuntCertificate)
 	mux.HandleFunc("GET /api/hunts/seats", a.requireAuth(a.handleMyHuntSeats))
@@ -260,6 +276,9 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /api/admin/organizations", a.requireAdmin(a.handleAdminCreateOrganization))
 	mux.HandleFunc("PUT /api/admin/organizations/{id}", a.requireAdmin(a.handleAdminUpdateOrganization))
 	mux.HandleFunc("DELETE /api/admin/organizations/{id}", a.requireAdmin(a.handleAdminDeleteOrganization))
+	mux.HandleFunc("GET /api/admin/organizations/{id}/staff", a.requireAdmin(a.handleAdminOrgStaffList))
+	mux.HandleFunc("POST /api/admin/organizations/{id}/staff", a.requireAdmin(a.handleAdminGrantOrgStaff))
+	mux.HandleFunc("DELETE /api/admin/organizations/{id}/staff/{userId}", a.requireAdmin(a.handleAdminRevokeOrgStaff))
 	mux.HandleFunc("GET /api/admin/organization-applications", a.requireAdmin(a.handleAdminOrganizationApplications))
 	mux.HandleFunc("PATCH /api/admin/organization-applications/{id}", a.requireAdmin(a.handleAdminOrganizationApplicationStatus))
 	mux.HandleFunc("POST /api/admin/organization-applications/{id}/approve", a.requireAdmin(a.handleAdminApproveOrganizationApplication))
@@ -452,6 +471,22 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/community",
 			"GET /api/universities",
 			"POST /api/universities/apply",
+			"GET /api/classes (bearer)",
+			"POST /api/classes (bearer)",
+			"POST /api/classes/join (bearer)",
+			"GET /api/classes/{id} (bearer)",
+			"PUT /api/classes/{id} (bearer)",
+			"DELETE /api/classes/{id} (bearer)",
+			"POST /api/classes/{id}/code (bearer)",
+			"POST /api/classes/{id}/members (bearer)",
+			"DELETE /api/classes/{id}/members/{userId} (bearer)",
+			"POST /api/classes/{id}/labs (bearer)",
+			"DELETE /api/classes/{id}/labs/{slug} (bearer)",
+			"POST /api/classes/{id}/leave (bearer)",
+			"GET /api/org/staff (bearer)",
+			"GET /api/org/accounts (bearer)",
+			"POST /api/org/staff (bearer)",
+			"DELETE /api/org/staff/{userId} (bearer)",
 			"GET /api/admin/users (admin)",
 			"PATCH /api/admin/users/{id} (admin)",
 			"GET /api/admin/session (bearer)",
@@ -505,6 +540,9 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"POST /api/admin/organizations (bearer)",
 			"PUT /api/admin/organizations/{id} (bearer)",
 			"DELETE /api/admin/organizations/{id} (bearer)",
+			"GET /api/admin/organizations/{id}/staff (bearer)",
+			"POST /api/admin/organizations/{id}/staff (bearer)",
+			"DELETE /api/admin/organizations/{id}/staff/{userId} (bearer)",
 			"GET /api/admin/organization-applications (bearer)",
 			"PATCH /api/admin/organization-applications/{id} (bearer)",
 			"POST /api/admin/organization-applications/{id}/approve (bearer)",

@@ -428,24 +428,26 @@ type RecommendedSlideInput struct {
 // Organization is a university or company that holds a block of seats. Member
 // count and respects are derived from the email domains at read time.
 type Organization struct {
-	ID             string    `json:"id"`
-	Slug           string    `json:"slug"`
-	Name           string    `json:"name"`
-	Kind           string    `json:"kind"`
-	Country        string    `json:"country"`
-	WebsiteURL     string    `json:"websiteUrl,omitempty"`
-	LogoURL        string    `json:"logoUrl,omitempty"`
-	About          string    `json:"about,omitempty"`
-	Seats          int       `json:"seats"`
-	SeatPricePKR   int       `json:"seatPricePkr"`
-	SeatPeriodDays int       `json:"seatPeriodDays"`
-	BillingEmail   string    `json:"billingEmail,omitempty"`
-	IsPublic       bool      `json:"isPublic"`
-	IsActive       bool      `json:"isActive"`
-	Domains        []string  `json:"domains"`
-	Members        int       `json:"members"`
-	Respects       int       `json:"respects"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ID             string        `json:"id"`
+	Slug           string        `json:"slug"`
+	Name           string        `json:"name"`
+	Kind           string        `json:"kind"`
+	Country        string        `json:"country"`
+	WebsiteURL     string        `json:"websiteUrl,omitempty"`
+	LogoURL        string        `json:"logoUrl,omitempty"`
+	About          string        `json:"about,omitempty"`
+	Seats          int           `json:"seats"`
+	SeatPricePKR   int           `json:"seatPricePkr"`
+	SeatPeriodDays int           `json:"seatPeriodDays"`
+	BillingEmail   string        `json:"billingEmail,omitempty"`
+	IsPublic       bool          `json:"isPublic"`
+	IsActive       bool          `json:"isActive"`
+	Domains        []string      `json:"domains"`
+	Members        int           `json:"members"`
+	Respects       int           `json:"respects"`
+	Staff          []StaffMember `json:"staff,omitempty"`
+	Classes        int           `json:"classes"`
+	CreatedAt      time.Time     `json:"createdAt"`
 }
 
 // OrganizationInput is the validated admin payload for an organization.
@@ -477,6 +479,14 @@ type University struct {
 	About      string `json:"about,omitempty"`
 	Members    int    `json:"members"`
 	Respects   int    `json:"respects"`
+}
+
+// PublicBoards separates the university and corporate rankings so the two
+// audiences are never ranked against each other.
+type PublicBoards struct {
+	Universities []University `json:"universities"`
+	Companies    []University `json:"companies"`
+	Total        int          `json:"total"`
 }
 
 // OrganizationApplication is an inbound seat request from a university or

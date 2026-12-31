@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=72">
+  <link rel="stylesheet" href="assets/css/app.css?v=73">
 </head>
 <body>
   <main class="page" id="page">
@@ -33,7 +33,8 @@
         <img src="assets/img/skully-explorer.webp" width="2000" height="2000" alt="" loading="lazy" decoding="async">
       </figure>
       <div class="head-actions">
-        <a class="btn" href="#board"><span data-icon="trophy"></span>View the board</a>
+        <a class="btn" href="#board"><span data-icon="trophy"></span>View the boards</a>
+        <a class="btn" href="classes.html"><span data-icon="users"></span>Class progress</a>
         <a class="btn btn-primary" href="#apply">Request seats<span data-icon="arrowRight"></span></a>
       </div>
     </div>
@@ -46,8 +47,8 @@
 
     <section class="section" id="board">
       <div class="section-head">
-        <h2>Organization board <span class="count" data-uni-count>—</span></h2>
-        <span class="results-meta">Ranked by the XP your people earn</span>
+        <h2>Rankings <span class="count" data-uni-count>—</span></h2>
+        <span class="results-meta">Universities and companies are ranked on separate boards</span>
       </div>
 
       <div class="uni-toolbar">
@@ -56,28 +57,54 @@
           <input type="search" placeholder="Search organization or country" autocomplete="off"
             aria-label="Search organizations" data-uni-search>
         </label>
-        <div class="chip-row uni-filters" data-uni-filters role="group" aria-label="Filter by type">
-          <button class="chip is-on" type="button" data-uni-kind="">All <b data-uni-n-all>0</b></button>
-          <button class="chip" type="button" data-uni-kind="university">Universities <b data-uni-n-university>0</b></button>
-          <button class="chip" type="button" data-uni-kind="company">Companies <b data-uni-n-company>0</b></button>
-        </div>
       </div>
 
-      <div class="table-wrap">
-        <table class="uni-table">
-          <thead>
-            <tr>
-              <th class="uni-rank-col">#</th>
-              <th>Organization</th>
-              <th class="uni-hide-sm">Country</th>
-              <th class="uni-num-col">Members</th>
-              <th class="uni-num-col">Respects</th>
-            </tr>
-          </thead>
-          <tbody data-uni-body>
-            <tr><td colspan="5"><div class="skel" style="height:180px;border:0;background:transparent"></div></td></tr>
-          </tbody>
-        </table>
+      <div class="uni-boards">
+        <div class="card uni-board" id="university-ranking">
+          <div class="card-head">
+            <h2>University ranking</h2>
+            <span><b data-uni-count-university>—</b> listed</span>
+          </div>
+          <div class="table-wrap">
+            <table class="uni-table">
+              <thead>
+                <tr>
+                  <th class="uni-rank-col">#</th>
+                  <th>University</th>
+                  <th class="uni-hide-sm">Country</th>
+                  <th class="uni-num-col">Members</th>
+                  <th class="uni-num-col">Respects</th>
+                </tr>
+              </thead>
+              <tbody data-uni-body="university">
+                <tr><td colspan="5"><div class="skel" style="height:150px;border:0;background:transparent"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card uni-board" id="corporate-ranking">
+          <div class="card-head">
+            <h2>Corporate ranking</h2>
+            <span><b data-uni-count-company>—</b> listed</span>
+          </div>
+          <div class="table-wrap">
+            <table class="uni-table">
+              <thead>
+                <tr>
+                  <th class="uni-rank-col">#</th>
+                  <th>Company</th>
+                  <th class="uni-hide-sm">Country</th>
+                  <th class="uni-num-col">Members</th>
+                  <th class="uni-num-col">Respects</th>
+                </tr>
+              </thead>
+              <tbody data-uni-body="company">
+                <tr><td colspan="5"><div class="skel" style="height:150px;border:0;background:transparent"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -95,6 +122,10 @@
         <article class="card manual-card">
           <h3><span data-icon="activity"></span>The board maintains itself</h3>
           <p>Member counts and respects are derived from real solves, not copied into a spreadsheet. When someone graduates or leaves, the numbers follow their account with no manual cleanup.</p>
+        </article>
+        <article class="card manual-card">
+          <h3><span data-icon="users"></span>Classes with validated progress</h3>
+          <p>University admins grant the teacher attribute to accounts on their domains. Teachers create classes, attach labs and watch a live dashboard where each student's progress is validated automatically from solved labs — no manual marking. <a href="classes.html">Open class progress</a>.</p>
         </article>
       </div>
     </section>
@@ -176,7 +207,7 @@
 
   <script src="config.js"></script>
   <script src="assets/js/core.js?v=37"></script>
-  <script src="assets/js/shell.js?v=31"></script>
-  <script src="assets/js/universities.js?v=1"></script>
+  <script src="assets/js/shell.js?v=32"></script>
+  <script src="assets/js/universities.js?v=2"></script>
 </body>
 </html>

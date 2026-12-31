@@ -55,12 +55,12 @@ func (a *API) handleUniversities(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	items, err := a.store.PublicUniversities(ctx)
+	boards, err := a.store.PublicBoards(ctx)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
+	writeJSON(w, http.StatusOK, boards)
 }
 
 // handleUniversityApply records an inbound seat request. It is public and rate

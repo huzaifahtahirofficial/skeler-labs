@@ -24,9 +24,10 @@ const organizationStats = `
     left join solves sv on sv.client_id = u.client_id
     group by od.organization_id, u.client_id`
 
-// PublicUniversities ranks listed organizations by the XP their members have
-// earned. Domains are never returned on this surface.
-func (s *Store) PublicUniversities(ctx context.Context) ([]University, error) {
+// PublicBoards ranks listed organizations by the XP their members have earned,
+// with universities and companies ranked separately. Domains are never
+// returned on this surface.
+func (s *Store) PublicBoards(ctx context.Context) (PublicBoards, error) {
 	rows, err := s.pool.Query(ctx, `
 		with member_xp as (`+organizationStats+`)
 		select o.slug, o.name, o.kind, o.country, o.website_url, o.logo_url, o.about,
@@ -35,22 +36,30 @@ func (s *Store) PublicUniversities(ctx context.Context) ([]University, error) {
 		left join member_xp mx on mx.organization_id = o.id
 		where o.is_active and o.is_public
 		group by o.id
-		order by coalesce(sum(mx.xp), 0) desc, count(mx.client_id) desc, o.name`)
+		order by o.kind, coalesce(sum(mx.xp), 0) desc, count(mx.client_id) desc, o.name`)
 	if err != nil {
-		return nil, fmt.Errorf("public universities: %w", err)
+		return PublicBoards{}, fmt.Errorf("public boards: %w", err)
 	}
 	defer rows.Close()
 
-	items := make([]University, 0, 16)
+	boards := PublicBoards{
+		Universities: make([]University, 0, 16),
+		Companies:    make([]University, 0, 16),
+	}
 	for rows.Next() {
 		var u University
 		if err := rows.Scan(&u.Slug, &u.Name, &u.Kind, &u.Country,
 			&u.WebsiteURL, &u.LogoURL, &u.About, &u.Members, &u.Respects); err != nil {
-			return nil, fmt.Errorf("scan university: %w", err)
+			return PublicBoards{}, fmt.Errorf("scan public board: %w", err)
 		}
-		items = append(items, u)
+		if u.Kind == "company" {
+			boards.Companies = append(boards.Companies, u)
+		} else {
+			boards.Universities = append(boards.Universities, u)
+		}
+		boards.Total++
 	}
-	return items, rows.Err()
+	return boards, rows.Err()
 }
 
 // OrganizationForClient resolves the affiliation from the account's verified
@@ -101,7 +110,74 @@ func (s *Store) AdminOrganizations(ctx context.Context) ([]Organization, error) 
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if err := s.attachOrganizationExtras(ctx, items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// attachOrganizationExtras fills the staff roster and class count that are
+// only shown in the admin portal.
+func (s *Store) attachOrganizationExtras(ctx context.Context, items []Organization) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(items))
+	index := make(map[string]int, len(items))
+	for i := range items {
+		ids = append(ids, items[i].ID)
+		index[items[i].ID] = i
+		items[i].Staff = []StaffMember{}
+	}
+
+	staffRows, err := s.pool.Query(ctx, `
+		select os.organization_id::text, os.user_id::text, u.email, u.handle, os.role, os.created_at
+		from organization_staff os
+		join users u on u.id = os.user_id and u.status = 'active'
+		where os.organization_id::text = any($1::text[])
+		order by case os.role when 'admin' then 0 else 1 end, u.handle`, ids)
+	if err != nil {
+		return fmt.Errorf("organization staff: %w", err)
+	}
+	for staffRows.Next() {
+		orgID, member, err := scanStaffMember(staffRows)
+		if err != nil {
+			return err
+		}
+		if idx, ok := index[orgID]; ok {
+			items[idx].Staff = append(items[idx].Staff, member)
+		}
+	}
+	if err := staffRows.Err(); err != nil {
+		staffRows.Close()
+		return err
+	}
+	staffRows.Close()
+
+	countRows, err := s.pool.Query(ctx, `
+		select organization_id::text, count(*)::int
+		from classes
+		where organization_id::text = any($1::text[])
+		group by organization_id`, ids)
+	if err != nil {
+		return fmt.Errorf("organization classes: %w", err)
+	}
+	defer countRows.Close()
+	for countRows.Next() {
+		var orgID string
+		var count int
+		if err := countRows.Scan(&orgID, &count); err != nil {
+			return fmt.Errorf("scan organization classes: %w", err)
+		}
+		if idx, ok := index[orgID]; ok {
+			items[idx].Classes = count
+		}
+	}
+	return countRows.Err()
 }
 
 func scanOrganization(row scanner) (Organization, error) {
@@ -137,7 +213,15 @@ func (s *Store) adminOrganization(ctx context.Context, id string) (Organization,
 		from organizations o
 		left join stats st on st.organization_id = o.id
 		where o.id::text = $1`, id)
-	return scanOrganization(row)
+	item, err := scanOrganization(row)
+	if err != nil {
+		return Organization{}, err
+	}
+	items := []Organization{item}
+	if err := s.attachOrganizationExtras(ctx, items); err != nil {
+		return Organization{}, err
+	}
+	return items[0], nil
 }
 
 // AdminCreateOrganization inserts an organization and its domains in one
