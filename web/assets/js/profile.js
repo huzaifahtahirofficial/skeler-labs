@@ -9,6 +9,22 @@
   const S = window.Skeler;
   S.mountShell("profile", { public: true });
 
+  const EMOJI = {
+    verified: "RedCheckMark.gif",
+    streak: "Fire.gif",
+    xp: "sparkles_red.png",
+    clear: "100_white.png",
+  };
+
+  function emoji(name, cls) {
+    const file = EMOJI[name];
+    if (!file) return "";
+    return (
+      '<img class="emoji' + (cls ? " " + cls : "") + '" src="/assets/img/emojis/' + file +
+      '" width="16" height="16" alt="" aria-hidden="true" loading="lazy" decoding="async">'
+    );
+  }
+
   const rootEl = document.querySelector("[data-profile]");
 
   // /u/{handle} is rewritten server-side; the browser URL keeps the path and
@@ -55,7 +71,6 @@
     return (
       '<header class="pf-head">' +
         '<div class="pf-id">' +
-          '<span class="pf-avatar">' + S.avatar(p, "xl") + "</span>" +
           '<div class="pf-id-copy">' +
             '<span class="eyebrow">Operator dossier <span class="slash">/</span> ' +
               S.escape(S.rankLabel(p)) + "</span>" +
@@ -101,7 +116,7 @@
           "</span>" +
         "</div>" +
         '<div class="pf-xp">' +
-          "<span>Total XP</span>" +
+          "<span>" + emoji("xp") + "Total XP</span>" +
           "<strong>" + S.formatCount(p.xp) + "</strong>" +
         "</div>" +
       "</section>"
@@ -110,12 +125,12 @@
 
   function statsMarkup(p) {
     const cells = [
-      [S.formatCount(p.solves), "Machines cleared"],
-      [S.formatCount(p.streakWeeks), "Week streak"],
-      [Number(p.rankPosition) ? "#" + p.rankPosition : "—", "Global rank"],
-      [S.formatCount(p.downloads), "Download labs"],
-      [S.formatCount(p.hosted), "Hosted labs"],
-      [S.formatCount(p.challenge), "Challenges"],
+      [S.formatCount(p.solves), "Machines cleared", "clear"],
+      [S.formatCount(p.streakWeeks), "Week streak", "streak"],
+      [Number(p.rankPosition) ? "#" + p.rankPosition : "—", "Global rank", "xp"],
+      [S.formatCount(p.downloads), "Download labs", ""],
+      [S.formatCount(p.hosted), "Hosted labs", ""],
+      [S.formatCount(p.challenge), "Challenges", ""],
     ];
     return (
       '<section class="pf-stats" aria-label="Operator totals">' +
@@ -123,7 +138,7 @@
           return (
             '<div class="pf-stat">' +
               "<strong>" + cell[0] + "</strong>" +
-              "<span>" + cell[1] + "</span>" +
+              "<span>" + (cell[2] ? emoji(cell[2]) : "") + cell[1] + "</span>" +
             "</div>"
           );
         }).join("") +
@@ -143,7 +158,8 @@
     }
     return (
       '<div class="pf-solves-head">' +
-        '<div class="eyebrow">Cleared <span class="slash">/</span> Machines</div>' +
+        '<div class="eyebrow pf-solves-eyebrow">' + emoji("verified") +
+          'Cleared <span class="slash">/</span> Machines</div>' +
         '<span class="admin-count">' + solved.length + " " + S.plural(solved.length, "machine") + "</span>" +
       "</div>" +
       '<div class="table-wrap"><table class="lab-table">' +

@@ -8,6 +8,26 @@
   const S = window.Skeler;
   S.mountShell("account");
 
+  const EMOJI = {
+    verified: "RedCheckMark.gif",
+    streak: "Fire.gif",
+    xp: "sparkles_red.png",
+    clear: "100_white.png",
+    ticket: "diamond_ticket.png",
+    staff: "staffs.png",
+    alert: "warning.png",
+    pending: "Loading.gif",
+  };
+
+  function emoji(name, cls) {
+    const file = EMOJI[name];
+    if (!file) return "";
+    return (
+      '<img class="emoji' + (cls ? " " + cls : "") + '" src="/assets/img/emojis/' + file +
+      '" width="16" height="16" alt="" aria-hidden="true" loading="lazy" decoding="async">'
+    );
+  }
+
   const profileEl = document.querySelector("[data-profile-card]");
   const membershipEl = document.querySelector("[data-membership-card]");
   const emailCard = document.querySelector("[data-email-card]");
@@ -53,12 +73,6 @@
   const passwordMsg = document.querySelector("[data-password-msg]");
   const passwordSubmit = document.querySelector("[data-password-submit]");
 
-  const avatarCard = document.querySelector("[data-avatar-card]");
-  const avatarPicker = document.querySelector("[data-avatar-picker]");
-  const avatarClear = document.querySelector("[data-avatar-clear]");
-  const avatarMsg = document.querySelector("[data-avatar-msg]");
-
-  let avatars = [];
   let profileData = null;
 
   let user = S.currentUser();
@@ -100,7 +114,7 @@
       const manageMessage = S.upgradeMessage(user, activePlan);
       membershipEl.innerHTML =
         '<div class="membership-head">' +
-          '<span class="membership-icon">' + S.icon(admin ? "shield" : "key") + "</span>" +
+          '<span class="membership-icon">' + emoji(admin ? "staff" : "ticket") + "</span>" +
           "<div><span class=\"eyebrow\">Membership</span><h2>" +
             (admin ? "Administrator access" : advance ? "Advance Labs member" : squad ? "Squad member" : "Active subscriber") + "</h2></div>" +
           '<span class="tier-tag ranked">' +
@@ -133,7 +147,7 @@
       }).join("");
       membershipEl.innerHTML =
         '<div class="membership-head">' +
-          '<span class="membership-icon is-free">' + S.icon("clock") + "</span>" +
+          '<span class="membership-icon is-free">' + emoji("pending") + "</span>" +
           '<div><span class="eyebrow">Membership</span><h2>Payment under review</h2></div>' +
           '<span class="tier-tag">PENDING</span>' +
         "</div>" +
@@ -150,7 +164,7 @@
       }).join("");
       membershipEl.innerHTML =
         '<div class="membership-head">' +
-          '<span class="membership-icon is-free">' + S.icon("lock") + "</span>" +
+          '<span class="membership-icon is-free">' + (plan.expired ? emoji("alert") : S.icon("lock")) + "</span>" +
           '<div><span class="eyebrow">Membership</span><h2>' +
             (plan.expired ? "Membership expired" : "Free operator") + "</h2></div>" +
           '<span class="tier-tag">' + (plan.expired ? "EXPIRED" : "FREE") + "</span>" +
@@ -190,6 +204,7 @@
         '<div class="access-row"><span>Address</span><strong>' + S.escape(user.email) + "</strong></div>" +
         '<div class="access-row"><span>Status</span><strong>' +
           '<span class="tier-tag' + (verified ? " ranked" : "") + '">' +
+            emoji(verified ? "verified" : "alert") +
             (verified ? "VERIFIED" : "UNVERIFIED") + "</span></strong></div>" +
         (verified
           ? '<div class="access-row"><span>Confirmed</span><strong>' + S.escape(confirmed) + "</strong></div>"
@@ -252,6 +267,7 @@
         '<div class="access-row"><span>Number</span><strong>' + S.escape(number) + "</strong></div>" +
         '<div class="access-row"><span>Status</span><strong>' +
           '<span class="tier-tag' + (verified ? " ranked" : "") + '">' +
+            emoji(verified ? "verified" : "alert") +
             (verified ? "VERIFIED" : "UNVERIFIED") + "</span></strong></div>" +
       "</div>" +
       '<p class="form-hint">' +
@@ -282,94 +298,7 @@
     });
   }
 
-  /* -------------------------------------------------------------- avatars */
-
-  function selectedAvatarId() {
-    return (user && user.avatarId) || "";
-  }
-
-  function setAvatarBusy(busy) {
-    if (!avatarPicker) return;
-    avatarPicker.querySelectorAll("button").forEach(function (button) {
-      button.disabled = busy;
-    });
-    if (avatarClear) avatarClear.disabled = busy || !selectedAvatarId();
-  }
-
-  function renderAvatarPicker() {
-    if (!avatarPicker || !avatarCard) return;
-    avatarCard.setAttribute("aria-busy", "false");
-    if (!avatars.length) {
-      avatarPicker.innerHTML = '<p class="muted avatar-empty">The avatar library is empty. An administrator can add portraits from the admin portal.</p>';
-      return;
-    }
-    const current = selectedAvatarId();
-    avatarPicker.innerHTML = avatars
-      .map(function (option) {
-        const active = option.id === current;
-        return (
-          '<button type="button" class="avatar-choice' + (active ? " is-selected" : "") + '"' +
-            ' data-avatar-id="' + S.escape(option.id) + '" aria-pressed="' + (active ? "true" : "false") + '"' +
-            ' title="' + S.escape(option.name) + '">' +
-            '<span class="avatar has-img"><img src="' + S.escape(option.imageUrl) +
-              '" alt="" loading="lazy" decoding="async"></span>' +
-            '<span class="avatar-choice-name">' + S.escape(option.name) + "</span>" +
-            (active ? '<span class="avatar-choice-check">' + S.icon("check") + "</span>" : "") +
-          "</button>"
-        );
-      })
-      .join("");
-    setAvatarBusy(false);
-  }
-
-  function applyAvatarToChrome() {
-    if (!user) return;
-    document.querySelectorAll("[data-agent-avatar]").forEach(function (el) {
-      el.innerHTML = S.avatar(user);
-    });
-    document.querySelectorAll("[data-agent-avatar-pill]").forEach(function (el) {
-      el.innerHTML = S.avatar(user, "sm");
-    });
-    const profile = S.state.profile;
-    if (profile) {
-      profile.avatarId = user.avatarId || "";
-      profile.avatarName = user.avatarName || "";
-      profile.avatarUrl = user.avatarUrl || "";
-      renderProfile(profile);
-    }
-  }
-
-  async function chooseAvatar(id) {
-    if (!user || id === selectedAvatarId()) return;
-    setAvatarBusy(true);
-    setMsg(avatarMsg, "", "");
-    try {
-      const data = await S.api("/api/auth/profile/avatar", {
-        method: "PATCH",
-        body: JSON.stringify({ avatarId: id }),
-      });
-      user = data.user;
-      S.updateUser(user);
-      applyAvatarToChrome();
-      renderAvatarPicker();
-      setMsg(avatarMsg, id ? "Profile picture updated." : "Switched back to initials.", "ok");
-    } catch (err) {
-      setMsg(avatarMsg, err.message || "Could not update the profile picture.", "bad");
-      setAvatarBusy(false);
-    }
-  }
-
-  if (avatarPicker) {
-    avatarPicker.addEventListener("click", function (event) {
-      const choice = event.target.closest("[data-avatar-id]");
-      if (choice) chooseAvatar(choice.getAttribute("data-avatar-id"));
-    });
-  }
-  if (avatarClear) {
-    avatarClear.addEventListener("click", function () {
-      chooseAvatar("");
-    });
-  }
+  /* -------------------------------------------------------------- profile */
 
   function roleLabel(role) {
     return role === "admin" ? "Administrator" : "Operator";
@@ -405,6 +334,7 @@
   function renderProfile(p) {
     profileData = p;
     const clearance = S.percent(p.solves, S.state.stats ? S.state.stats.total : 0);
+    const admin = user.role === "admin";
     const orgChip = p.organization
       ? '<a class="org-chip" href="' +
           (p.organization.kind === "company" ? "/corporate-launcher" : "/university-launcher") + '" title="' +
@@ -414,43 +344,49 @@
       : "";
     profileEl.setAttribute("aria-busy", "false");
     profileEl.innerHTML =
-      '<div class="profile-identity">' +
-        '<span class="profile-avatar">' + S.avatar(p, "lg") + "</span>" +
-        '<div class="profile-copy">' +
-          '<span class="tier-tag ' + (user.role === "admin" ? "ranked" : "") + '">' +
-            (user.role === "admin" ? "ADMINISTRATOR" : "OPERATOR") + "</span>" +
-          "<h2>" + S.escape(p.handle) + "</h2>" +
-          '<p class="profile-email">' + S.escape(user.email) + "</p>" +
-          orgChip +
+      '<div class="profile-head">' +
+        '<div class="profile-head-top">' +
+          '<span class="eyebrow">Operator identity</span>' +
+          '<span class="tier-tag' + (admin ? " ranked" : "") + '">' +
+            emoji(admin ? "staff" : "xp") +
+            (admin ? "ADMINISTRATOR" : "OPERATOR") + "</span>" +
+        "</div>" +
+        "<h2>@" + S.escape(p.handle) + "</h2>" +
+        '<p class="profile-email">' + S.escape(user.email) + "</p>" +
+        '<div class="profile-badges">' + orgChip +
           '<span class="rank-tag">' + S.rankInsignia(p, "shield") + S.escape(S.rankLabel(p)) + "</span>" +
         "</div>" +
       "</div>" +
-      '<div class="rank-level">Level <strong>' + p.level + "</strong></div>" +
-      '<div class="progress-block">' +
-        '<div class="progress-label"><span>Next level</span>' +
-          '<span class="tag">' + S.formatCount(p.xpIntoLevel) + " / " + S.formatCount(p.xpForNext) + " XP</span></div>" +
-        '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + p.xpForNext +
-          '" aria-valuenow="' + p.xpIntoLevel + '"><i style="width:' + S.percent(p.xpIntoLevel, p.xpForNext) + '%"></i></div>' +
+      '<div class="profile-rank">' +
+        '<span class="rank-level">Level <strong>' + p.level + "</strong></span>" +
+        '<div class="progress-block">' +
+          '<div class="progress-label"><span>Next level</span>' +
+            '<span class="tag">' + S.formatCount(p.xpIntoLevel) + " / " + S.formatCount(p.xpForNext) + " XP</span></div>" +
+          '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + p.xpForNext +
+            '" aria-valuenow="' + p.xpIntoLevel + '"><i style="width:' + S.percent(p.xpIntoLevel, p.xpForNext) + '%"></i></div>' +
+        "</div>" +
       "</div>" +
       '<div class="mini-grid">' +
-        '<div class="mini-stat"><strong>' + S.formatCount(p.xp) + "</strong><span>Total XP</span></div>" +
-        '<div class="mini-stat"><strong>' + p.solves + "</strong><span>Solves</span></div>" +
-        '<div class="mini-stat"><strong>' + clearance + "%</strong><span>Clearance</span></div>" +
-        '<div class="mini-stat"><strong>' + p.streakWeeks + "</strong><span>Week streak</span></div>" +
+        '<div class="mini-stat"><strong>' + S.formatCount(p.xp) + "</strong><span>" + emoji("xp") + "Total XP</span></div>" +
+        '<div class="mini-stat"><strong>' + p.solves + "</strong><span>" + emoji("verified") + "Solves</span></div>" +
+        '<div class="mini-stat"><strong>' + clearance + "%</strong><span>" + emoji("clear") + "Clearance</span></div>" +
+        '<div class="mini-stat"><strong>' + p.streakWeeks + "</strong><span>" + emoji("streak") + "Week streak</span></div>" +
       "</div>" +
+      '<dl class="profile-rows">' +
+        '<div><dt>Operator ID</dt><dd class="mono" title="' + S.escape(p.clientId) + '">' +
+          S.escape(p.clientId) + "</dd></div>" +
+        '<div><dt>Country</dt><dd>' + S.escape(user.country || "Not set") + "</dd></div>" +
+        '<div><dt>Member since</dt><dd>' + S.escape(S.shortDate(user.createdAt)) + "</dd></div>" +
+      "</dl>" +
       '<div class="profile-foot">' +
-        '<span class="mono">ID ' + S.escape(p.clientId) + "</span>" +
         '<div class="profile-foot-actions">' +
           '<a class="btn btn-sm btn-ghost" href="/u/' + encodeURIComponent(p.handle) + '">' +
             S.icon("fingerprint") + "Public profile</a>" +
           '<button class="btn btn-sm btn-ghost" type="button" data-share-profile>' +
             S.icon("share") + "Share</button>" +
-          '<button class="btn btn-sm btn-ghost" type="button" data-copy-id>Copy ID</button>' +
+          '<button class="btn btn-sm btn-ghost" type="button" data-copy-id>' +
+            S.icon("copy") + "Copy ID</button>" +
         "</div>" +
-      "</div>" +
-      '<div class="profile-mascot">' +
-        '<img src="assets/img/skully-plush.webp" width="2000" height="2000" decoding="async" alt="Skully the skull plush waving">' +
-        "<div><strong>Skully</strong><span>Morale officer. Keeps the streak warm.</span></div>" +
       "</div>";
     S.icons(profileEl);
     profileEl.querySelector("[data-copy-id]").addEventListener("click", function () {
@@ -585,18 +521,17 @@
   renderPhoneCard();
 
   (async function load() {
-    profileEl.innerHTML = '<div class="skel" style="height:280px"></div>';
+    profileEl.innerHTML = '<div class="skel" style="height:360px"></div>';
     progressEl.innerHTML = '<div class="skel" style="height:140px"></div>';
     const results = await Promise.allSettled([
       S.api("/api/profile"),
       S.api("/api/stats"),
       S.api("/api/auth/me"),
-      S.api("/api/avatars"),
       S.api("/api/plans"),
     ]);
     if (results[1].status === "fulfilled") S.state.stats = results[1].value;
-    if (results[4].status === "fulfilled") {
-      S.state.plans = (results[4].value && results[4].value.items) || [];
+    if (results[3].status === "fulfilled") {
+      S.state.plans = (results[3].value && results[3].value.items) || [];
     }
     if (results[2].status === "fulfilled" && results[2].value.user) {
       user = results[2].value.user;
@@ -606,10 +541,6 @@
     renderMembership();
     renderEmailCard();
     renderPhoneCard();
-    if (results[3].status === "fulfilled") {
-      avatars = (results[3].value && results[3].value.items) || [];
-    }
-    renderAvatarPicker();
     if (results[0].status === "fulfilled") {
       renderProfile(results[0].value);
       renderProgress(results[0].value);
