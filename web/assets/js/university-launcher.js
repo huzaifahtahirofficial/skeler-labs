@@ -55,7 +55,7 @@
   ];
   const STAFF_VIEWS = ["organizations", "overview", "spaces", "library", "leaderboard", "explore", "rankings", "manage", "reporting"];
   const BASE_VIEWS = ["organizations", "overview", "spaces", "library", "leaderboard", "explore", "rankings"];
-  const SPACE_TABS = ["overview", "students", "labs", "leaderboard", "activity", "settings"];
+  const SPACE_TABS = ["overview", "skills", "students", "labs", "leaderboard", "activity", "settings"];
   const ORG_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,80}$/;
 
   const state = {
@@ -609,10 +609,14 @@
         '<a class="wsl-rail-link" href="/labs">' + S.icon("layers") + "<span>Browse labs</span></a>";
 
     const orgMark = '<span class="wsl-org-mark">' + S.icon(orgIcon) + "</span>";
+    const orgTitle = workspace ? orgName() : LAUNCHER_LABEL;
+    const orgSub = workspace
+      ? orgKindLabel() + " · " + myRoleLabel()
+      : (picker ? "Choose an organization" : "Seat program");
     const orgText =
       '<span class="wsl-org-text">' +
-        "<strong>" + text(LAUNCHER_LABEL) + "</strong>" +
-        "<span>" + text(workspace ? orgName() + " · " + myRoleLabel() : (picker ? "Choose an organization" : "Seat program")) + "</span>" +
+        "<strong>" + text(orgTitle) + "</strong>" +
+        "<span>" + text(orgSub) + "</span>" +
       "</span>";
     const orgBlock = workspace
       ? '<a class="wsl-org wsl-org-switch" href="#/organizations" title="Switch organization">' +
@@ -1219,6 +1223,7 @@
     };
     let panel = "";
     if (state.detailTab === "students") panel = studentsTab(c, students);
+    else if (state.detailTab === "skills") panel = skillsTab(c, students, labs);
     else if (state.detailTab === "labs") panel = labsTab(c, labs);
     else if (state.detailTab === "leaderboard") panel = spaceBoardTab(students);
     else if (state.detailTab === "activity") panel = activityTab(activity);
@@ -1249,6 +1254,7 @@
           "</div>" +
           '<div class="tabs cls-tabs wsl-space-tabs" role="tablist" aria-label="Batch views">' +
             tabBtn("overview", "Overview") +
+            tabBtn("skills", "Skills") +
             tabBtn("students", "Students", students.length) +
             tabBtn("labs", "Labs", labs.length) +
             tabBtn("leaderboard", "Rankings", students.length) +
@@ -1421,6 +1427,10 @@
     const completionCard =
       '<section class="card wsl-prof-card">' +
         '<div class="wsl-prof-head"><h3>Completion</h3><span>Collectively completed by all members</span></div>' +
+        '<div class="wsl-ov-big">' +
+          "<strong>" + completion + "<em>%</em></strong>" +
+          "<span>of assigned lab seats validated</span>" +
+        "</div>" +
         '<div class="wsl-ov-tiles">' +
           '<div class="wsl-ov-tile">' + S.icon("check") +
             "<strong>" + S.formatCount(c.solvedCount) + "<em>/" + S.formatCount(c.possibleCount) + "</em></strong>" +
@@ -1444,6 +1454,92 @@
         top +
         grid +
         activityMatrix(activity) +
+      "</div>"
+    );
+  }
+
+  function categorySkillRows(labs) {
+    const map = {};
+    labs.forEach(function (lab) {
+      const key = String(lab.category || "").trim() || "Other";
+      if (!map[key]) map[key] = { key: key, labs: 0, solved: 0, possible: 0, easy: 0, medium: 0, hard: 0 };
+      const row = map[key];
+      row.labs += 1;
+      row.solved += num(lab.solvedBy);
+      row.possible += num(lab.members);
+      const diff = String(lab.difficulty || "").toLowerCase();
+      if (diff === "easy" || diff === "medium" || diff === "hard") row[diff] += 1;
+    });
+    return Object.keys(map).map(function (key) {
+      const row = map[key];
+      row.completion = row.possible > 0 ? clampPercent(Math.round((row.solved * 100) / row.possible)) : 0;
+      return row;
+    }).sort(function (a, b) {
+      if (b.completion !== a.completion) return b.completion - a.completion;
+      if (b.labs !== a.labs) return b.labs - a.labs;
+      return a.key.toLowerCase().localeCompare(b.key.toLowerCase());
+    });
+  }
+
+  function skillsTab(c, students, labs) {
+    const detail = state.detail || {};
+    const diff = Array.isArray(detail.difficultyProfile) && detail.difficultyProfile.length
+      ? detail.difficultyProfile
+      : profileBuckets(labs, "difficulty");
+    const cat = Array.isArray(detail.categoryProfile) && detail.categoryProfile.length
+      ? detail.categoryProfile
+      : profileBuckets(labs, "category");
+    if (!labs.length) {
+      return (
+        '<div class="cls-tab-body">' +
+          emptyBlock(
+            "target",
+            "No skills data yet",
+            "Assign labs to this batch and the difficulty and category profiles fill in as solves are validated."
+          ) +
+        "</div>"
+      );
+    }
+    const rows = categorySkillRows(labs).map(function (row) {
+      const completion = clampPercent(row.completion);
+      const mix = [
+        row.easy ? '<span class="wsl-chip is-easy">Easy <b>' + row.easy + "</b></span>" : "",
+        row.medium ? '<span class="wsl-chip is-medium">Medium <b>' + row.medium + "</b></span>" : "",
+        row.hard ? '<span class="wsl-chip is-hard">Hard <b>' + row.hard + "</b></span>" : "",
+      ].filter(Boolean).join("");
+      return (
+        "<tr>" +
+          '<td><div class="cls-who"><strong>' + text(row.key) + "</strong></div></td>" +
+          '<td><div class="wsl-chip-list">' + (mix || '<span class="cls-muted">—</span>') + "</div></td>" +
+          '<td class="uni-num-col">' + num(row.labs) + "</td>" +
+          '<td class="uni-num-col">' + S.formatCount(row.solved) + " / " + S.formatCount(row.possible) + "</td>" +
+          '<td><div class="cls-cellbar">' + progressBar(completion) + "<b>" + completion + "%</b></div></td>" +
+        "</tr>"
+      );
+    }).join("");
+    return (
+      '<div class="cls-tab-body wsl-ov">' +
+        '<div class="wsl-ov-grid wsl-ov-grid-2">' +
+          profileCard("Difficulty profile", "From all assigned labs", profileRows(diff), "No labs assigned yet.") +
+          profileCard("Category profile", "From all assigned labs", profileRows(cat), "No labs assigned yet.") +
+        "</div>" +
+        '<section class="card wsl-prof-card wsl-skills-card">' +
+          '<div class="wsl-prof-head">' +
+            "<h3>Skill coverage</h3>" +
+            "<span>Where this batch is strong and where validated solves are still missing, by category and difficulty.</span>" +
+          "</div>" +
+          '<div class="table-wrap cls-tablewrap">' +
+            '<table class="uni-table cls-table wsl-table">' +
+              "<thead><tr>" +
+                "<th>Category</th><th>Difficulty mix</th>" +
+                '<th class="uni-num-col">Labs</th>' +
+                '<th class="uni-num-col">Validated</th>' +
+                "<th>Completion</th>" +
+              "</tr></thead>" +
+              "<tbody>" + rows + "</tbody>" +
+            "</table>" +
+          "</div>" +
+        "</section>" +
       "</div>"
     );
   }
@@ -1997,7 +2093,9 @@
         const r = item.row;
         return (
           '<article class="wsl-podium-card ' + item.cls + (r.isMe ? " is-me" : "") + '">' +
-            '<span class="wsl-podium-rank">' + text(ordinal(r.rank)) + "</span>" +
+            '<span class="wsl-podium-rank" aria-label="' + text(ordinal(r.rank)) + '">' +
+              "<b>" + num(r.rank) + "</b>" +
+            "</span>" +
             '<span class="wsl-podium-avatar">' + S.avatar({ handle: r.handle }) + "</span>" +
             '<a class="wsl-podium-handle" href="/u/' + encodeURIComponent(r.handle) + '">@' + text(r.handle) + "</a>" +
             (r.isMe ? '<span class="wsl-you">You</span>' : "") +
@@ -2062,7 +2160,6 @@
           "<div>" +
             '<div class="eyebrow">' + text(MEMBER_WORD) + ' rankings <span class="slash">/</span> ' +
               text(boardScopeShort(b)) + "</div>" +
-            "<h2>" + text(MEMBER_WORD) + " rankings</h2>" +
             '<p class="cls-sub">Points come only from labs your batches assign — every solve is validated automatically. ' +
               "Contribution is the share of assigned labs a " + text(MEMBER_LOWER) + " has solved.</p>" +
           "</div>" +
@@ -2099,7 +2196,10 @@
     return (
       '<div class="wsl-stack">' +
         head +
-        podiumHTML(rows.slice(0, 3)) +
+        '<div class="wsl-podium-stage">' +
+          '<div class="wsl-podium-title">Your score leaderboard</div>' +
+          podiumHTML(rows.slice(0, 3)) +
+        "</div>" +
         leaderboardTable(rows) +
       "</div>"
     );

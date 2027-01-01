@@ -1,9 +1,11 @@
 /* ==========================================================================
    Skeler Enterprise — enterprise-shell.js
-   Chrome for the organization console: a single product bar instead of the
-   consumer sidebar, plus link rewriting so anything that belongs to the
-   consumer app (labs, global leaderboard, legal pages) opens on the main
-   domain instead of dead-ending on this deployment.
+   Chrome for the organization console. The landing chooser uses a single
+   product bar; the university/corporate workspace is a full-height app frame
+   whose sidebar carries the brand, organization switcher, navigation, batch
+   tiles and account. Links that belong to the consumer app (labs, global
+   leaderboard, legal pages) open on the main domain instead of dead-ending
+   on this deployment.
    ========================================================================== */
 (function () {
   "use strict";
@@ -80,10 +82,12 @@
 
   function hydrate() {
     const slot = document.querySelector("[data-ent-account]");
-    if (!slot) return;
-    const session = S.session();
-    slot.innerHTML = accountHTML(session && session.user);
-    S.icons(slot);
+    if (slot) {
+      const session = S.session();
+      slot.innerHTML = accountHTML(session && session.user);
+      S.icons(slot);
+    }
+    if (document.body.classList.contains("ent-workspace")) decorateWorkspace();
   }
 
   /* --------------------------------------------------------- link routing */
@@ -135,6 +139,74 @@
     });
   }
 
+  /* ------------------------------------------------------ workspace frame */
+
+  function mountWorkspaceChrome() {
+    const page = document.getElementById("page");
+    if (!page || !page.parentNode) return;
+    document.body.classList.add("ent-workspace");
+    const shell = document.createElement("div");
+    shell.className = "ent-shell ent-shell-workspace";
+    page.parentNode.insertBefore(shell, page);
+    shell.appendChild(page);
+    observeLinks();
+  }
+
+  // The launcher replaces its root markup on every render, so the brand and
+  // account blocks are re-injected into the rail whenever the rail changes.
+  function decorateWorkspace() {
+    const rail = document.querySelector(".wsl-rail");
+    if (!rail) return;
+    if (!rail.querySelector(".ent-rail-brand")) {
+      const brand = document.createElement("a");
+      brand.className = "ent-rail-brand";
+      brand.href = "#/overview";
+      brand.setAttribute("aria-label", "Skeler Enterprise workspace home");
+      brand.innerHTML =
+        '<span class="brand-mark"><img src="assets/img/plush-mark.png" width="128" height="128" alt="" decoding="async"></span>' +
+        '<span class="brand-text"><strong>SKELER</strong><span>ENTERPRISE</span></span>';
+      rail.insertBefore(brand, rail.firstChild);
+    }
+    rail.querySelectorAll(".wsl-space-dot").forEach(function (dot) {
+      if (!dot.firstChild) dot.innerHTML = S.icon("layers");
+    });
+    if (!rail.querySelector(".ent-rail-account")) {
+      const session = S.session();
+      const user = session && session.user;
+      if (!user) return;
+      const name = user.handle || user.email || "Account";
+      const email = user.email && user.handle && user.email !== user.handle ? user.email : "";
+      const acct = document.createElement("div");
+      acct.className = "ent-rail-account";
+      acct.innerHTML =
+        '<span class="ent-user">' + S.avatar(user) +
+          '<span class="ent-user-copy">' +
+            "<strong>" + S.escape(name) + "</strong>" +
+            (email ? "<span>" + S.escape(email) + "</span>" : "") +
+          "</span>" +
+        "</span>" +
+        '<div class="ent-rail-account-actions">' +
+          '<button type="button" class="ent-rail-action" data-ent-signout>' +
+            S.icon("arrowRight") + "<span>Sign out</span>" +
+          "</button>" +
+          '<a class="ent-rail-action" href="' + mainAppURL("/") + '">' +
+            S.icon("external") + "<span>Skeler Labs</span>" +
+          "</a>" +
+        "</div>";
+      rail.appendChild(acct);
+    }
+  }
+
+  function observeWorkspace() {
+    const root = document.querySelector("[data-wsl-root]");
+    if (!root || root.__entObserved || typeof MutationObserver !== "function") return;
+    root.__entObserved = true;
+    const obs = new MutationObserver(function () {
+      if (document.body.classList.contains("ent-workspace")) decorateWorkspace();
+    });
+    obs.observe(root, { childList: true });
+  }
+
   /* ---------------------------------------------------------------- mount */
 
   function mountChrome(active) {
@@ -163,9 +235,15 @@
   function mountEnterpriseChrome(active) {
     const session = S.requireAuth();
     if (!session) return null;
+    const workspace = active !== "console";
     if (!chromeMounted) {
-      mountChrome(active);
+      if (workspace) mountWorkspaceChrome();
+      else mountChrome(active);
       chromeMounted = true;
+    }
+    if (workspace) {
+      decorateWorkspace();
+      observeWorkspace();
     }
     hydrate();
     return session;
@@ -175,7 +253,7 @@
   S.mountEnterpriseChrome = mountEnterpriseChrome;
 
   // The shared launcher boots through these two hooks; point them at the
-  // enterprise chrome so the page gets the console bar instead of the sidebar.
+  // enterprise workspace frame instead of the consumer sidebar.
   S.mountShell = function (active) {
     mountEnterpriseChrome(active || "workspace");
     return {

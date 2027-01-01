@@ -10877,9 +10877,9 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 }
 .wsl-org-card-meta {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
 }
 .wsl-org-role {
@@ -10975,6 +10975,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .wsl-org-current { color: var(--red-bright); }
 .wsl-org-current svg { width: 12px; height: 12px; }
 .wsl-org-note {
+  margin: 12px 0 0;
   color: var(--muted-2);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -11182,6 +11183,15 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .wsl-lb-meta .btn { align-self: center; }
 .wsl-lb-meta .btn svg { width: 12px; height: 12px; }
 
+.wsl-podium-stage { display: flex; flex-direction: column; gap: 12px; }
+.wsl-podium-title {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  text-align: center;
+  text-transform: uppercase;
+}
 .wsl-podium {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -11196,7 +11206,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   align-items: center;
   gap: 5px;
   min-width: 0;
-  padding: 20px 14px 16px;
+  padding: 36px 14px 16px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -11204,7 +11214,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   text-align: center;
 }
 .wsl-podium-card.is-first {
-  padding-top: 26px;
+  padding-top: 42px;
   border-color: var(--red-line);
   background: linear-gradient(180deg, rgba(229, 27, 35, 0.12), transparent 60%), var(--surface);
 }
@@ -11221,15 +11231,24 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 .wsl-podium-card.is-me:not(.is-first) { border-color: var(--red-line); }
 .wsl-podium-rank {
   position: absolute;
-  top: 10px;
-  left: 12px;
-  color: var(--muted-2);
+  top: -14px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 42px;
+  margin-left: -19px;
+  background: linear-gradient(160deg, #3a3a42, #1b1b20);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  color: var(--white);
   font-family: var(--font-mono);
-  font-size: 8.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 13px;
+  line-height: 1;
 }
-.wsl-podium-card.is-first .wsl-podium-rank { color: var(--red-bright); }
+.wsl-podium-rank b { display: block; transform: translateY(-1px); font-weight: 500; }
+.wsl-podium-card.is-first .wsl-podium-rank { background: linear-gradient(160deg, var(--red-bright), var(--red-dark)); }
+.wsl-podium-card.is-second .wsl-podium-rank { background: linear-gradient(160deg, #d5d5dc, #7d7d88); color: #121215; }
+.wsl-podium-card.is-third .wsl-podium-rank { background: linear-gradient(160deg, #9a5a45, #5a2f24); }
 .wsl-podium-avatar {
   display: inline-grid;
   place-items: center;
@@ -11404,6 +11423,15 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   gap: 12px;
   align-items: stretch;
 }
+.wsl-ov-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wsl-skills-card { gap: 12px; }
+.wsl-skills-card .table-wrap { border: 1px solid var(--line-soft); border-radius: 4px; }
+.wsl-chip.is-easy { color: var(--muted); }
+.wsl-chip.is-medium { border-color: rgba(255, 255, 255, 0.18); color: var(--text); }
+.wsl-chip.is-hard { border-color: var(--red-line); background: var(--red-soft); color: var(--red-bright); }
+.wsl-chip.is-easy b,
+.wsl-chip.is-medium b,
+.wsl-chip.is-hard b { color: inherit; }
 .wsl-prof-card {
   display: flex;
   flex-direction: column;
@@ -11460,11 +11488,34 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   font-size: 11.5px;
   line-height: 1.6;
 }
+.wsl-ov-big {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.wsl-ov-big strong {
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1;
+}
+.wsl-ov-big strong em { color: var(--red-bright); font-size: 14px; font-style: normal; }
+.wsl-ov-big span {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
 .wsl-ov-tiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
-  margin-top: auto;
+  margin-top: 2px;
   border: 1px solid var(--line-soft);
   border-radius: 4px;
   background: var(--line-soft);
@@ -11722,6 +11773,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 @media (max-width: 1280px) {
   .wsl-ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wsl-ov-grid > .wsl-prof-card:last-child { grid-column: 1 / -1; }
+  .wsl-ov-grid-2 > .wsl-prof-card:last-child { grid-column: auto; }
 }
 
 @media (max-width: 1180px) {
