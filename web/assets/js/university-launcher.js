@@ -19,6 +19,7 @@
   const MEMBER_PLURAL = MEMBER_WORD + "s";
   const MEMBER_LOWER = MEMBER_WORD.toLowerCase();
   const MEMBER_PLURAL_LOWER = MEMBER_LOWER + "s";
+  const BOARD_URL = "/api/classes/leaderboard?kind=" + encodeURIComponent(LAUNCHER_KIND);
   S.mountShell(LAUNCHER_NAV, { public: true });
 
   const root = document.querySelector("[data-wsl-root]");
@@ -119,7 +120,7 @@
     if (role === "admin") return LAUNCHER_KIND === "company" ? "Company admin" : "University admin";
     if (role === "platform") return "Platform admin";
     if (role === "teacher") return "Teacher";
-    return "Student";
+    return MEMBER_WORD;
   }
 
   function viaLabel(via) {
@@ -251,21 +252,31 @@
 
   function workspaceKind() {
     const dash = state.dash || {};
-    return (dash.organization && dash.organization.kind) || (dash.staff && dash.staff.orgKind) || "";
+    if (dash.organization && dash.organization.kind) return dash.organization.kind;
+    if (dash.staff && dash.staff.orgKind) return dash.staff.orgKind;
+    const enrolled = (dash.enrolled || [])[0];
+    return (enrolled && enrolled.orgKind) || "";
+  }
+
+  function inLauncherKind(c) {
+    const kind = (c && c.orgKind) || "";
+    return !kind || kind === LAUNCHER_KIND;
   }
 
   function hasWorkspace() {
     const dash = state.dash || {};
+    if (dash.platformAdmin && !dash.staff) return true;
     const kind = workspaceKind();
-    if (!kind) return Boolean(dash.platformAdmin) || (dash.enrolled || []).length > 0;
-    return kind === LAUNCHER_KIND;
+    if (isStaff()) return kind === LAUNCHER_KIND;
+    if (kind && kind !== LAUNCHER_KIND) return spaces().length > 0;
+    return Boolean(kind) || spaces().length > 0;
   }
 
   function orgName() {
     const dash = state.dash || {};
     if (dash.organization && dash.organization.name) return dash.organization.name;
     if (dash.staff && dash.staff.orgName) return dash.staff.orgName;
-    const enrolled = dash.enrolled || [];
+    const enrolled = (dash.enrolled || []).filter(inLauncherKind);
     if (enrolled.length && enrolled[0].orgName) return enrolled[0].orgName;
     return "No " + ORG_WORD + " workspace yet";
   }
@@ -273,23 +284,24 @@
   function orgKindLabel() {
     const dash = state.dash || {};
     const kind = (dash.organization && dash.organization.kind) || (dash.staff && dash.staff.orgKind) || "";
-    return kind === "company" ? "Company workspace" : "University workspace";
+    return (kind === "company" ? "Company" : kind === "university" ? "University" : ORG_WORD_CAP) + " workspace";
   }
 
   function myRoleLabel() {
     const dash = state.dash || {};
     if (dash.staff) return roleLabel(dash.staff.role);
     if (dash.platformAdmin) return "Platform admin";
-    return "Student";
+    return MEMBER_WORD;
   }
 
   function spaces() {
     const dash = state.dash || {};
-    return isStaff() ? (dash.teaching || []) : (dash.enrolled || []);
+    const list = isStaff() ? (dash.teaching || []) : (dash.enrolled || []);
+    return list.filter(inLauncherKind);
   }
 
   function studentSpace() {
-    const list = (state.dash && state.dash.enrolled) || [];
+    const list = ((state.dash && state.dash.enrolled) || []).filter(inLauncherKind);
     for (let i = 0; i < list.length; i++) {
       if (list[i].id === state.spaceId) return list[i];
     }
@@ -354,7 +366,7 @@
     const scope = (board && board.scope) || "";
     if (scope === "org") return "All batches in " + (board.orgName || orgName());
     if (scope === "classes") return "Your batches";
-    if (scope === "platform") return "All platform batches";
+    if (scope === "platform") return "All platform " + ORG_WORD + " batches";
     if (scope === "enrolled") return "Your enrolled batches";
     return "No batches joined";
   }
@@ -624,7 +636,7 @@
   function viewOverview() {
     const dash = state.dash || {};
     const staffMode = isStaff();
-    const list = staffMode ? (dash.teaching || []) : (dash.enrolled || []);
+    const list = spaces();
     const stats = staffMode
       ? (function () {
           const t = staffTotals(list);
@@ -655,7 +667,7 @@
     } else if (dash.staff && dash.staff.role === "admin") {
       desc = "Every batch, roster and solve in your organization, validated automatically from solved labs.";
     } else if (dash.platformAdmin && !dash.staff) {
-      desc = "Every batch on the platform, validated automatically from solved labs.";
+      desc = "Every " + ORG_WORD + " batch on the platform, validated automatically from solved labs.";
     } else {
       desc = "Your batches, rosters and solves, validated automatically from solved labs.";
     }
@@ -793,7 +805,7 @@
 
   function viewSpaces() {
     const staffMode = isStaff();
-    const list = staffMode ? ((state.dash || {}).teaching || []) : ((state.dash || {}).enrolled || []);
+    const list = spaces();
     const head = secHead(
       "Workspace / Batches",
       "Batches",
@@ -1680,7 +1692,7 @@
   }
 
   function viewStudentLibrary() {
-    const list = (state.dash && state.dash.enrolled) || [];
+    const list = spaces();
     const rowsData = [];
     list.forEach(function (c) {
       (c.labs || []).forEach(function (lab) {
@@ -2124,7 +2136,7 @@
   function exploreBodyHTML() {
     const catalog = state.catalog || [];
     const staffMode = isStaff();
-    const list = staffMode ? ((state.dash && state.dash.teaching) || []) : [];
+    const list = staffMode ? spaces() : [];
     const q = state.exploreQuery.trim().toLowerCase();
     const diff = state.exploreDifficulty;
     const cat = state.exploreCategory;
@@ -2225,7 +2237,7 @@
         '<div class="card"><p class="cls-sub wsl-pad-note">' +
           (staff
             ? "Teacher access and staff are managed by your " + ORG_WORD + " admin. You can manage students, labs and join codes inside each batch."
-            : "Platform admin view: join codes and batches across every organization. Organization staff are managed per " + ORG_WORD + ".") +
+            : "Platform admin view: join codes and batches across every " + ORG_WORD + " organization. Organization staff are managed per " + ORG_WORD + ".") +
         "</p></div>"
       );
     }
@@ -2279,7 +2291,7 @@
   }
 
   function joinCodesPanel() {
-    const list = isStaff() ? ((state.dash && state.dash.teaching) || []) : [];
+    const list = isStaff() ? spaces() : [];
     const rows = list.length
       ? list.map(function (c) {
           return (
@@ -2380,7 +2392,7 @@
   /* -------------------------------------------------------------- reporting */
 
   function viewReporting() {
-    const list = (state.dash && state.dash.teaching) || [];
+    const list = spaces();
     const totals = staffTotals(list);
     const head = secHead(
       "Workspace / Reporting",
@@ -2550,7 +2562,7 @@
   }
 
   function exportSpacesCSV() {
-    const list = (state.dash && state.dash.teaching) || [];
+    const list = spaces();
     if (!list.length) {
       S.toast("No batches to export yet.", "info");
       return;
@@ -2574,7 +2586,7 @@
   }
 
   function exportRostersCSV() {
-    const list = (state.dash && state.dash.teaching) || [];
+    const list = spaces();
     if (!list.length) {
       S.toast("No batches to export yet.", "info");
       return;
@@ -2828,7 +2840,7 @@
     state.boardLoading = true;
     state.boardError = "";
     try {
-      state.board = await S.api("/api/classes/leaderboard");
+      state.board = await S.api(BOARD_URL);
       state.boardError = "";
     } catch (err) {
       state.boardError = err.message || "Could not load the rankings.";
@@ -2885,7 +2897,7 @@
 
   async function refreshBoard() {
     try {
-      const data = await S.api("/api/classes/leaderboard");
+      const data = await S.api(BOARD_URL);
       if (data) state.board = data;
     } catch (err) {
       /* keep the last known board */
@@ -3419,7 +3431,7 @@
         body: JSON.stringify({ slug: slug }),
       });
       let assignedName = "";
-      const list = (state.dash && state.dash.teaching) || [];
+      const list = spaces();
       list.forEach(function (c) { if (c.id === classId) assignedName = c.name; });
       delete state.details[classId];
       delete state.detailTried[classId];

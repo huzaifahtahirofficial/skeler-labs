@@ -54,13 +54,18 @@ func (a *API) handleClassesDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleClassesLeaderboard returns members ranked by validated points across
-// the classes the signed-in account can see.
+// the classes the signed-in account can see. An optional ?kind=company or
+// ?kind=university limits the ranking to batches of that organization kind.
 func (a *API) handleClassesLeaderboard(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	board, err := a.store.ClassLeaderboard(ctx, user.ID, user.Role == "admin")
+	kind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("kind")))
+	if kind != "company" && kind != "university" {
+		kind = ""
+	}
+	board, err := a.store.ClassLeaderboard(ctx, user.ID, user.Role == "admin", kind)
 	if err != nil {
 		a.classFail(w, err)
 		return

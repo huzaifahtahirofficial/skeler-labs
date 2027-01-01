@@ -155,6 +155,7 @@ type StudentClass struct {
 	Description string             `json:"description"`
 	OrgSlug     string             `json:"orgSlug"`
 	OrgName     string             `json:"orgName"`
+	OrgKind     string             `json:"orgKind"`
 	Teacher     string             `json:"teacher,omitempty"`
 	IsActive    bool               `json:"isActive"`
 	JoinedAt    time.Time          `json:"joinedAt"`
@@ -850,7 +851,7 @@ func (s *Store) classSummary(ctx context.Context, classID string) (ClassSummary,
 // state taken from their real progress. An empty userID lists nothing.
 func (s *Store) EnrolledClasses(ctx context.Context, userID, clientID string) ([]StudentClass, error) {
 	rows, err := s.pool.Query(ctx, `
-		select c.id::text, c.name, c.description, o.slug, o.name,
+		select c.id::text, c.name, c.description, o.slug, o.name, o.kind,
 		       coalesce(t.handle, ''), c.is_active, cm.joined_at, cm.joined_via
 		from class_members cm
 		join classes c on c.id = cm.class_id
@@ -867,7 +868,7 @@ func (s *Store) EnrolledClasses(ctx context.Context, userID, clientID string) ([
 	index := map[string]int{}
 	for rows.Next() {
 		var c StudentClass
-		if err := rows.Scan(&c.ID, &c.Name, &c.Description, &c.OrgSlug, &c.OrgName,
+		if err := rows.Scan(&c.ID, &c.Name, &c.Description, &c.OrgSlug, &c.OrgName, &c.OrgKind,
 			&c.Teacher, &c.IsActive, &c.JoinedAt, &c.JoinedVia); err != nil {
 			return nil, fmt.Errorf("scan enrolled class: %w", err)
 		}
@@ -1471,8 +1472,9 @@ func buildClassDaily(today time.Time, rows []classDayCount) []ClassDayActivity {
 
 // ClassLeaderboard ranks members across every class the signed-in account can
 // see. Points and contribution come straight from solves on the labs attached
-// to those classes.
-func (s *Store) ClassLeaderboard(ctx context.Context, userID string, platformAdmin bool) (ClassLeaderboard, error) {
+// to those classes. An orgKind ("company" or "university") limits the ranking
+// to batches owned by organizations of that kind.
+func (s *Store) ClassLeaderboard(ctx context.Context, userID string, platformAdmin bool, orgKind string) (ClassLeaderboard, error) {
 	scope := "none"
 	orgName := ""
 	var ids []string
@@ -1488,25 +1490,26 @@ func (s *Store) ClassLeaderboard(ctx context.Context, userID string, platformAdm
 		ids, err = s.leaderboardClassIDs(ctx, `
 			select c.id::text from classes c
 			join organizations o on o.id = c.organization_id and o.is_active
-			where c.organization_id::text = $1`, staff.OrgID)
+			where c.organization_id::text = $1 and ($2 = '' or o.kind = $2)`, staff.OrgID, orgKind)
 	case staff != nil:
 		scope, orgName = "classes", staff.OrgName
 		ids, err = s.leaderboardClassIDs(ctx, `
 			select c.id::text from classes c
 			join organizations o on o.id = c.organization_id and o.is_active
-			where c.organization_id::text = $1 and c.teacher_id::text = $2`, staff.OrgID, userID)
+			where c.organization_id::text = $1 and c.teacher_id::text = $2 and ($3 = '' or o.kind = $3)`, staff.OrgID, userID, orgKind)
 	case platformAdmin:
 		scope = "platform"
 		ids, err = s.leaderboardClassIDs(ctx, `
 			select c.id::text from classes c
-			join organizations o on o.id = c.organization_id and o.is_active`)
+			join organizations o on o.id = c.organization_id and o.is_active
+			where ($1 = '' or o.kind = $1)`, orgKind)
 	default:
 		scope = "enrolled"
 		ids, err = s.leaderboardClassIDs(ctx, `
 			select cm.class_id::text from class_members cm
 			join classes c on c.id = cm.class_id
 			join organizations o on o.id = c.organization_id and o.is_active
-			where cm.user_id::text = $1`, userID)
+			where cm.user_id::text = $1 and ($2 = '' or o.kind = $2)`, userID, orgKind)
 	}
 	if err != nil {
 		return ClassLeaderboard{}, err
