@@ -168,6 +168,7 @@ func New(st *store.Store, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /api/universities", a.handleUniversities)
 	mux.HandleFunc("POST /api/universities/apply", a.handleUniversityApply)
 	mux.HandleFunc("GET /api/classes", a.requireAuth(a.handleClassesDashboard))
+	mux.HandleFunc("GET /api/classes/orgs", a.requireAuth(a.handleClassesOrganizations))
 	mux.HandleFunc("GET /api/classes/leaderboard", a.requireAuth(a.handleClassesLeaderboard))
 	mux.HandleFunc("POST /api/classes", a.requireAuth(a.handleCreateClass))
 	mux.HandleFunc("POST /api/classes/join", a.requireAuth(a.handleJoinClass))
@@ -490,6 +491,7 @@ func (a *API) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"GET /api/universities",
 			"POST /api/universities/apply",
 			"GET /api/classes (bearer)",
+			"GET /api/classes/orgs (bearer)",
 			"GET /api/classes/leaderboard (bearer)",
 			"POST /api/classes (bearer)",
 			"POST /api/classes/join (bearer)",

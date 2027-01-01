@@ -10540,6 +10540,25 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   text-transform: uppercase;
   white-space: nowrap;
 }
+.wsl-org-switch {
+  margin: -4px -4px 0;
+  padding: 6px 8px 10px;
+  border-radius: 6px;
+  transition: background 140ms var(--ease);
+}
+.wsl-org-switch:hover { background: var(--surface-2); }
+.wsl-org-switch:hover .wsl-org-text strong { color: var(--white); }
+.wsl-org-switch:hover .wsl-org-switch-icon { color: var(--red-bright); }
+.wsl-org-switch-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--muted-2);
+  transition: color 140ms var(--ease), transform 140ms var(--ease);
+}
+.wsl-org-switch-icon svg { width: 13px; height: 13px; }
+.wsl-org-switch:hover .wsl-org-switch-icon { transform: translateX(2px); }
 
 .wsl-nav { display: flex; flex-direction: column; gap: 2px; }
 .wsl-nav-label {
@@ -10788,6 +10807,180 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 }
 .wsl-link svg { width: 11px; height: 11px; }
 .wsl-link:hover { color: var(--white); }
+
+/* Organization picker */
+.wsl-org-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+.wsl-org-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--raise);
+  transition: border-color 140ms var(--ease), background 140ms var(--ease), transform 140ms var(--ease);
+}
+.wsl-org-card:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: var(--surface-2);
+}
+.wsl-org-card:active { transform: translateY(1px); }
+.wsl-org-card.is-on {
+  border-color: var(--red-line);
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--red), var(--raise);
+}
+.wsl-org-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.wsl-org-logo,
+.wsl-org-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.wsl-org-logo { object-fit: cover; }
+.wsl-org-glyph { color: var(--muted); }
+.wsl-org-glyph svg { width: 18px; height: 18px; }
+.wsl-org-card.is-on .wsl-org-glyph {
+  border-color: var(--red-line);
+  background: var(--red-soft);
+  color: var(--red-bright);
+}
+.wsl-org-card-id {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.wsl-org-card-id h3 {
+  color: var(--white);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.wsl-org-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.wsl-org-role {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.wsl-org-role.is-admin {
+  border-color: var(--red-line);
+  background: var(--red-soft);
+  color: var(--red-bright);
+}
+.wsl-org-role.is-teacher {
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--text);
+}
+.wsl-org-role.is-platform {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--white);
+}
+.wsl-org-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line-soft);
+}
+.wsl-org-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  background: var(--bg);
+}
+.wsl-org-stat span {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.wsl-org-stat strong {
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.wsl-org-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.wsl-org-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.wsl-org-open,
+.wsl-org-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.wsl-org-open { color: var(--muted); transition: color 140ms var(--ease); }
+.wsl-org-open svg { width: 12px; height: 12px; transition: transform 140ms var(--ease); }
+.wsl-org-card:hover .wsl-org-open { color: var(--white); }
+.wsl-org-card:hover .wsl-org-open svg { transform: translateX(2px); }
+.wsl-org-current { color: var(--red-bright); }
+.wsl-org-current svg { width: 12px; height: 12px; }
+.wsl-org-note {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 
 /* Overview */
 .wsl-hero .cls-panel-head h2 { font-size: 22px; }
@@ -11571,4 +11764,6 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .wsl-space-tabs { margin: 12px 14px 0; }
   .wsl-tab-panel { padding: 14px; }
   .wsl-explore-panel .form-msg { margin: 12px 14px 0; }
+  .wsl-org-grid { grid-template-columns: 1fr; }
+  .wsl-org-card { padding: 14px; }
 }

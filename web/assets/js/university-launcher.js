@@ -32,11 +32,17 @@
     ["medium", "Medium"],
     ["hard", "Hard"],
   ];
-  const STAFF_VIEWS = ["overview", "spaces", "library", "leaderboard", "explore", "rankings", "manage", "reporting"];
-  const BASE_VIEWS = ["overview", "spaces", "library", "leaderboard", "explore", "rankings"];
+  const STAFF_VIEWS = ["organizations", "overview", "spaces", "library", "leaderboard", "explore", "rankings", "manage", "reporting"];
+  const BASE_VIEWS = ["organizations", "overview", "spaces", "library", "leaderboard", "explore", "rankings"];
   const SPACE_TABS = ["overview", "students", "labs", "leaderboard", "activity", "settings"];
+  const ORG_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,80}$/;
 
   const state = {
+    orgs: [],
+    orgsLoaded: false,
+    orgsLoading: true,
+    orgsError: "",
+    orgSlug: "",
     dash: null,
     dashLoading: true,
     dashError: "",
@@ -73,7 +79,20 @@
   /* ---------------------------------------------------------------- helpers */
 
   function parseHash() {
-    const raw = String(window.location.hash || "").replace(/^#\/?/, "").split("?")[0];
+    const rawHash = String(window.location.hash || "").replace(/^#\/?/, "");
+    const chunks = rawHash.split("?");
+    const raw = chunks[0];
+    const params = {};
+    (chunks[1] || "").split("&").forEach(function (pair) {
+      if (!pair) return;
+      const bits = pair.split("=");
+      try {
+        params[decodeURIComponent(bits[0] || "")] = decodeURIComponent(bits.slice(1).join("=") || "");
+      } catch (err) {
+        /* ignore malformed query pairs */
+      }
+    });
+    const org = ORG_SLUG_PATTERN.test(params.org || "") ? params.org : "";
     const parts = raw.split("/").filter(Boolean);
     const view = parts[0] || "overview";
     if (view === "space") {
@@ -83,12 +102,13 @@
         view: "space",
         id: /^[0-9a-f-]{36}$/.test(id) ? id : "",
         tab: SPACE_TABS.indexOf(tab) !== -1 ? tab : "overview",
+        org: org,
       };
     }
     if (STAFF_VIEWS.indexOf(view) !== -1 || BASE_VIEWS.indexOf(view) !== -1) {
-      return { view: view, id: "", tab: "" };
+      return { view: view, id: "", tab: "", org: org };
     }
-    return { view: "overview", id: "", tab: "" };
+    return { view: "overview", id: "", tab: "", org: org };
   }
 
   function text(value) {
@@ -233,7 +253,47 @@
     return '<div class="card"><div class="skel" style="height:' + (height || 240) + 'px"></div></div>';
   }
 
+  function baseDash() {
+    return { staff: null, organization: null, platformAdmin: false, teaching: [], enrolled: [], orgStaff: [] };
+  }
+
+  function hashHref(path) {
+    return "#" + path + (state.orgSlug && path !== "/organizations" ? "?org=" + encodeURIComponent(state.orgSlug) : "");
+  }
+
+  function orgQuery() {
+    return state.orgSlug ? "?org=" + encodeURIComponent(state.orgSlug) : "";
+  }
+
+  function dashboardUrl() {
+    return "/api/classes" + orgQuery();
+  }
+
+  function boardUrl() {
+    return BOARD_URL + (state.orgSlug ? "&org=" + encodeURIComponent(state.orgSlug) : "");
+  }
+
   /* ------------------------------------------------------------------ model */
+
+  function orgsForLauncher() {
+    return (state.orgs || []).filter(function (o) {
+      return o && o.slug && (!o.kind || o.kind === LAUNCHER_KIND);
+    });
+  }
+
+  function currentOrg() {
+    if (!state.orgSlug) return null;
+    const list = state.orgs || [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].slug === state.orgSlug) return list[i];
+    }
+    return null;
+  }
+
+  function activeView() {
+    if (!hasWorkspace()) return orgsForLauncher().length ? "organizations" : "rankings";
+    return state.view || "overview";
+  }
 
   function mode() {
     const dash = state.dash || {};
@@ -251,6 +311,8 @@
   }
 
   function workspaceKind() {
+    const org = currentOrg();
+    if (org && org.kind) return org.kind;
     const dash = state.dash || {};
     if (dash.organization && dash.organization.kind) return dash.organization.kind;
     if (dash.staff && dash.staff.orgKind) return dash.staff.orgKind;
@@ -263,17 +325,19 @@
     return !kind || kind === LAUNCHER_KIND;
   }
 
+  function inSelectedOrg(c) {
+    const slug = (c && c.orgSlug) || "";
+    return !state.orgSlug || !slug || slug === state.orgSlug;
+  }
+
   function hasWorkspace() {
-    const dash = state.dash || {};
-    if (dash.platformAdmin && !dash.staff) return true;
-    const kind = workspaceKind();
-    if (isStaff()) return kind === LAUNCHER_KIND;
-    if (kind && kind !== LAUNCHER_KIND) return spaces().length > 0;
-    return Boolean(kind) || spaces().length > 0;
+    return Boolean(currentOrg());
   }
 
   function orgName() {
+    const org = currentOrg();
     const dash = state.dash || {};
+    if (org && org.name) return org.name;
     if (dash.organization && dash.organization.name) return dash.organization.name;
     if (dash.staff && dash.staff.orgName) return dash.staff.orgName;
     const enrolled = (dash.enrolled || []).filter(inLauncherKind);
@@ -282,14 +346,18 @@
   }
 
   function orgKindLabel() {
+    const org = currentOrg();
     const dash = state.dash || {};
-    const kind = (dash.organization && dash.organization.kind) || (dash.staff && dash.staff.orgKind) || "";
+    const kind = (org && org.kind) || (dash.organization && dash.organization.kind) ||
+      (dash.staff && dash.staff.orgKind) || "";
     return (kind === "company" ? "Company" : kind === "university" ? "University" : ORG_WORD_CAP) + " workspace";
   }
 
   function myRoleLabel() {
     const dash = state.dash || {};
     if (dash.staff) return roleLabel(dash.staff.role);
+    const org = currentOrg();
+    if (org && org.role) return roleLabel(org.role);
     if (dash.platformAdmin) return "Platform admin";
     return MEMBER_WORD;
   }
@@ -297,11 +365,13 @@
   function spaces() {
     const dash = state.dash || {};
     const list = isStaff() ? (dash.teaching || []) : (dash.enrolled || []);
-    return list.filter(inLauncherKind);
+    return list.filter(function (c) { return inLauncherKind(c) && inSelectedOrg(c); });
   }
 
   function studentSpace() {
-    const list = ((state.dash && state.dash.enrolled) || []).filter(inLauncherKind);
+    const list = ((state.dash && state.dash.enrolled) || []).filter(function (c) {
+      return inLauncherKind(c) && inSelectedOrg(c);
+    });
     for (let i = 0; i < list.length; i++) {
       if (list[i].id === state.spaceId) return list[i];
     }
@@ -381,13 +451,13 @@
     const row = meRow();
     if (!row) {
       return (
-        '<a class="wsl-rank-chip is-muted" href="#/leaderboard">' +
+        '<a class="wsl-rank-chip is-muted" href="' + hashHref("/leaderboard") + '">' +
           '<span class="wsl-rank-pos">—</span><strong>Not ranked yet</strong>' +
         "</a>"
       );
     }
     return (
-      '<a class="wsl-rank-chip" href="#/leaderboard" title="Your workspace rank">' +
+      '<a class="wsl-rank-chip" href="' + hashHref("/leaderboard") + '" title="Your workspace rank">' +
         '<span class="wsl-rank-pos">' + text(ordinal(row.rank)) + "</span>" +
         "<strong>@" + text(row.handle) + "</strong>" +
         '<span class="wsl-rank-pts">' + S.formatCount(row.points) + " pts</span>" +
@@ -398,7 +468,9 @@
   /* ------------------------------------------------------------- shell parts */
 
   function viewTitle() {
-    switch (hasWorkspace() ? state.view : "rankings") {
+    switch (activeView()) {
+      case "organizations":
+        return "Organizations";
       case "spaces":
         return "Batches";
       case "space":
@@ -425,29 +497,34 @@
 
   function railHTML() {
     const workspace = hasWorkspace();
+    const picker = !workspace && orgsForLauncher().length > 0;
     const list = workspace ? spaces() : [];
     const staffMode = workspace && isStaff();
     const signedIn = Boolean(S.session());
-    const currentView = workspace ? state.view : "rankings";
+    const currentView = activeView();
     const activeKey = currentView === "space" ? "spaces" : currentView;
+    const orgIcon = LAUNCHER_KIND === "company" ? "building" : "cap";
     let navDefs;
     if (workspace) {
-      navDefs = [
+      navDefs = [{ key: "organizations", icon: orgIcon, label: "Organizations" }];
+      navDefs.push(
         { key: "overview", icon: "grid", label: "Overview" },
         { key: "spaces", icon: "layers", label: "Batches", tag: "new" },
         { key: "library", icon: "book", label: "Content library", tag: "new" },
         { key: "leaderboard", icon: "trophy", label: MEMBER_WORD + " rankings" },
         { key: "explore", icon: "target", label: "Explore" },
-        { key: "rankings", icon: "flag", label: "Batch rankings" },
-      ];
+        { key: "rankings", icon: "flag", label: "Batch rankings" }
+      );
       if (staffMode) {
         navDefs.push({ key: "manage", icon: "shield", label: "Manage" });
         navDefs.push({ key: "reporting", icon: "activity", label: "Reporting" });
       }
+    } else if (picker) {
+      navDefs = [{ key: "organizations", icon: orgIcon, label: "Organizations" }];
     } else {
       navDefs = [{
         key: "rankings",
-        icon: LAUNCHER_KIND === "company" ? "building" : "cap",
+        icon: orgIcon,
         label: "Seat program",
       }];
     }
@@ -455,7 +532,7 @@
       const on = activeKey === item.key;
       return (
         '<a class="wsl-nav-item' + (on ? " is-on" : "") + '" data-wsl-nav="' + text(item.key) +
-          '" href="#/' + text(item.key) + '"' + (on ? ' aria-current="page"' : "") + ">" +
+          '" href="' + text(hashHref("/" + item.key)) + '"' + (on ? ' aria-current="page"' : "") + ">" +
           S.icon(item.icon) +
           "<span>" + text(item.label) + "</span>" +
           (item.tag ? '<em class="wsl-new">' + text(item.tag) + "</em>" : "") +
@@ -472,7 +549,7 @@
           : clampPercent(c.completion) + "%";
         return (
           '<a class="wsl-space-item' + (on ? " is-on" : "") + '" data-wsl-space="' + text(c.id) +
-            '" href="#/space/' + text(c.id) + '"' + (on ? ' aria-current="page"' : "") + ' title="' + text(c.name) + '">' +
+            '" href="' + text(hashHref("/space/" + c.id)) + '"' + (on ? ' aria-current="page"' : "") + ' title="' + text(c.name) + '">' +
             '<span class="wsl-space-dot"></span>' +
             '<span class="wsl-space-name">' + text(c.name) + "</span>" +
             '<span class="wsl-space-n">' + text(badge) + "</span>" +
@@ -489,7 +566,7 @@
         '<button class="wsl-rail-btn" type="button" data-act="new-space">' +
           '<span aria-hidden="true">+</span> New batch' +
         "</button>";
-    } else if (!staffMode && signedIn) {
+    } else if (workspace && !staffMode && signedIn) {
       railAction =
         '<button class="wsl-rail-btn" type="button" data-act="join-space">' +
           '<span aria-hidden="true">+</span> Join with code' +
@@ -510,17 +587,24 @@
       : '<a class="wsl-rail-link" href="/leaderboard">' + S.icon("trophy") + "<span>Global leaderboard</span></a>" +
         '<a class="wsl-rail-link" href="/labs">' + S.icon("layers") + "<span>Browse labs</span></a>";
 
+    const orgMark = '<span class="wsl-org-mark">' + S.icon(orgIcon) + "</span>";
+    const orgText =
+      '<span class="wsl-org-text">' +
+        "<strong>" + text(LAUNCHER_LABEL) + "</strong>" +
+        "<span>" + text(workspace ? orgName() + " · " + myRoleLabel() : (picker ? "Choose an organization" : "Seat program")) + "</span>" +
+      "</span>";
+    const orgBlock = workspace
+      ? '<a class="wsl-org wsl-org-switch" href="#/organizations" title="Switch organization">' +
+          orgMark + orgText +
+          '<span class="wsl-org-switch-icon" aria-hidden="true">' + S.icon("chevronRight") + "</span>" +
+        "</a>"
+      : '<div class="wsl-org">' + orgMark + orgText + "</div>";
+
     return (
       '<aside class="wsl-rail" aria-label="' + text(LAUNCHER_LABEL) + '">' +
-        '<div class="wsl-org">' +
-          '<span class="wsl-org-mark">' + S.icon(LAUNCHER_KIND === "company" ? "building" : "cap") + "</span>" +
-          '<span class="wsl-org-text">' +
-            "<strong>" + text(LAUNCHER_LABEL) + "</strong>" +
-            "<span>" + text(workspace ? orgName() + " · " + myRoleLabel() : "Seat program") + "</span>" +
-          "</span>" +
-        "</div>" +
+        orgBlock +
         '<nav class="wsl-nav" aria-label="' + text(LAUNCHER_LABEL) + ' views">' +
-          '<span class="wsl-nav-label">' + (workspace ? "Workspace" : "Public") + "</span>" +
+          '<span class="wsl-nav-label">' + (workspace ? "Workspace" : (picker ? "Organizations" : "Public")) + "</span>" +
           nav +
         "</nav>" +
         spaceGroup +
@@ -531,14 +615,16 @@
 
   function topBarHTML() {
     const workspace = hasWorkspace();
+    const view = activeView();
+    const onOrgs = view === "organizations";
     return (
       '<header class="wsl-top">' +
         '<div class="wsl-top-title">' +
           '<div class="eyebrow">' + text(LAUNCHER_LABEL) + ' <span class="slash">/</span> ' +
-            text(workspace ? orgName() : "Seat program") + "</div>" +
+            text(onOrgs ? "Organizations" : (workspace ? orgName() : "Seat program")) + "</div>" +
           "<h1>" + text(viewTitle()) + "</h1>" +
         "</div>" +
-        (workspace ? '<div class="wsl-top-right">' + rankChipHTML() + "</div>" : "") +
+        (workspace && !onOrgs ? '<div class="wsl-top-right">' + rankChipHTML() + "</div>" : "") +
       "</header>"
     );
   }
@@ -546,6 +632,15 @@
   /* ----------------------------------------------------------------- render */
 
   function render() {
+    if (state.orgsLoading && !state.orgsLoaded) {
+      root.innerHTML = skeletonCard(260);
+      return;
+    }
+    if (state.orgsError && !state.orgsLoaded) {
+      root.innerHTML = errorCard("Organizations could not load", state.orgsError, "retry-orgs");
+      S.icons(root);
+      return;
+    }
     if (state.dashLoading && !state.dash) {
       root.innerHTML = skeletonCard(260);
       return;
@@ -555,10 +650,12 @@
       S.icons(root);
       return;
     }
-    const workspace = hasWorkspace();
-    const view = workspace ? state.view : "rankings";
+    const view = activeView();
     let main = "";
     switch (view) {
+      case "organizations":
+        main = viewOrganizations();
+        break;
       case "spaces":
         main = viewSpaces();
         break;
@@ -631,6 +728,111 @@
     }
   }
 
+  /* ---------------------------------------------------------- organizations */
+
+  function orgRoleBadge(org) {
+    const role = (org && org.role) || "";
+    const tone = role === "admin" ? " is-admin" : role === "teacher" ? " is-teacher" : role === "platform" ? " is-platform" : "";
+    return '<span class="wsl-org-role' + tone + '">' + text(roleLabel(role)) + "</span>";
+  }
+
+  function orgCard(org) {
+    const slug = org.slug || "";
+    const on = slug === state.orgSlug;
+    const role = org.role || "student";
+    const student = role === "student";
+    const glyph = org.kind === "company" ? "building" : "cap";
+    const logo = org.logoUrl
+      ? '<img class="wsl-org-logo" src="' + text(org.logoUrl) + '" alt="" width="44" height="44" loading="lazy">'
+      : '<span class="wsl-org-glyph">' + S.icon(glyph) + "</span>";
+    const kindText = org.kind === "company" ? "Company" : org.kind === "university" ? "University" : ORG_WORD_CAP;
+    const meta = [kindText, org.country || ""].filter(Boolean).join(" · ");
+    const completion = clampPercent(org.completion);
+    const solved = S.formatCount(num(org.solved));
+    const possible = S.formatCount(num(org.possible));
+    const remaining = S.formatCount(Math.max(num(org.possible) - num(org.solved), 0));
+    const stats = student
+      ? [
+          { label: "Batches", value: S.formatCount(num(org.batches)) },
+          { label: "Labs solved", value: solved + " / " + possible },
+          { label: "Remaining", value: remaining },
+        ]
+      : [
+          { label: "Batches", value: S.formatCount(num(org.batches)) },
+          { label: "Members", value: S.formatCount(num(org.members)) },
+          { label: "Validated", value: solved + " / " + possible },
+        ];
+    return (
+      '<a class="wsl-org-card' + (on ? " is-on" : "") + '" href="#/overview?org=' + encodeURIComponent(slug) + '"' +
+        (on ? ' aria-current="true"' : "") + ">" +
+        '<div class="wsl-org-card-head">' +
+          logo +
+          '<div class="wsl-org-card-id">' +
+            "<h3>" + text(org.name) + "</h3>" +
+            '<span class="wsl-org-card-meta">' +
+              '<span class="cls-meta">' + text(meta) + "</span>" +
+              orgRoleBadge(org) +
+            "</span>" +
+          "</div>" +
+        "</div>" +
+        '<div class="wsl-org-stats">' +
+          stats.map(function (item) {
+            return (
+              '<div class="wsl-org-stat">' +
+                "<span>" + text(item.label) + "</span>" +
+                "<strong>" + text(item.value) + "</strong>" +
+              "</div>"
+            );
+          }).join("") +
+        "</div>" +
+        '<div class="wsl-org-progress">' +
+          '<div class="progress-label"><span>' + (student ? "Your progress" : "Batch completion") +
+            '</span><span class="tag">' + completion + "%</span></div>" +
+          progressBar(completion) +
+        "</div>" +
+        '<div class="wsl-org-card-foot">' +
+          (on
+            ? '<span class="wsl-org-current">' + S.icon("check") + "Current organization</span>"
+            : '<span class="wsl-org-open">Open workspace' + S.icon("arrowRight") + "</span>") +
+        "</div>" +
+      "</a>"
+    );
+  }
+
+  function viewOrganizations() {
+    const list = orgsForLauncher();
+    const platformOnly = list.length > 0 && list.every(function (o) { return o.role === "platform"; });
+    const sub = platformOnly
+      ? "Every active " + ORG_WORD + " on the platform. Open one to work inside its scoped workspace."
+      : "Organizations allotted to your account. Open one to work inside its scoped workspace — batches, rankings and reporting stay inside it.";
+    const head = secHead(
+      "Workspace / Organizations",
+      "Organizations",
+      list.length,
+      sub,
+      '<button class="btn btn-sm" type="button" data-act="refresh-orgs">' + S.icon("activity") + "Refresh</button>"
+    );
+    if (!list.length) {
+      return (
+        head +
+        emptyBlock(
+          "cap",
+          "No organizations allotted",
+          "Organization access comes from a staff role, an enrolled email domain or a batch you joined."
+        )
+      );
+    }
+    const note = platformOnly
+      ? "Platform admins can open every active " + ORG_WORD + ". Inside a workspace, data is scoped to that " + ORG_WORD + "'s batches and " + MEMBER_PLURAL_LOWER + "."
+      : "Access follows your account: organization roles are granted by your admin; " + MEMBER_PLURAL_LOWER +
+        " match by enrolled email domain or batch membership.";
+    return (
+      head +
+      '<div class="wsl-org-grid">' + list.map(orgCard).join("") + "</div>" +
+      '<p class="wsl-org-note">' + text(note) + "</p>"
+    );
+  }
+
   /* --------------------------------------------------------------- overview */
 
   function viewOverview() {
@@ -667,7 +869,7 @@
     } else if (dash.staff && dash.staff.role === "admin") {
       desc = "Every batch, roster and solve in your organization, validated automatically from solved labs.";
     } else if (dash.platformAdmin && !dash.staff) {
-      desc = "Every " + ORG_WORD + " batch on the platform, validated automatically from solved labs.";
+      desc = "Every batch, roster and solve in " + orgName() + ", validated automatically from solved labs.";
     } else {
       desc = "Your batches, rosters and solves, validated automatically from solved labs.";
     }
@@ -679,12 +881,12 @@
           ? '<button class="btn btn-primary" type="button" data-act="new-space">' +
               S.icon("userPlus") + "New batch</button>"
           : "") +
-        '<a class="btn" href="#/spaces">Open batches</a>';
+        '<a class="btn" href="' + hashHref("/spaces") + '">Open batches</a>';
     } else {
       actions =
         '<button class="btn btn-primary" type="button" data-act="join-space">' +
           S.icon("key") + "Join with code</button>" +
-        '<a class="btn" href="#/explore">Explore labs</a>';
+        '<a class="btn" href="' + hashHref("/explore") + '">Explore labs</a>';
     }
 
     const hero =
@@ -732,7 +934,7 @@
           : "Joined " + S.shortDate(c.joinedAt) + " · " + num(c.solvedCount) + "/" + num(c.labCount) + " solved";
         const completion = clampPercent(c.completion);
         return (
-          '<a class="wsl-space-row' + (on ? " is-on" : "") + '" href="#/space/' + text(c.id) + '">' +
+          '<a class="wsl-space-row' + (on ? " is-on" : "") + '" href="' + text(hashHref("/space/" + c.id)) + '">' +
             '<span class="wsl-space-row-mark">' + S.icon(staffMode ? "layers" : "cap") + "</span>" +
             '<span class="wsl-space-row-main">' +
               "<strong>" + text(c.name) + "</strong>" +
@@ -751,7 +953,7 @@
       '<section class="card wsl-panel">' +
         '<div class="card-head">' +
           "<h3>Batches <span>" + list.length + "</span></h3>" +
-          '<a class="wsl-link" href="#/spaces">All batches ' + S.icon("arrowRight") + "</a>" +
+          '<a class="wsl-link" href="' + hashHref("/spaces") + '">All batches ' + S.icon("arrowRight") + "</a>" +
         "</div>" +
         rows +
         extra +
@@ -794,7 +996,7 @@
       '<section class="card wsl-panel">' +
         '<div class="card-head">' +
           "<h3>" + text(MEMBER_WORD) + " rankings <span>" + ((state.board && state.board.total) || 0) + "</span></h3>" +
-          '<a class="wsl-link" href="#/leaderboard">View all ' + S.icon("arrowRight") + "</a>" +
+          '<a class="wsl-link" href="' + hashHref("/leaderboard") + '">View all ' + S.icon("arrowRight") + "</a>" +
         "</div>" +
         body +
       "</section>"
@@ -831,7 +1033,7 @@
             "No batches yet",
             canCreateSpace()
               ? "Create a batch, assign the labs you expect students to solve and share the join code with the cohort."
-              : "No batches have been created yet on the platform.",
+              : "No batches have been created in this " + ORG_WORD + " yet.",
             canCreateSpace()
               ? '<button class="btn btn-primary btn-sm" type="button" data-act="new-space">' +
                   S.icon("userPlus") + "Create batch</button>"
@@ -896,7 +1098,7 @@
         "</div>" +
         '<div class="cls-card-foot">' +
           '<span class="cls-meta">' + text(last) + "</span>" +
-          '<a class="btn btn-sm" href="#/space/' + text(c.id) + '">Open batch' + S.icon("arrowRight") + "</a>" +
+          '<a class="btn btn-sm" href="' + text(hashHref("/space/" + c.id)) + '">Open batch' + S.icon("arrowRight") + "</a>" +
         "</div>" +
       "</article>"
     );
@@ -942,7 +1144,7 @@
         '<div class="cls-card-foot">' +
           '<span class="cls-meta">' + text(meta) + "</span>" +
           '<div class="wsl-actions">' +
-            '<a class="btn btn-sm" href="#/space/' + text(c.id) + '">Open batch</a>' +
+            '<a class="btn btn-sm" href="' + text(hashHref("/space/" + c.id)) + '">Open batch</a>' +
             '<button class="btn btn-sm btn-ghost" type="button" data-act="leave-space" data-id="' + text(c.id) +
               '" data-name="' + text(c.name) + '">Leave</button>' +
           "</div>" +
@@ -966,13 +1168,13 @@
     if (state.detailError && !state.detail) {
       return (
         '<div class="cls-stack">' +
-          '<div class="cls-crumbs"><a class="btn btn-sm btn-ghost" href="#/spaces">Back to batches</a></div>' +
+          '<div class="cls-crumbs"><a class="btn btn-sm btn-ghost" href="' + hashHref("/spaces") + '">Back to batches</a></div>' +
           '<div class="card cls-error">' +
             S.icon("alert") +
             "<strong>Batch could not load</strong>" +
             "<span>" + text(state.detailError) + "</span>" +
             '<div class="cls-error-actions">' +
-              '<a class="btn btn-sm" href="#/spaces">Back to batches</a>' +
+              '<a class="btn btn-sm" href="' + hashHref("/spaces") + '">Back to batches</a>' +
               '<button class="btn btn-sm btn-primary" type="button" data-act="retry-space">Try again</button>' +
             "</div>" +
           "</div>" +
@@ -1005,7 +1207,7 @@
     return (
       '<div class="cls-stack">' +
         '<div class="cls-crumbs">' +
-          '<a class="btn btn-sm btn-ghost" href="#/spaces">Back to batches</a>' +
+          '<a class="btn btn-sm btn-ghost" href="' + hashHref("/spaces") + '">Back to batches</a>' +
         "</div>" +
         '<section class="card wsl-space-head">' +
           '<div class="cls-panel-head wsl-space-head-top">' +
@@ -1493,7 +1695,7 @@
 
   function viewStudentSpace() {
     const c = studentSpace();
-    const back = '<div class="cls-crumbs"><a class="btn btn-sm btn-ghost" href="#/spaces">Back to batches</a></div>';
+    const back = '<div class="cls-crumbs"><a class="btn btn-sm btn-ghost" href="' + hashHref("/spaces") + '">Back to batches</a></div>';
     if (!c) {
       return (
         '<div class="cls-stack">' +
@@ -1601,7 +1803,7 @@
       "Content library",
       slugs.length,
       "Every lab assigned across your batches, with validated completion per batch. Assign new labs from Explore.",
-      '<a class="btn btn-primary" href="#/explore">' + S.icon("target") + "Explore labs</a>"
+      '<a class="btn btn-primary" href="' + hashHref("/explore") + '">' + S.icon("target") + "Explore labs</a>"
     );
     if (!list.length) {
       return (
@@ -1611,7 +1813,7 @@
           "No batches yet",
           canCreateSpace()
             ? "Create a batch and assign labs from Explore; they collect here with validated completion."
-            : "Batches created on the platform and their assigned labs appear here.",
+            : "Batches created in this " + ORG_WORD + " and their assigned labs appear here.",
           canCreateSpace()
             ? '<button class="btn btn-primary btn-sm" type="button" data-act="new-space">' + S.icon("userPlus") + "Create batch</button>"
             : ""
@@ -1650,7 +1852,7 @@
       const avg = item.spaces.length ? clampPercent(Math.round(total / item.spaces.length)) : 0;
       const chips = item.spaces.map(function (sp) {
         return (
-          '<a class="wsl-chip" href="#/space/' + text(sp.id) + '/labs" title="Open labs in ' + text(sp.name) + '">' +
+          '<a class="wsl-chip" href="' + text(hashHref("/space/" + sp.id + "/labs")) + '" title="Open labs in ' + text(sp.name) + '">' +
             text(sp.name) + " <b>" + sp.completion + "%</b>" +
           "</a>"
         );
@@ -1707,7 +1909,7 @@
       "Content library",
       rowsData.length,
       "Every lab assigned by the batches you joined, with your validated progress.",
-      '<a class="btn" href="#/explore">' + S.icon("target") + "Explore labs</a>"
+      '<a class="btn" href="' + hashHref("/explore") + '">' + S.icon("target") + "Explore labs</a>"
     );
     if (!list.length) {
       return (
@@ -1737,7 +1939,7 @@
         "<tr>" +
           '<td><div class="cls-who"><a class="cls-lab-link" href="' + text(S.labHref({ slug: lab.slug })) + '">' +
             text(lab.title || lab.slug) + "</a><span>" + text(lab.slug) + "</span></div></td>" +
-          '<td><a class="cls-lab-link" href="#/space/' + text(space.id) + '">' + text(space.name) + "</a></td>" +
+          '<td><a class="cls-lab-link" href="' + text(hashHref("/space/" + space.id)) + '">' + text(space.name) + "</a></td>" +
           '<td class="cls-muted">' + text(S.diffLabel(lab.difficulty)) + "</td>" +
           '<td class="uni-num-col">' + num(lab.points) + "</td>" +
           '<td><span class="wsl-state' + (lab.solved ? " is-solved" : "") + '">' + (lab.solved ? "Solved" : "Open") + "</span></td>" +
@@ -1914,7 +2116,7 @@
       return (
         "<tr>" +
           '<td><span class="wsl-lb-place">' + (index + 1) + "</span></td>" +
-          '<td><div class="cls-who"><a class="cls-lab-link" href="#/space/' + text(c.id) + '">' +
+          '<td><div class="cls-who"><a class="cls-lab-link" href="' + text(hashHref("/space/" + c.id)) + '">' +
             text(c.name) + "</a><span>" + text(sub) + "</span></div></td>" +
           '<td class="uni-num-col"><span class="uni-metric">' + metric + "</span></td>" +
           '<td class="uni-num-col">' + num(c.solvedCount) + " / " + num(c.labCount) + "</td>" +
@@ -2119,7 +2321,7 @@
 
   function assignCell(lab, list) {
     if (!list.length) {
-      return '<a class="cls-muted" href="#/spaces">Create a batch first</a>';
+      return '<a class="cls-muted" href="' + hashHref("/spaces") + '">Create a batch first</a>';
     }
     const label = lab.title || lab.slug;
     const opts = '<option value="">Choose batch…</option>' + list.map(function (c) {
@@ -2237,7 +2439,7 @@
         '<div class="card"><p class="cls-sub wsl-pad-note">' +
           (staff
             ? "Teacher access and staff are managed by your " + ORG_WORD + " admin. You can manage students, labs and join codes inside each batch."
-            : "Platform admin view: join codes and batches across every " + ORG_WORD + " organization. Organization staff are managed per " + ORG_WORD + ".") +
+            : "Platform admin view for " + orgName() + ": join codes and batches stay inside this " + ORG_WORD + ". Organization staff are managed per " + ORG_WORD + ".") +
         "</p></div>"
       );
     }
@@ -2296,7 +2498,7 @@
       ? list.map(function (c) {
           return (
             "<tr>" +
-              '<td><div class="cls-who"><a class="cls-lab-link" href="#/space/' + text(c.id) + '">' + text(c.name) +
+              '<td><div class="cls-who"><a class="cls-lab-link" href="' + text(hashHref("/space/" + c.id)) + '">' + text(c.name) +
                 "</a><span>" + text(c.orgName || orgName()) + "</span></div></td>" +
               '<td class="cls-muted">' + (c.teacher ? "@" + text(c.teacher.handle) : "Unassigned") + "</td>" +
               '<td><code class="cls-code wsl-code-sm">' + text(c.joinCode || "—") + "</code></td>" +
@@ -2307,7 +2509,7 @@
                       S.icon("copy") + "Copy</button>"
                   : "") +
                 '<button class="btn btn-sm" type="button" data-act="rotate-code" data-id="' + text(c.id) + '">New code</button>' +
-                '<a class="btn btn-sm btn-ghost" href="#/space/' + text(c.id) + '">Open</a>' +
+                '<a class="btn btn-sm btn-ghost" href="' + text(hashHref("/space/" + c.id)) + '">Open</a>' +
               "</div></td>" +
             "</tr>"
           );
@@ -2421,7 +2623,7 @@
           const completion = clampPercent(c.completion);
           return (
             "<tr>" +
-              '<td><div class="cls-who"><a class="cls-lab-link" href="#/space/' + text(c.id) + '">' + text(c.name) +
+              '<td><div class="cls-who"><a class="cls-lab-link" href="' + text(hashHref("/space/" + c.id)) + '">' + text(c.name) +
                 "</a><span>" + text(c.orgName || orgName()) + "</span></div></td>" +
               '<td class="cls-muted">' + (c.teacher ? "@" + text(c.teacher.handle) : "Unassigned") + "</td>" +
               '<td class="uni-num-col">' + S.formatCount(c.memberCount) + "</td>" +
@@ -2737,7 +2939,7 @@
         await refreshBoard();
         const id = summary && summary.id ? summary.id : "";
         if (id) {
-          const target = "#/space/" + id;
+          const target = hashHref("/space/" + id);
           state.detailTab = "overview";
           if (window.location.hash === target) {
             state.spaceId = "";
@@ -2789,7 +2991,7 @@
         const id = await joinWithCode(code, msg, btn, "Join batch");
         if (!id) return;
         dialog.close();
-        const target = "#/space/" + id;
+        const target = hashHref("/space/" + id);
         if (window.location.hash === target) {
           state.spaceId = "";
           onRoute();
@@ -2802,50 +3004,182 @@
 
   /* ------------------------------------------------------------------- data */
 
-  async function loadDashboard() {
+  function orgsUrl() {
+    return "/api/classes/orgs?kind=" + encodeURIComponent(LAUNCHER_KIND);
+  }
+
+  async function fetchOrgs() {
+    try {
+      const data = await S.api(orgsUrl());
+      state.orgs = (data && data.orgs) || [];
+      state.orgsLoaded = true;
+      state.orgsError = "";
+    } catch (err) {
+      if (err && (err.status === 401 || err.status === 403)) {
+        state.orgs = [];
+        state.orgsLoaded = true;
+        state.orgsError = "";
+      } else {
+        state.orgsError = err.message || "Could not load your organizations.";
+      }
+    }
+  }
+
+  async function refreshOrgs() {
+    try {
+      const data = await S.api(orgsUrl());
+      if (data) {
+        state.orgs = data.orgs || [];
+        state.orgsLoaded = true;
+        if (state.orgSlug && !currentOrg()) {
+          state.orgSlug = "";
+          state.dash = null;
+        }
+      }
+    } catch (err) {
+      /* keep the last known organization list */
+    }
+  }
+
+  function selectOrg(slug) {
+    state.orgSlug = slug || "";
+    state.dash = null;
+    state.dashError = "";
+    state.dashLoading = false;
+    state.board = null;
+    state.boardError = "";
+    state.boardLoading = false;
+    state.detail = null;
+    state.detailError = "";
+    state.detailLoading = false;
+    state.detailTab = "overview";
+    state.details = {};
+    state.detailTried = {};
+    state.detailsLoading = false;
+    state.detailsError = "";
+    state.accounts = [];
+    state.accountsFor = "";
+    state.accountsQuery = "";
+    state.accountsLoading = false;
+    state.accountError = "";
+    state.focusAccounts = false;
+    state.spaceId = "";
+    state.lastRouteKey = "";
+  }
+
+  async function loadWorkspace() {
+    const slug = state.orgSlug;
+    if (!slug) {
+      state.dash = baseDash();
+      state.dashLoading = false;
+      onRoute();
+      return;
+    }
     state.dashLoading = true;
     state.dashError = "";
     render();
+    let failure = null;
     try {
-      state.dash = await S.api("/api/classes");
+      const data = await S.api(dashboardUrl());
+      if (slug === state.orgSlug) state.dash = data;
     } catch (err) {
-      if (err && (err.status === 401 || err.status === 403)) {
-        state.dash = { staff: null, organization: null, platformAdmin: false, teaching: [], enrolled: [], orgStaff: [] };
-      } else {
-        state.dashError = err.message || "Could not load your workspace.";
+      failure = err || new Error("Could not load your workspace.");
+      if (slug === state.orgSlug) {
+        if (err && (err.status === 401 || err.status === 403 || err.status === 404)) {
+          state.dash = null;
+        } else {
+          state.dashError = err.message || "Could not load your workspace.";
+        }
       }
     } finally {
-      state.dashLoading = false;
+      if (slug === state.orgSlug) state.dashLoading = false;
     }
-    if (state.dash) {
+    if (slug !== state.orgSlug) return;
+    if (!state.dash && failure) {
+      // The organization was removed or is no longer allotted to this account.
+      const message = failure.message || "That organization is no longer available.";
+      selectOrg("");
+      await refreshOrgs();
+      state.dash = baseDash();
+      state.dashLoading = false;
+      replaceHash(orgsForLauncher().length ? "#/organizations" : "#/rankings");
+      S.toast(message, "bad");
       onRoute();
-      if (hasWorkspace() && !state.board && !state.boardLoading) loadLeaderboard();
-    } else {
+      return;
+    }
+    if (!state.dash) state.dash = baseDash();
+    onRoute();
+    if (hasWorkspace() && !state.board && !state.boardLoading) loadLeaderboard();
+  }
+
+  async function boot() {
+    state.orgsLoading = true;
+    state.orgsError = "";
+    render();
+    await fetchOrgs();
+    state.orgsLoading = false;
+    if (!state.orgsLoaded) {
       render();
+      return;
+    }
+    const route = parseHash();
+    const available = orgsForLauncher();
+    let wanted = route.org;
+    if (wanted && !available.some(function (o) { return o.slug === wanted; })) wanted = "";
+    if (!wanted && available.length === 1) wanted = available[0].slug;
+    if (wanted) {
+      selectOrg(wanted);
+      await loadWorkspace();
+      return;
+    }
+    selectOrg("");
+    state.dash = baseDash();
+    state.dashLoading = false;
+    state.dashError = "";
+    onRoute();
+  }
+
+  function retryOrgs() {
+    state.orgsError = "";
+    state.orgsLoaded = false;
+    boot();
+  }
+
+  function retryWorkspace() {
+    if (hasWorkspace()) {
+      state.dashError = "";
+      loadWorkspace();
+    } else {
+      retryOrgs();
     }
   }
 
   async function refreshDashboard() {
     try {
-      const data = await S.api("/api/classes");
+      const data = await S.api(dashboardUrl());
       if (data) state.dash = data;
     } catch (err) {
       /* keep the last known workspace; the next mutation refetches */
     }
+    if (state.orgsLoaded) await refreshOrgs();
   }
 
   async function loadLeaderboard() {
     if (state.boardLoading) return;
     if (state.dash && !hasWorkspace()) return;
+    const slug = state.orgSlug;
     state.boardLoading = true;
     state.boardError = "";
     try {
-      state.board = await S.api(BOARD_URL);
-      state.boardError = "";
+      const data = await S.api(boardUrl());
+      if (slug === state.orgSlug) {
+        state.board = data;
+        state.boardError = "";
+      }
     } catch (err) {
-      state.boardError = err.message || "Could not load the rankings.";
+      if (slug === state.orgSlug) state.boardError = err.message || "Could not load the rankings.";
     } finally {
-      state.boardLoading = false;
+      if (slug === state.orgSlug) state.boardLoading = false;
     }
     render();
   }
@@ -2896,9 +3230,10 @@
   }
 
   async function refreshBoard() {
+    const slug = state.orgSlug;
     try {
-      const data = await S.api(BOARD_URL);
-      if (data) state.board = data;
+      const data = await S.api(boardUrl());
+      if (data && slug === state.orgSlug) state.board = data;
     } catch (err) {
       /* keep the last known board */
     }
@@ -3011,23 +3346,52 @@
 
   /* ---------------------------------------------------------------- routing */
 
+  function replaceHash(hash) {
+    if (!hash || window.location.hash === hash) return;
+    try {
+      window.history.replaceState(null, "", hash);
+    } catch (err) {
+      window.location.hash = hash;
+    }
+  }
+
   function onRoute() {
     const route = parseHash();
+    const available = orgsForLauncher();
+    if (route.org && route.org !== state.orgSlug &&
+        available.some(function (o) { return o.slug === route.org; })) {
+      selectOrg(route.org);
+      loadWorkspace();
+      return;
+    }
     let view = route.view;
-    if (state.dash && !isStaff() && (view === "manage" || view === "reporting")) {
+    let downgraded = false;
+    if ((view === "manage" || view === "reporting") && !isStaff()) {
       view = "overview";
-      if (window.location.hash && window.location.hash !== "#/overview") {
-        try {
-          window.history.replaceState(null, "", "#/overview");
-        } catch (err) {
-          window.location.hash = "#/overview";
-        }
+      downgraded = true;
+    }
+    if (!hasWorkspace()) {
+      if (available.length) {
+        view = "organizations";
+        replaceHash("#/organizations");
+      } else {
+        view = "rankings";
+        replaceHash("#/rankings");
       }
+    } else {
+      /* the picker stays open inside a workspace; it is a valid view */
     }
     const nextId = view === "space" ? route.id : "";
     const prevId = state.spaceId;
     const prevView = state.view;
     const nextTab = view === "space" ? (route.tab || "overview") : "";
+    if (hasWorkspace() && view !== "organizations" && (downgraded || route.org !== state.orgSlug)) {
+      let canonical = "#/" + view;
+      if (view === "space" && route.id) {
+        canonical += "/" + route.id + (route.tab && route.tab !== "overview" ? "/" + route.tab : "");
+      }
+      replaceHash(canonical + "?org=" + encodeURIComponent(state.orgSlug));
+    }
     const routeKey = view + "|" + nextId;
     const changed = routeKey !== state.lastRouteKey;
 
@@ -3128,7 +3492,7 @@
     if (state.spaceId === id) {
       state.spaceId = "";
       state.detail = null;
-      const target = "#/spaces";
+      const target = hashHref("/spaces");
       if (window.location.hash === target) {
         onRoute();
       } else {
@@ -3224,7 +3588,7 @@
     if (state.detailTab === tab) return;
     state.detailTab = tab;
     const id = state.spaceId;
-    const target = "#/space/" + id + (tab === "overview" ? "" : "/" + tab);
+    const target = hashHref("/space/" + id + (tab === "overview" ? "" : "/" + tab));
     if (window.location.hash !== target) window.location.hash = target;
     onRoute();
   }
@@ -3257,7 +3621,7 @@
     state.detail = null;
     state.detailError = "";
     await Promise.all([refreshDashboard(), refreshBoard()]);
-    const target = "#/spaces";
+    const target = hashHref("/spaces");
     if (window.location.hash === target) {
       state.spaceId = "";
       onRoute();
@@ -3457,7 +3821,18 @@
     if (!btn || !root.contains(btn)) return;
     switch (btn.getAttribute("data-act")) {
       case "retry-dash":
-        loadDashboard();
+        retryWorkspace();
+        return;
+      case "retry-orgs":
+        retryOrgs();
+        return;
+      case "refresh-orgs":
+        guard(btn, function () {
+          return refreshOrgs().then(function () {
+            render();
+            S.toast("Organizations refreshed", "ok");
+          });
+        });
         return;
       case "retry-board":
         state.boardError = "";
@@ -3642,5 +4017,5 @@
 
   /* ------------------------------------------------------------------- boot */
 
-  loadDashboard();
+  boot();
 })();

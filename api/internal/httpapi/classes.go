@@ -38,14 +38,55 @@ type staffPayload struct {
 
 /* ------------------------------------------------------- classes: dashboards */
 
-// handleClassesDashboard returns the signed-in account's staff and student
-// views. Progress is derived from real solves, not stored by hand.
-func (a *API) handleClassesDashboard(w http.ResponseWriter, r *http.Request) {
+func queryOrgKind(r *http.Request) string {
+	kind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("kind")))
+	if kind != "company" && kind != "university" {
+		return ""
+	}
+	return kind
+}
+
+func queryOrgSlug(r *http.Request) (string, bool) {
+	slug := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("org")))
+	if slug == "" {
+		return "", true
+	}
+	if !slugPattern.MatchString(slug) {
+		return "", false
+	}
+	return slug, true
+}
+
+// handleClassesOrganizations lists the organizations allotted to the signed-in
+// account as picker cards. An optional ?kind=company or ?kind=university lets
+// the corporate and university launchers show only their own organizations.
+func (a *API) handleClassesOrganizations(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	dash, err := a.store.ClassDashboard(ctx, user.ID, user.ClientID, user.Role == "admin")
+	orgs, err := a.store.AccountOrgs(ctx, user.ID, user.Role == "admin", queryOrgKind(r))
+	if err != nil {
+		a.classFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"orgs": orgs, "total": len(orgs)})
+}
+
+// handleClassesDashboard returns the signed-in account's staff and student
+// views. Progress is derived from real solves, not stored by hand. An optional
+// ?org=<slug> scopes the payload to one allotted organization.
+func (a *API) handleClassesDashboard(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	orgSlug, ok := queryOrgSlug(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, "organization_not_found", "That organization no longer exists.")
+		return
+	}
+	ctx, cancel := a.requestContext(r)
+	defer cancel()
+
+	dash, err := a.store.ClassDashboard(ctx, user.ID, user.ClientID, user.Role == "admin", orgSlug)
 	if err != nil {
 		a.classFail(w, err)
 		return
@@ -55,17 +96,19 @@ func (a *API) handleClassesDashboard(w http.ResponseWriter, r *http.Request) {
 
 // handleClassesLeaderboard returns members ranked by validated points across
 // the classes the signed-in account can see. An optional ?kind=company or
-// ?kind=university limits the ranking to batches of that organization kind.
+// ?kind=university limits the ranking to batches of that organization kind,
+// and ?org=<slug> narrows it to one allotted organization.
 func (a *API) handleClassesLeaderboard(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
+	orgSlug, ok := queryOrgSlug(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, "organization_not_found", "That organization no longer exists.")
+		return
+	}
 	ctx, cancel := a.requestContext(r)
 	defer cancel()
 
-	kind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("kind")))
-	if kind != "company" && kind != "university" {
-		kind = ""
-	}
-	board, err := a.store.ClassLeaderboard(ctx, user.ID, user.Role == "admin", kind)
+	board, err := a.store.ClassLeaderboard(ctx, user.ID, user.Role == "admin", queryOrgKind(r), orgSlug)
 	if err != nil {
 		a.classFail(w, err)
 		return
@@ -740,6 +783,10 @@ func (a *API) classFail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "lab_not_found", "That lab is not available for batches.")
 	case errors.Is(err, store.ErrClassForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", "You do not have access to this batch.")
+	case errors.Is(err, store.ErrOrgNotFound):
+		writeError(w, http.StatusNotFound, "organization_not_found", "That organization no longer exists.")
+	case errors.Is(err, store.ErrOrgForbidden):
+		writeError(w, http.StatusForbidden, "organization_forbidden", "That organization is not allotted to your account.")
 	default:
 		a.fail(w, err)
 	}

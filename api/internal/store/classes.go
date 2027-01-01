@@ -24,6 +24,8 @@ var (
 	ErrStaffTaken       = errors.New("account already holds a staff role")
 	ErrStaffLastAdmin   = errors.New("cannot remove the last university admin")
 	ErrClassLabNotFound = errors.New("lab not found in class")
+	ErrOrgNotFound      = errors.New("organization not found")
+	ErrOrgForbidden     = errors.New("organization access denied")
 )
 
 const joinCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -729,8 +731,254 @@ func (s *Store) WorkspaceSummary(ctx context.Context, userID, clientID string) (
 	return out, nil
 }
 
-// ClassDashboard assembles the staff and student views for one account.
-func (s *Store) ClassDashboard(ctx context.Context, userID, clientID string, platformAdmin bool) (ClassDashboard, error) {
+// AccountOrg is one organization card in the launcher picker. Role is how the
+// account reaches the organization: "admin" or "teacher" from staff roles,
+// "platform" for platform admins, and "student" from a verified domain or
+// batch roster. Batches, members, solved and possible are scoped to what the
+// role can see inside that organization.
+type AccountOrg struct {
+	ID         string `json:"id"`
+	Slug       string `json:"slug"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Country    string `json:"country,omitempty"`
+	WebsiteURL string `json:"websiteUrl,omitempty"`
+	LogoURL    string `json:"logoUrl,omitempty"`
+	Role       string `json:"role"`
+	Batches    int    `json:"batches"`
+	Members    int    `json:"members"`
+	Solved     int    `json:"solved"`
+	Possible   int    `json:"possible"`
+	Completion int    `json:"completion"`
+}
+
+type orgRef struct {
+	ID      string
+	Slug    string
+	Name    string
+	Kind    string
+	Country string
+}
+
+func (s *Store) activeOrgBySlug(ctx context.Context, slug string) (*orgRef, error) {
+	var o orgRef
+	err := s.pool.QueryRow(ctx, `
+		select id::text, slug, name, kind, country
+		from organizations
+		where slug = $1 and is_active`, slug).Scan(&o.ID, &o.Slug, &o.Name, &o.Kind, &o.Country)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("active organization: %w", err)
+	}
+	return &o, nil
+}
+
+// orgAccessRole resolves how one account reaches an organization: its staff
+// role first, then platform admin, then "student" from a verified email domain
+// or a batch roster. An empty result means the organization is not allotted.
+func (s *Store) orgAccessRole(ctx context.Context, orgID, userID string, platformAdmin bool) (string, error) {
+	var role string
+	err := s.pool.QueryRow(ctx, `
+		select os.role
+		from organization_staff os
+		join users u on u.id = os.user_id and u.status = 'active'
+		join organizations o on o.id = os.organization_id and o.is_active
+		where os.organization_id::text = $1 and os.user_id::text = $2`, orgID, userID).Scan(&role)
+	if err == nil {
+		return role, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("org access role: %w", err)
+	}
+	if platformAdmin {
+		return "platform", nil
+	}
+	var allotted bool
+	if err := s.pool.QueryRow(ctx, `
+		select exists(
+			select 1
+			from users u
+			join organization_domains od on od.domain = split_part(u.email_key, '@', 2)
+			where u.id::text = $1 and u.status = 'active' and od.organization_id::text = $2
+		) or exists(
+			select 1
+			from class_members cm
+			join classes c on c.id = cm.class_id
+			where cm.user_id::text = $1 and c.organization_id::text = $2
+		)`, userID, orgID).Scan(&allotted); err != nil {
+		return "", fmt.Errorf("org access role: %w", err)
+	}
+	if allotted {
+		return "student", nil
+	}
+	return "", nil
+}
+
+func orgRoleRank(role string) int {
+	switch role {
+	case "admin":
+		return 0
+	case "teacher":
+		return 1
+	case "platform":
+		return 2
+	case "student":
+		return 3
+	default:
+		return 4
+	}
+}
+
+func sortAccountOrgs(items []AccountOrg) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if ra, rb := orgRoleRank(a.Role), orgRoleRank(b.Role); ra != rb {
+			return ra < rb
+		}
+		if a.Batches != b.Batches {
+			return a.Batches > b.Batches
+		}
+		if a.Members != b.Members {
+			return a.Members > b.Members
+		}
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	})
+}
+
+// AccountOrgs lists every active organization allotted to the signed-in
+// account, optionally limited to one kind ("company" or "university").
+// Platform admins see every active organization of that kind.
+func (s *Store) AccountOrgs(ctx context.Context, userID string, platformAdmin bool, orgKind string) ([]AccountOrg, error) {
+	if err := s.syncAutoRosterForUser(ctx, userID); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		with allotted as (
+			select os.organization_id as org_id, os.role::text as role
+			from organization_staff os
+			where os.user_id::text = $1
+			union all
+			select od.organization_id, 'student'
+			from users u
+			join organization_domains od on od.domain = split_part(u.email_key, '@', 2)
+			where u.id::text = $1 and u.status = 'active'
+			union all
+			select distinct c.organization_id, 'student'
+			from class_members cm
+			join classes c on c.id = cm.class_id
+			where cm.user_id::text = $1
+		),
+		ranked as (
+			select org_id,
+			       case min(case role when 'admin' then 0 when 'teacher' then 1 else 2 end)
+			         when 0 then 'admin' when 1 then 'teacher' else 'student' end as role
+			from allotted
+			group by org_id
+		),
+		orgs as (
+			select o.id, o.slug, o.name, o.kind, o.country, o.website_url, o.logo_url,
+			       case
+			         when r.role in ('admin', 'teacher') then r.role
+			         when $3::boolean then 'platform'
+			         else 'student'
+			       end as role
+			from organizations o
+			left join ranked r on r.org_id = o.id
+			where o.is_active
+			  and ($2 = '' or o.kind = $2)
+			  and (r.org_id is not null or $3::boolean)
+		)
+		select o.id::text, o.slug, o.name, o.kind, o.country, o.website_url, o.logo_url, o.role,
+		       coalesce(ss.batches, 0), coalesce(ss.members, 0), coalesce(ss.solved, 0), coalesce(ss.possible, 0),
+		       coalesce(st.batches, 0), coalesce(st.solved, 0), coalesce(st.possible, 0)
+		from orgs o
+		left join lateral (
+			select count(*)::int as batches,
+			       coalesce(sum(bc.members), 0)::int as members,
+			       coalesce(sum(bc.solved), 0)::int as solved,
+			       coalesce(sum(bc.members * bc.labs), 0)::int as possible
+			from (
+				select c.id,
+				       (select count(*)::int from class_members cm
+				          join users mu on mu.id = cm.user_id and mu.status = 'active'
+				         where cm.class_id = c.id) as members,
+				       (select count(*)::int from class_labs cl
+				          join labs l on l.id = cl.lab_id and l.is_active and not l.exam_exclusive
+				         where cl.class_id = c.id) as labs,
+				       (select count(*)::int from class_members cm
+				          join users mu on mu.id = cm.user_id and mu.status = 'active'
+				          join class_labs cl on cl.class_id = cm.class_id
+				          join labs l on l.id = cl.lab_id and l.is_active and not l.exam_exclusive
+				          join solves sv on sv.client_id = mu.client_id and sv.lab_id = cl.lab_id
+				         where cm.class_id = c.id) as solved
+				from classes c
+				where c.organization_id = o.id
+				  and o.role <> 'student'
+				  and (o.role <> 'teacher' or c.teacher_id::text = $1)
+			) bc
+		) ss on true
+		left join lateral (
+			select count(*)::int as batches,
+			       coalesce(sum(sc.solved), 0)::int as solved,
+			       coalesce(sum(sc.labs), 0)::int as possible
+			from (
+				select c.id,
+				       (select count(*)::int from class_labs cl
+				          join labs l on l.id = cl.lab_id and l.is_active and not l.exam_exclusive
+				         where cl.class_id = c.id) as labs,
+				       (select count(*)::int from class_labs cl
+				          join labs l on l.id = cl.lab_id and l.is_active and not l.exam_exclusive
+				          join users u on u.id::text = $1
+				          join solves sv on sv.client_id = u.client_id and sv.lab_id = cl.lab_id
+				         where cl.class_id = c.id) as solved
+				from class_members cm
+				join classes c on c.id = cm.class_id
+				where cm.user_id::text = $1
+				  and c.organization_id = o.id
+				  and o.role = 'student'
+			) sc
+		) st on true`, userID, orgKind, platformAdmin)
+	if err != nil {
+		return nil, fmt.Errorf("account organizations: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]AccountOrg, 0, 4)
+	for rows.Next() {
+		var o AccountOrg
+		var staffBatches, staffMembers, staffSolved, staffPossible int
+		var studentBatches, studentSolved, studentPossible int
+		if err := rows.Scan(&o.ID, &o.Slug, &o.Name, &o.Kind, &o.Country, &o.WebsiteURL, &o.LogoURL, &o.Role,
+			&staffBatches, &staffMembers, &staffSolved, &staffPossible,
+			&studentBatches, &studentSolved, &studentPossible); err != nil {
+			return nil, fmt.Errorf("scan account organization: %w", err)
+		}
+		if o.Role == "student" {
+			o.Batches = studentBatches
+			o.Solved = studentSolved
+			o.Possible = studentPossible
+		} else {
+			o.Batches = staffBatches
+			o.Members = staffMembers
+			o.Solved = staffSolved
+			o.Possible = staffPossible
+		}
+		o.Completion = completionPercent(o.Solved, o.Possible)
+		items = append(items, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sortAccountOrgs(items)
+	return items, nil
+}
+
+// ClassDashboard assembles the staff and student views for one account. An
+// orgSlug limits the payload to one allotted organization and rejects
+// organizations the account cannot access.
+func (s *Store) ClassDashboard(ctx context.Context, userID, clientID string, platformAdmin bool, orgSlug string) (ClassDashboard, error) {
 	out := ClassDashboard{
 		PlatformAdmin: platformAdmin,
 		Teaching:      []ClassSummary{},
@@ -743,6 +991,65 @@ func (s *Store) ClassDashboard(ctx context.Context, userID, clientID string, pla
 	if err != nil {
 		return ClassDashboard{}, err
 	}
+	if orgSlug != "" {
+		selected, err := s.activeOrgBySlug(ctx, orgSlug)
+		if err != nil {
+			return ClassDashboard{}, err
+		}
+		if selected == nil {
+			return ClassDashboard{}, ErrOrgNotFound
+		}
+		role, err := s.orgAccessRole(ctx, selected.ID, userID, platformAdmin)
+		if err != nil {
+			return ClassDashboard{}, err
+		}
+		if role == "" {
+			return ClassDashboard{}, ErrOrgForbidden
+		}
+		if staff != nil && staff.OrgID == selected.ID {
+			out.Staff = staff
+		}
+		out.Organization = &ProfileOrganization{Slug: selected.Slug, Name: selected.Name, Kind: selected.Kind}
+		switch role {
+		case "admin":
+			out.CanAdmin = true
+			teaching, err := s.orgClassSummaries(ctx, selected.ID, "", "admin")
+			if err != nil {
+				return ClassDashboard{}, err
+			}
+			out.Teaching = teaching
+			orgStaff, err := s.OrgStaffList(ctx, selected.ID)
+			if err != nil {
+				return ClassDashboard{}, err
+			}
+			out.OrgStaff = orgStaff
+		case "teacher":
+			out.CanAdmin = platformAdmin
+			teaching, err := s.orgClassSummaries(ctx, selected.ID, userID, "teacher")
+			if err != nil {
+				return ClassDashboard{}, err
+			}
+			out.Teaching = teaching
+		case "platform":
+			out.CanAdmin = true
+			teaching, err := s.orgClassSummaries(ctx, selected.ID, "", "platform")
+			if err != nil {
+				return ClassDashboard{}, err
+			}
+			out.Teaching = teaching
+		}
+		enrolled, err := s.EnrolledClasses(ctx, userID, clientID)
+		if err != nil {
+			return ClassDashboard{}, err
+		}
+		for _, c := range enrolled {
+			if c.OrgSlug == selected.Slug {
+				out.Enrolled = append(out.Enrolled, c)
+			}
+		}
+		return out, nil
+	}
+
 	out.Staff = staff
 	if staff != nil {
 		out.Organization = &ProfileOrganization{Slug: staff.OrgSlug, Name: staff.OrgName, Kind: staff.OrgKind}
@@ -792,6 +1099,14 @@ func (s *Store) ClassDashboard(ctx context.Context, userID, clientID string, pla
 // OrgClassSummaries lists the classes an organization admin or one teacher
 // can manage. An empty teacherID means every class in the organization.
 func (s *Store) OrgClassSummaries(ctx context.Context, orgID, teacherID string) ([]ClassSummary, error) {
+	role := "admin"
+	if teacherID != "" {
+		role = "teacher"
+	}
+	return s.orgClassSummaries(ctx, orgID, teacherID, role)
+}
+
+func (s *Store) orgClassSummaries(ctx context.Context, orgID, teacherID, role string) ([]ClassSummary, error) {
 	query := classSummarySelect + `
 		where c.organization_id::text = $1`
 	args := []any{orgID}
@@ -806,10 +1121,6 @@ func (s *Store) OrgClassSummaries(ctx context.Context, orgID, teacherID string) 
 	}
 	defer rows.Close()
 
-	role := "admin"
-	if teacherID != "" {
-		role = "teacher"
-	}
 	items := make([]ClassSummary, 0, 8)
 	for rows.Next() {
 		item, err := scanClassSummary(rows)
@@ -1473,12 +1784,56 @@ func buildClassDaily(today time.Time, rows []classDayCount) []ClassDayActivity {
 // ClassLeaderboard ranks members across every class the signed-in account can
 // see. Points and contribution come straight from solves on the labs attached
 // to those classes. An orgKind ("company" or "university") limits the ranking
-// to batches owned by organizations of that kind.
-func (s *Store) ClassLeaderboard(ctx context.Context, userID string, platformAdmin bool, orgKind string) (ClassLeaderboard, error) {
+// to batches owned by organizations of that kind; an orgSlug narrows it to one
+// allotted organization and rejects organizations outside the account's access.
+func (s *Store) ClassLeaderboard(ctx context.Context, userID string, platformAdmin bool, orgKind, orgSlug string) (ClassLeaderboard, error) {
 	scope := "none"
 	orgName := ""
 	var ids []string
 	var err error
+
+	if orgSlug != "" {
+		selected, err := s.activeOrgBySlug(ctx, orgSlug)
+		if err != nil {
+			return ClassLeaderboard{}, err
+		}
+		if selected == nil || (orgKind != "" && selected.Kind != orgKind) {
+			return ClassLeaderboard{}, ErrOrgNotFound
+		}
+		role, err := s.orgAccessRole(ctx, selected.ID, userID, platformAdmin)
+		if err != nil {
+			return ClassLeaderboard{}, err
+		}
+		if role == "" {
+			return ClassLeaderboard{}, ErrOrgForbidden
+		}
+		orgName = selected.Name
+		switch role {
+		case "admin", "platform":
+			scope = "org"
+			ids, err = s.leaderboardClassIDs(ctx, `
+				select c.id::text from classes c
+				join organizations o on o.id = c.organization_id and o.is_active
+				where c.organization_id::text = $1`, selected.ID)
+		case "teacher":
+			scope = "classes"
+			ids, err = s.leaderboardClassIDs(ctx, `
+				select c.id::text from classes c
+				join organizations o on o.id = c.organization_id and o.is_active
+				where c.organization_id::text = $1 and c.teacher_id::text = $2`, selected.ID, userID)
+		default:
+			scope = "enrolled"
+			ids, err = s.leaderboardClassIDs(ctx, `
+				select cm.class_id::text from class_members cm
+				join classes c on c.id = cm.class_id
+				join organizations o on o.id = c.organization_id and o.is_active
+				where cm.user_id::text = $1 and c.organization_id::text = $2`, userID, selected.ID)
+		}
+		if err != nil {
+			return ClassLeaderboard{}, err
+		}
+		return s.classLeaderboardFor(ctx, scope, orgName, userID, ids)
+	}
 
 	staff, err := s.StaffByUser(ctx, userID)
 	if err != nil {
@@ -1514,6 +1869,10 @@ func (s *Store) ClassLeaderboard(ctx context.Context, userID string, platformAdm
 	if err != nil {
 		return ClassLeaderboard{}, err
 	}
+	return s.classLeaderboardFor(ctx, scope, orgName, userID, ids)
+}
+
+func (s *Store) classLeaderboardFor(ctx context.Context, scope, orgName, userID string, ids []string) (ClassLeaderboard, error) {
 	if len(ids) == 0 {
 		if scope == "enrolled" {
 			scope = "none"

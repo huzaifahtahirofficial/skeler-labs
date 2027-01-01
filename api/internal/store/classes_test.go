@@ -196,3 +196,53 @@ func TestBuildClassDailyBucketsLastSevenDays(t *testing.T) {
 		}
 	}
 }
+
+func TestSortAccountOrgsOrdersByRoleThenLoad(t *testing.T) {
+	items := []AccountOrg{
+		{Slug: "student-org", Name: "Student Org", Role: "student", Batches: 1, Members: 0},
+		{Slug: "teacher-b", Name: "Beta College", Role: "teacher", Batches: 2, Members: 10},
+		{Slug: "platform-z", Name: "Zeta University", Role: "platform", Batches: 9, Members: 90},
+		{Slug: "admin-b", Name: "Beta University", Role: "admin", Batches: 4, Members: 20},
+		{Slug: "admin-a", Name: "Alpha University", Role: "admin", Batches: 4, Members: 20},
+		{Slug: "admin-big", Name: "Omega University", Role: "admin", Batches: 4, Members: 30},
+		{Slug: "teacher-a", Name: "Alpha School", Role: "teacher", Batches: 2, Members: 10},
+		{Slug: "unknown", Name: "Mystery Org", Role: ""},
+	}
+	sortAccountOrgs(items)
+	want := []string{
+		"admin-big", "admin-a", "admin-b",
+		"teacher-a", "teacher-b",
+		"platform-z",
+		"student-org",
+		"unknown",
+	}
+	for i, slug := range want {
+		if items[i].Slug != slug {
+			t.Fatalf("position %d = %q, want %q (order: %v)", i, items[i].Slug, slug, orderOf(items))
+		}
+	}
+}
+
+func orderOf(items []AccountOrg) []string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = item.Slug
+	}
+	return out
+}
+
+func TestOrgRoleRank(t *testing.T) {
+	cases := map[string]int{
+		"admin":    0,
+		"teacher":  1,
+		"platform": 2,
+		"student":  3,
+		"":         4,
+		"other":    4,
+	}
+	for role, want := range cases {
+		if got := orgRoleRank(role); got != want {
+			t.Errorf("orgRoleRank(%q) = %d, want %d", role, got, want)
+		}
+	}
+}
