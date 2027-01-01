@@ -1,9 +1,9 @@
 /* ==========================================================================
    Skeler Labs — university-launcher.js
    Workspace launcher shared by the University and Corporate tabs: batches,
-   content library, workspace leaderboard, lab catalog, staff and reporting.
-   Without a matching workspace it shows that program's public rankings and
-   the seat request form. Every number is validated solves.
+   content library, member rankings, batch rankings, lab catalog, staff and
+   reporting. Without a matching workspace it shows that program's seat
+   request form. Every number is validated solves.
    ========================================================================== */
 (function () {
   "use strict";
@@ -15,6 +15,10 @@
   const LAUNCHER_LABEL = LAUNCHER_KIND === "company" ? "Corporate" : "University";
   const ORG_WORD = LAUNCHER_KIND === "company" ? "company" : "university";
   const ORG_WORD_CAP = LAUNCHER_KIND === "company" ? "Company" : "University";
+  const MEMBER_WORD = LAUNCHER_KIND === "company" ? "Employee" : "Student";
+  const MEMBER_PLURAL = MEMBER_WORD + "s";
+  const MEMBER_LOWER = MEMBER_WORD.toLowerCase();
+  const MEMBER_PLURAL_LOWER = MEMBER_LOWER + "s";
   S.mountShell(LAUNCHER_NAV, { public: true });
 
   const root = document.querySelector("[data-wsl-root]");
@@ -35,10 +39,6 @@
     dash: null,
     dashLoading: true,
     dashError: "",
-    boards: null,
-    boardsLoading: false,
-    boardsError: "",
-    rankQuery: "",
     board: null,
     boardLoading: false,
     boardError: "",
@@ -386,7 +386,7 @@
   /* ------------------------------------------------------------- shell parts */
 
   function viewTitle() {
-    switch (state.view) {
+    switch (hasWorkspace() ? state.view : "rankings") {
       case "spaces":
         return "Batches";
       case "space":
@@ -397,11 +397,11 @@
       case "library":
         return "Content library";
       case "leaderboard":
-        return "Leaderboard";
+        return MEMBER_WORD + " rankings";
       case "explore":
         return "Explore";
       case "rankings":
-        return LAUNCHER_LABEL + " rankings";
+        return hasWorkspace() ? "Batch rankings" : "Seat program";
       case "manage":
         return "Manage";
       case "reporting":
@@ -424,16 +424,20 @@
         { key: "overview", icon: "grid", label: "Overview" },
         { key: "spaces", icon: "layers", label: "Batches", tag: "new" },
         { key: "library", icon: "book", label: "Content library", tag: "new" },
-        { key: "leaderboard", icon: "trophy", label: "Leaderboard" },
+        { key: "leaderboard", icon: "trophy", label: MEMBER_WORD + " rankings" },
         { key: "explore", icon: "target", label: "Explore" },
-        { key: "rankings", icon: "globe", label: LAUNCHER_LABEL + " rankings" },
+        { key: "rankings", icon: "flag", label: "Batch rankings" },
       ];
       if (staffMode) {
         navDefs.push({ key: "manage", icon: "shield", label: "Manage" });
         navDefs.push({ key: "reporting", icon: "activity", label: "Reporting" });
       }
     } else {
-      navDefs = [{ key: "rankings", icon: "globe", label: LAUNCHER_LABEL + " rankings" }];
+      navDefs = [{
+        key: "rankings",
+        icon: LAUNCHER_KIND === "company" ? "building" : "cap",
+        label: "Seat program",
+      }];
     }
     const nav = navDefs.map(function (item) {
       const on = activeKey === item.key;
@@ -490,8 +494,7 @@
 
     const foot = workspace
       ? '<a class="wsl-rail-link" href="/classes">' + S.icon("layers") + "<span>All batches</span></a>" +
-        '<a class="wsl-rail-link" href="/leaderboard">' + S.icon("trophy") + "<span>Global leaderboard</span></a>" +
-        '<a class="wsl-rail-link" href="/universities">' + S.icon("globe") + "<span>Public rankings</span></a>"
+        '<a class="wsl-rail-link" href="/leaderboard">' + S.icon("trophy") + "<span>Global leaderboard</span></a>"
       : '<a class="wsl-rail-link" href="/leaderboard">' + S.icon("trophy") + "<span>Global leaderboard</span></a>" +
         '<a class="wsl-rail-link" href="/labs">' + S.icon("layers") + "<span>Browse labs</span></a>";
 
@@ -520,7 +523,7 @@
       '<header class="wsl-top">' +
         '<div class="wsl-top-title">' +
           '<div class="eyebrow">' + text(LAUNCHER_LABEL) + ' <span class="slash">/</span> ' +
-            text(workspace ? orgName() : "Public board") + "</div>" +
+            text(workspace ? orgName() : "Seat program") + "</div>" +
           "<h1>" + text(viewTitle()) + "</h1>" +
         "</div>" +
         (workspace ? '<div class="wsl-top-right">' + rankChipHTML() + "</div>" : "") +
@@ -606,19 +609,13 @@
 
   function syncLoads() {
     if (!state.dash) return;
-    if (!hasWorkspace()) {
-      if (!state.boards && !state.boardsLoading && !state.boardsError) loadBoards();
-      return;
-    }
+    if (!hasWorkspace()) return;
     if (needsCatalog() && !state.catalog && !state.catalogLoading && !state.catalogError) {
       ensureCatalog();
     }
     if (needsDetails()) ensureDetails();
     if (state.view === "leaderboard" && !state.board && !state.boardLoading && !state.boardError) {
       loadLeaderboard();
-    }
-    if (state.view === "rankings" && !state.boards && !state.boardsLoading && !state.boardsError) {
-      loadBoards();
     }
   }
 
@@ -765,8 +762,8 @@
         body =
           '<div class="wsl-list"><div class="wsl-mini-empty">' +
             (isStaff()
-              ? "No standings yet. Points appear the moment students solve assigned labs."
-              : "No standings yet. Join a batch and solve assigned labs to appear on the board.") +
+              ? "No standings yet. Points appear the moment " + MEMBER_PLURAL_LOWER + " solve assigned labs."
+              : "No standings yet. Join a batch and solve assigned labs to appear on the rankings.") +
           "</div></div>";
       } else {
         body = '<div class="wsl-mini-lb">' + rows.slice(0, 5).map(function (r) {
@@ -784,8 +781,8 @@
     return (
       '<section class="card wsl-panel">' +
         '<div class="card-head">' +
-          "<h3>Leaderboard <span>" + ((state.board && state.board.total) || 0) + "</span></h3>" +
-          '<a class="wsl-link" href="#/leaderboard">Full board ' + S.icon("arrowRight") + "</a>" +
+          "<h3>" + text(MEMBER_WORD) + " rankings <span>" + ((state.board && state.board.total) || 0) + "</span></h3>" +
+          '<a class="wsl-link" href="#/leaderboard">View all ' + S.icon("arrowRight") + "</a>" +
         "</div>" +
         body +
       "</section>"
@@ -1019,7 +1016,7 @@
             tabBtn("overview", "Overview") +
             tabBtn("students", "Students", students.length) +
             tabBtn("labs", "Labs", labs.length) +
-            tabBtn("leaderboard", "Leaderboard", students.length) +
+            tabBtn("leaderboard", "Rankings", students.length) +
             tabBtn("activity", "Activity") +
             tabBtn("settings", "Settings") +
           "</div>" +
@@ -1820,7 +1817,7 @@
     const board = state.board;
     if (state.boardLoading && !board) return skeletonCard(280);
     if (state.boardError && !board) {
-      return errorCard("Leaderboard could not load", state.boardError, "retry-board");
+      return errorCard(MEMBER_WORD + " rankings could not load", state.boardError, "retry-board");
     }
     const b = board || { scope: "", rows: [], total: 0 };
     const rows = b.rows || [];
@@ -1828,13 +1825,14 @@
       '<section class="card wsl-lb-head">' +
         '<div class="wsl-lb-head-top">' +
           "<div>" +
-            '<div class="eyebrow">Leaderboard <span class="slash">/</span> ' + text(boardScopeShort(b)) + "</div>" +
-            "<h2>Workspace leaderboard</h2>" +
+            '<div class="eyebrow">' + text(MEMBER_WORD) + ' rankings <span class="slash">/</span> ' +
+              text(boardScopeShort(b)) + "</div>" +
+            "<h2>" + text(MEMBER_WORD) + " rankings</h2>" +
             '<p class="cls-sub">Points come only from labs your batches assign — every solve is validated automatically. ' +
-              "Contribution is the share of assigned labs a member has solved.</p>" +
+              "Contribution is the share of assigned labs a " + text(MEMBER_LOWER) + " has solved.</p>" +
           "</div>" +
           '<div class="wsl-lb-meta">' +
-            "<div><span>Members</span><strong>" + S.formatCount(b.total || rows.length) + "</strong></div>" +
+            "<div><span>" + text(MEMBER_PLURAL) + "</span><strong>" + S.formatCount(b.total || rows.length) + "</strong></div>" +
             "<div><span>Scope</span><strong>" + text(boardScopeShort(b)) + "</strong></div>" +
             '<button class="btn btn-sm" type="button" data-act="refresh-board">' + S.icon("activity") + "Refresh</button>" +
           "</div>" +
@@ -1843,12 +1841,12 @@
 
     if (!rows.length) {
       let title = "No standings yet";
-      let body = "Points appear the moment students solve labs assigned to a batch.";
+      let body = "Points appear the moment " + MEMBER_PLURAL_LOWER + " solve labs assigned to a batch.";
       if (b.scope === "none") {
         title = "No batches joined";
-        body = "Join a batch with its join code and solve assigned labs to appear on the workspace leaderboard.";
+        body = "Join a batch with its join code and solve assigned labs to appear on the workspace rankings.";
       } else if (!isStaff()) {
-        body = "Solve labs assigned to your batches to appear on the workspace leaderboard.";
+        body = "Solve labs assigned to your batches to appear on the workspace rankings.";
       }
       return (
         head +
@@ -1874,123 +1872,114 @@
 
   /* --------------------------------------------------------------- rankings */
 
-  function boardRows() {
-    const boards = state.boards || {};
-    return LAUNCHER_KIND === "company" ? (boards.companies || []) : (boards.universities || []);
-  }
-
-  function boardTotals() {
-    const boards = state.boards || {};
-    const all = (boards.universities || []).concat(boards.companies || []);
-    let members = 0;
-    let respects = 0;
-    all.forEach(function (item) {
-      members += num(item.members);
-      respects += num(item.respects);
-    });
-    return { orgs: all.length, members: members, respects: respects };
-  }
-
-  function visibleRankOrgs() {
-    const q = String(state.rankQuery || "").trim().toLowerCase();
-    const items = boardRows();
-    if (!q) return items;
-    return items.filter(function (item) {
-      return (item.name || "").toLowerCase().indexOf(q) !== -1 ||
-        (item.country || "").toLowerCase().indexOf(q) !== -1;
+  function batchRankingRows() {
+    const staffMode = isStaff();
+    return spaces().slice().sort(function (a, b) {
+      const completionDiff = num(b.completion) - num(a.completion);
+      if (completionDiff) return completionDiff;
+      const solvedDiff = num(b.solvedCount) - num(a.solvedCount);
+      if (solvedDiff) return solvedDiff;
+      const sizeDiff = staffMode ? num(b.memberCount) - num(a.memberCount) : num(b.xp) - num(a.xp);
+      if (sizeDiff) return sizeDiff;
+      return String(a.name || "").localeCompare(String(b.name || ""));
     });
   }
 
-  function clipText(value, max) {
-    const str = String(value || "");
-    return str.length > max ? str.slice(0, max - 1).trimEnd() + "…" : str;
-  }
-
-  function rankGlyph(item) {
-    if (item.logoUrl) {
-      return '<img class="uni-logo" src="' + text(item.logoUrl) + '" alt="" loading="lazy" decoding="async">';
-    }
-    const name = item.kind === "company" ? "building" : "cap";
-    return '<span class="uni-glyph" aria-hidden="true">' + S.icon(name) + "</span>";
-  }
-
-  function rankOrgCell(item) {
-    const kindLabel = item.kind === "company" ? "Company" : "University";
-    const sub = item.about ? clipText(item.about, 72) : kindLabel;
-    const name = item.websiteUrl
-      ? '<a href="' + text(item.websiteUrl) + '" target="_blank" rel="noopener noreferrer">' + text(item.name) + "</a>"
-      : text(item.name);
-    return (
-      '<div class="uni-org">' + rankGlyph(item) +
-        '<div class="uni-org-name"><strong>' + name + "</strong><span>" + text(sub) + "</span></div>" +
-      "</div>"
-    );
-  }
-
-  function rankEmptyRow(icon, title, hint, action) {
-    return (
-      '<tr><td colspan="5"><div class="uni-inline-empty">' +
-        S.icon(icon) +
-        "<strong>" + text(title) + "</strong>" +
-        "<span>" + hint + "</span>" +
-        (action || "") +
-      "</div></td></tr>"
-    );
-  }
-
-  function rankingsBodyHTML() {
-    const all = boardRows();
-    const rows = visibleRankOrgs();
-    if (!rows.length) {
-      if (all.length) {
-        return rankEmptyRow("search", "No match", "Try another name or country.");
+  function batchRankingsBody(rows) {
+    const staffMode = isStaff();
+    return rows.map(function (c, index) {
+      const completion = clampPercent(c.completion);
+      let sub;
+      if (staffMode) {
+        sub = (c.teacher && c.teacher.handle ? "@" + c.teacher.handle : "Unassigned") +
+          (c.isActive === false ? " · Paused" : "");
+      } else {
+        sub = "Joined " + S.shortDate(c.joinedAt);
       }
-      const emptyTitle = LAUNCHER_KIND === "company" ? "No corporate seat programs yet" : "No university seat programs yet";
-      const emptyHint = LAUNCHER_KIND === "company"
-        ? "Companies appear here once their email domain is activated."
-        : "Universities appear here once their email domain is activated.";
-      return rankEmptyRow(
-        LAUNCHER_KIND === "company" ? "building" : "cap",
-        emptyTitle,
-        text(emptyHint),
-        '<button class="btn btn-sm" type="button" data-act="request-seats">Request seats</button>'
-      );
-    }
-    return rows.map(function (item, index) {
-      const country = item.country ? text(item.country) : '<span class="uni-muted">—</span>';
+      const metric = staffMode
+        ? S.formatCount(c.memberCount)
+        : S.formatCount(c.xp) + " pts";
       return (
         "<tr>" +
-          '<td class="uni-rank">' + (index + 1) + "</td>" +
-          "<td>" + rankOrgCell(item) + "</td>" +
-          '<td class="uni-hide-sm">' + country + "</td>" +
-          '<td class="uni-num-col"><span class="uni-metric">' + S.formatCount(item.members) + "</span></td>" +
-          '<td class="uni-num-col"><span class="uni-metric">' + S.formatCount(item.respects) + "</span></td>" +
+          '<td><span class="wsl-lb-place">' + (index + 1) + "</span></td>" +
+          '<td><div class="cls-who"><a class="cls-lab-link" href="#/space/' + text(c.id) + '">' +
+            text(c.name) + "</a><span>" + text(sub) + "</span></div></td>" +
+          '<td class="uni-num-col"><span class="uni-metric">' + metric + "</span></td>" +
+          '<td class="uni-num-col">' + num(c.solvedCount) + " / " + num(c.labCount) + "</td>" +
+          '<td><div class="cls-cellbar">' + progressBar(completion) + "<b>" + completion + "%</b></div></td>" +
         "</tr>"
       );
     }).join("");
   }
 
-  function updateRankings() {
-    const body = root.querySelector("[data-wsl-rank-body]");
-    if (body) body.innerHTML = rankingsBodyHTML();
-    const count = root.querySelector("[data-wsl-rank-count]");
-    if (count) count.textContent = String(visibleRankOrgs().length);
+  function viewBatchRankings() {
+    const staffMode = isStaff();
+    const list = spaces();
+    const rows = batchRankingRows();
+    let totalSolved = 0;
+    list.forEach(function (c) { totalSolved += num(c.solvedCount); });
+    const head =
+      '<section class="card wsl-lb-head">' +
+        '<div class="wsl-lb-head-top">' +
+          "<div>" +
+            '<div class="eyebrow">Rankings <span class="slash">/</span> Batches</div>' +
+            "<h2>Batch rankings</h2>" +
+            '<p class="cls-sub">Batches ranked by validated completion across the labs they assign. ' +
+              "Every solve is validated automatically — nothing is entered by hand.</p>" +
+          "</div>" +
+          '<div class="wsl-lb-meta">' +
+            "<div><span>Batches</span><strong>" + S.formatCount(list.length) + "</strong></div>" +
+            "<div><span>Validated solves</span><strong>" + S.formatCount(totalSolved) + "</strong></div>" +
+            '<button class="btn btn-sm" type="button" data-act="refresh-rankings">' + S.icon("activity") + "Refresh</button>" +
+          "</div>" +
+        "</div>" +
+      "</section>";
+
+    if (!rows.length) {
+      return (
+        head +
+        emptyBlock(
+          "flag",
+          staffMode ? "No batches yet" : "No batches joined",
+          staffMode
+            ? "Create a batch, assign labs and share the join code — it appears here as solves come in."
+            : "Join a batch with its join code; your batches are ranked here by validated completion.",
+          staffMode
+            ? (canCreateSpace()
+                ? '<button class="btn btn-primary btn-sm" type="button" data-act="new-space">' + S.icon("userPlus") + "Create batch</button>"
+                : "")
+            : '<button class="btn btn-primary btn-sm" type="button" data-act="join-space">' + S.icon("key") + "Join with code</button>"
+        )
+      );
+    }
+
+    return (
+      '<div class="wsl-stack">' +
+        head +
+        '<div class="table-wrap cls-tablewrap">' +
+          '<table class="uni-table cls-table wsl-table">' +
+            "<thead><tr>" +
+              '<th class="uni-rank-col">Place</th>' +
+              "<th>Batch</th>" +
+              '<th class="uni-num-col">' + (staffMode ? text(MEMBER_PLURAL) : "XP") + "</th>" +
+              '<th class="uni-num-col">Solved</th>' +
+              "<th>Completion</th>" +
+            "</tr></thead>" +
+            "<tbody>" + batchRankingsBody(rows) + "</tbody>" +
+          "</table>" +
+        "</div>" +
+      "</div>"
+    );
   }
 
-  function viewRankings() {
-    if (!state.boards) {
-      if (state.boardsError) return errorCard("Rankings could not load", state.boardsError, "retry-boards");
-      return skeletonCard(320);
-    }
+  function viewSeatProgram() {
     const company = LAUNCHER_KIND === "company";
-    const totals = boardTotals();
-    const count = visibleRankOrgs().length;
     const intro = company
       ? "Buy a block of seats for a team, register your work email domains, and every account on those domains is grouped under your company — existing or new. No invite links, no roster exports, no separate logins to administer."
       : "Buy a block of seats for a term, register your email domains, and every account on those domains is grouped under your university — students, faculty and staff, existing or new. No invite links, no roster exports, no separate logins to administer.";
     const applyCopy = company
-      ? "Tell us the company, the email domain and roughly how many seats you need. We confirm the term price, activate the domain, and your board starts filling with the accounts already on it."
-      : "Tell us the organization, the email domain and roughly how many seats you need. We confirm the term price, activate the domain, and your board starts filling with the accounts already on it.";
+      ? "Tell us the company, the email domain and roughly how many seats you need. We confirm the term price, activate the domain, and your batches start filling with the accounts already on it."
+      : "Tell us the organization, the email domain and roughly how many seats you need. We confirm the term price, activate the domain, and your batches start filling with the accounts already on it.";
 
     const actions = S.session()
       ? '<div class="cls-panel-actions">' +
@@ -2007,43 +1996,12 @@
         '<div class="wsl-lb-head-top">' +
           "<div>" +
             '<div class="eyebrow">' + text(LAUNCHER_LABEL) + ' <span class="slash">/</span> Seat program</div>' +
-            "<h2>" + text(company ? "Corporate board" : "University board") + "</h2>" +
+            "<h2>" + text(company ? "Corporate seat program" : "University seat program") + "</h2>" +
             '<p class="cls-sub">' + text(intro) + "</p>" +
           "</div>" +
           actions +
         "</div>" +
       "</section>";
-
-    const rail =
-      '<div class="uni-rail" role="group" aria-label="Program totals">' +
-        '<div class="uni-rail-item"><strong>' + S.formatCount(totals.orgs) + "</strong><span>Organizations</span></div>" +
-        '<div class="uni-rail-item"><strong>' + S.formatCount(totals.members) + "</strong><span>Accounts attributed</span></div>" +
-        '<div class="uni-rail-item"><strong>' + S.formatCount(totals.respects) + "</strong><span>Respects earned</span></div>" +
-      "</div>";
-
-    const board =
-      '<div class="card uni-board">' +
-        '<div class="card-head">' +
-          "<h2>" + (company ? "Corporate ranking" : "University ranking") + "</h2>" +
-          '<span><b data-wsl-rank-count>' + count + "</b> listed</span>" +
-        "</div>" +
-        '<div class="uni-toolbar">' +
-          '<label class="search-input">' + S.icon("search") +
-            '<input type="search" placeholder="Search organization or country" autocomplete="off" ' +
-              'aria-label="Search organizations" data-wsl-rank-q value="' + text(state.rankQuery) + '">' +
-          "</label>" +
-        "</div>" +
-        '<div class="table-wrap"><table class="uni-table">' +
-          "<thead><tr>" +
-            '<th class="uni-rank-col">#</th>' +
-            "<th>" + (company ? "Company" : "University") + "</th>" +
-            '<th class="uni-hide-sm">Country</th>' +
-            '<th class="uni-num-col">Members</th>' +
-            '<th class="uni-num-col">Respects</th>' +
-          "</tr></thead>" +
-          '<tbody data-wsl-rank-body>' + rankingsBodyHTML() + "</tbody>" +
-        "</table></div>" +
-      "</div>";
 
     const how =
       '<div class="manual-grid">' +
@@ -2056,12 +2014,14 @@
           "<p>Give us the domains your organization uses. Attribution is a database join against the email domain, so existing accounts attach the moment the domain goes live and every new sign-up lands in the right group automatically.</p>" +
         "</article>" +
         '<article class="card manual-card">' +
-          '<h3>' + S.icon("activity") + "The board maintains itself</h3>" +
-          "<p>Member counts and respects are derived from real solves, not copied into a spreadsheet. When someone graduates or leaves, the numbers follow their account with no manual cleanup.</p>" +
+          '<h3>' + S.icon("trophy") + "Rankings live on the Leaderboard</h3>" +
+          "<p>Single-operator, university and country standings are published on the <a href=\"/leaderboard\">Leaderboard</a>. " +
+            "Inside a seat workspace, rankings cover only its own batches and " + text(MEMBER_PLURAL_LOWER) + " — nothing from the public board appears there.</p>" +
         "</article>" +
         '<article class="card manual-card">' +
           '<h3>' + S.icon("users") + "Batches with validated progress</h3>" +
-          "<p>" + text(ORG_WORD_CAP) + " admins grant the teacher attribute to accounts on their domains. Teachers create batches, attach labs and watch a live dashboard where each student's progress is validated automatically from solved labs — no manual marking. <a href=\"/classes\">Open batch progress</a>.</p>" +
+          "<p>" + text(ORG_WORD_CAP) + " admins grant the teacher attribute to accounts on their domains. Teachers create batches, attach labs and watch a live dashboard where each " +
+            text(MEMBER_LOWER) + "'s progress is validated automatically from solved labs — no manual marking. <a href=\"/classes\">Open batch progress</a>.</p>" +
         "</article>" +
       "</div>";
 
@@ -2122,7 +2082,11 @@
         "</form>" +
       "</section>";
 
-    return '<div class="wsl-stack">' + head + rail + board + how + form + "</div>";
+    return '<div class="wsl-stack">' + head + how + form + "</div>";
+  }
+
+  function viewRankings() {
+    return hasWorkspace() ? viewBatchRankings() : viewSeatProgram();
   }
 
   /* ---------------------------------------------------------------- explore */
@@ -2867,25 +2831,11 @@
       state.board = await S.api("/api/classes/leaderboard");
       state.boardError = "";
     } catch (err) {
-      state.boardError = err.message || "Could not load the leaderboard.";
+      state.boardError = err.message || "Could not load the rankings.";
     } finally {
       state.boardLoading = false;
     }
     render();
-  }
-
-  async function loadBoards() {
-    if (state.boardsLoading) return;
-    state.boardsLoading = true;
-    state.boardsError = "";
-    try {
-      state.boards = await S.api("/api/universities");
-    } catch (err) {
-      state.boardsError = err.message || "Could not load the rankings.";
-    } finally {
-      state.boardsLoading = false;
-    }
-    if (!hasWorkspace() || state.view === "rankings") render();
   }
 
   async function submitApply(form) {
@@ -3502,12 +3452,6 @@
         state.board = null;
         loadLeaderboard();
         return;
-      case "retry-boards":
-        state.boardsError = "";
-        state.boards = null;
-        state.boardsLoading = false;
-        render();
-        return;
       case "request-seats": {
         const apply = root.querySelector("[data-wsl-apply]");
         if (apply && apply.scrollIntoView) apply.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -3529,7 +3473,15 @@
         guard(btn, function () {
           return refreshBoard().then(function () {
             render();
-            S.toast("Leaderboard refreshed", "ok");
+            S.toast("Rankings refreshed", "ok");
+          });
+        });
+        return;
+      case "refresh-rankings":
+        guard(btn, function () {
+          return refreshDashboard().then(function () {
+            render();
+            S.toast("Rankings refreshed", "ok");
           });
         });
         return;
@@ -3641,11 +3593,6 @@
   root.addEventListener("input", function (event) {
     const target = event.target;
     if (!target || !target.matches) return;
-    if (target.matches("[data-wsl-rank-q]")) {
-      state.rankQuery = target.value || "";
-      updateRankings();
-      return;
-    }
     if (target.matches("[data-wsl-explore-q]")) {
       state.exploreQuery = target.value || "";
       updateExploreBody();
