@@ -33,6 +33,7 @@
   const CLIENT_KEY = "skeler.client.id";
   const CLIENT_RE = /^[A-Za-z0-9_-]{8,64}$/;
   const SESSION_KEY = "skeler.session";
+  const SESSION_COOKIE = "skeler_session";
 
   /* ------------------------------------------------------------------ icons */
 
@@ -218,21 +219,90 @@
 
   let cachedSession = null;
 
+  // app.skelersecurity.space and enterprise.skelersecurity.space are separate
+  // deployments, so the session is mirrored into a first-party cookie scoped
+  // to the shared parent domain. One sign-in then works on both hosts.
+  function sessionCookieDomain() {
+    const host = String(window.location.hostname || "").toLowerCase();
+    if (host === "skelersecurity.space" || host.endsWith(".skelersecurity.space")) {
+      return ".skelersecurity.space";
+    }
+    return "";
+  }
+
+  function normalizeSession(parsed) {
+    if (!parsed || !parsed.token || !parsed.user) return null;
+    if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() < Date.now()) return null;
+    return parsed;
+  }
+
+  function readCookieSession() {
+    try {
+      const parts = String(document.cookie || "").split("; ");
+      for (let i = 0; i < parts.length; i++) {
+        const pair = parts[i];
+        const eq = pair.indexOf("=");
+        if (eq === -1 || pair.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+        return normalizeSession(JSON.parse(decodeURIComponent(pair.slice(eq + 1))));
+      }
+    } catch (err) {
+      /* ignore unreadable cookies */
+    }
+    return null;
+  }
+
+  function writeCookieSession(session) {
+    try {
+      let cookie = SESSION_COOKIE + "=" + encodeURIComponent(JSON.stringify(session)) +
+        "; Path=/; SameSite=Lax";
+      const domain = sessionCookieDomain();
+      if (domain) cookie += "; Domain=" + domain;
+      if (window.location.protocol === "https:") cookie += "; Secure";
+      if (session.expiresAt) {
+        const expires = new Date(session.expiresAt);
+        if (!isNaN(expires.getTime())) cookie += "; Expires=" + expires.toUTCString();
+      }
+      document.cookie = cookie;
+    } catch (err) {
+      /* cookies can be blocked; local storage still covers this origin */
+    }
+  }
+
+  function clearCookieSession() {
+    try {
+      document.cookie = SESSION_COOKIE + "=; Max-Age=0; Path=/; SameSite=Lax";
+      const domain = sessionCookieDomain();
+      if (domain) {
+        document.cookie = SESSION_COOKIE + "=; Max-Age=0; Path=/; SameSite=Lax; Domain=" + domain;
+      }
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
   function readSession() {
     if (cachedSession) return cachedSession;
+    // The shared cookie wins so a sign-in or sign-out on either host is
+    // reflected on the other, even when this origin kept an older localStorage copy.
+    let stored = readCookieSession();
+    if (stored) {
+      cachedSession = stored;
+      try {
+        window.localStorage.setItem(SESSION_KEY, JSON.stringify(stored));
+      } catch (err) {
+        /* the shared cookie alone carries the session */
+      }
+      return cachedSession;
+    }
     try {
       const raw = window.localStorage.getItem(SESSION_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed || !parsed.token || !parsed.user) return null;
-      if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() < Date.now()) {
-        window.localStorage.removeItem(SESSION_KEY);
-        return null;
-      }
-      cachedSession = parsed;
+      if (raw) stored = normalizeSession(JSON.parse(raw));
+      if (raw && !stored) window.localStorage.removeItem(SESSION_KEY);
     } catch (err) {
-      cachedSession = null;
+      stored = null;
     }
+    if (stored) writeCookieSession(stored);
+    cachedSession = stored;
     return cachedSession;
   }
 
@@ -247,6 +317,7 @@
     } catch (err) {
       /* storage can be unavailable; the in-memory session still works */
     }
+    writeCookieSession(cachedSession);
     return cachedSession;
   }
 
@@ -267,6 +338,7 @@
     } catch (err) {
       /* ignore */
     }
+    clearCookieSession();
     resetClientId();
   }
 

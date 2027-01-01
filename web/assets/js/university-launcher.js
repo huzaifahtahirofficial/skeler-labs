@@ -20,6 +20,27 @@
   const MEMBER_LOWER = MEMBER_WORD.toLowerCase();
   const MEMBER_PLURAL_LOWER = MEMBER_LOWER + "s";
   const BOARD_URL = "/api/classes/leaderboard?kind=" + encodeURIComponent(LAUNCHER_KIND);
+
+  // Once the separate enterprise deployment is live, the main app stops
+  // hosting this launcher and hands off to it, keeping the current view hash.
+  // The enterprise config never sets enterpriseBase, so the handoff cannot loop.
+  const ENTERPRISE_BASE = (function () {
+    const raw = String((S.config && S.config.enterpriseBase) || "").replace(/\/+$/, "");
+    if (!raw) return "";
+    try {
+      if (new URL(raw, window.location.origin).origin === window.location.origin) return "";
+    } catch (err) {
+      return "";
+    }
+    return raw;
+  })();
+  if (ENTERPRISE_BASE) {
+    window.location.replace(
+      ENTERPRISE_BASE + (LAUNCHER_KIND === "company" ? "/corporate" : "/university") + (window.location.hash || "")
+    );
+    return;
+  }
+
   S.mountShell(LAUNCHER_NAV, { public: true });
 
   const root = document.querySelector("[data-wsl-root]");

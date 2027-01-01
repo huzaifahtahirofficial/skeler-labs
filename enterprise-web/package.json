@@ -1,0 +1,9 @@
+{
+  "name": "skeler-labs-enterprise",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Skeler Enterprise organization console (separate Vercel project).",
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

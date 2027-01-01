@@ -10,6 +10,7 @@ api/.env
 # builds
 api/bin/
 api/tmp/
+enterprise-web/dist/
 *.exe
 *.test
 

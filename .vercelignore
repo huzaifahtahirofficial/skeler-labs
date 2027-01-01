@@ -1,0 +1,9 @@
+# The enterprise console only needs web/ (shared frontend assets) and enterprise-web/.
+# Excluding the Go API stops Vercel from treating api/cmd/api/main.go as a function.
+api/
+enterprise/
+labs/
+writeups/
+certs/
+.tmp_preview/
+.shots/

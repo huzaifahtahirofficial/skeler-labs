@@ -2,6 +2,11 @@ window.SKELER_CONFIG = {
   /* Live Go API on Render. Use http://localhost:8080 when running locally.  */
   apiBase: "https://skeler-labs-api-skully.onrender.com",
 
+  /* Separate Vercel deployment for the organization console. Leave empty until
+     that project and its domain are live; once set, the University and
+     Corporate launchers here hand off to it automatically.                 */
+  enterpriseBase: "",
+
   /* Shows the "Demo catalog" chip and powers copy that mentions demo data.
      Set to false once the seeded labs have been replaced with real ones.     */
   demo: true,

@@ -39,6 +39,9 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         value: https://skelerlabs.vercel.app,https://*.vercel.app,http://localhost:3000,http://127.0.0.1:3000
+      # Separate Vercel project for the organization console. Its origin must
+      # be listed in ALLOWED_ORIGINS for CORS and Google OAuth redirect checks.
+      # Also set in the Render dashboard env: https://enterprise.skelersecurity.space
       # Free Render instances cannot open outbound SMTP, so the API posts mail
       # to the Vercel function at web/api/mail.js. Both values must match the
       # Vercel project's MAIL_RELAY_SECRET.
