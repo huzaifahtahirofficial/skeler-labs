@@ -320,7 +320,7 @@
       ? '<a class="org-chip" href="' +
           (p.organization.kind === "company" ? "/corporate-launcher" : "/university-launcher") + '" title="' +
           S.escape(p.organization.name) + ' workspace">' +
-          S.icon(p.organization.kind === "company" ? "building" : "cap") +
+          emoji("partner") +
           "<span>" + S.escape(p.organization.name) + "</span></a>"
       : "";
     profileEl.setAttribute("aria-busy", "false");
@@ -386,7 +386,7 @@
     const solved = p.solvedLabs || [];
     progressCount.textContent = String(solved.length);
     if (!solved.length) {
-      progressEl.innerHTML = S.emptyState("flag", "No solves yet",
+      progressEl.innerHTML = S.emptyState("emoji:cute", "No solves yet",
         "Open a lab and clear it to start your record. Challenges award XP; hosted and download labs build clearance.",
         '<a class="btn btn-primary" href="labs.html">Browse labs</a>');
       S.icons(progressEl);
@@ -412,7 +412,7 @@
               "<span><strong>" + S.escape(item.title) + "</strong><span>" + S.escape(item.slug) + "</span></span>" +
             "</a></td>" +
             '<td><span class="chip">' + S.icon(type.icon) + S.escape(type.label) + "</span></td>" +
-            '<td><span class="pts' + (item.points ? "" : " zero") + '">' + (item.points ? item.points + " XP" : "—") + "</span></td>" +
+            '<td><span class="pts' + (item.points ? "" : " zero") + '">' + (item.points ? emoji("xp") + item.points + " XP" : "—") + "</span></td>" +
             '<td class="mono">' + S.escape(S.shortDate(item.solvedAt)) + "</td>" +
             '<td><a class="table-action" href="' + S.labHref(item) + '">Open' + S.icon("chevronRight") + "</a></td>" +
           "</tr>";

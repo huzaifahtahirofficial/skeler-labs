@@ -48,11 +48,13 @@
           '<p class="track-desc">' + S.escape(item.description) + "</p>" +
           '<div class="track-progress">' +
             '<div class="track-progress-label"><span>' + (isPath ? "Curriculum" : "Progress") + "</span>" +
-              "<span>" + item.solvedCount + " / " + item.labCount + " · " + pct + "%</span></div>" +
+              "<span>" + (pct >= 100 ? S.emoji("hundred") : "") +
+              item.solvedCount + " / " + item.labCount + " · " + pct + "%</span></div>" +
             '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
           "</div>" +
           '<div class="track-foot">' +
-            "<span>" + S.escape(S.diffLabel(item.difficulty)) + " " + (isPath ? "path" : "track") + "</span>" +
+            "<span>" + S.diffEmoji(item.difficulty) + S.escape(S.diffLabel(item.difficulty)) + " " +
+              (isPath ? "path" : "track") + "</span>" +
             '<a class="btn btn-sm" href="' + href + '">' + action + "</a>" +
           "</div>" +
         "</div>" +
@@ -83,7 +85,7 @@
       const data = await S.api("/api/paths");
       const paths = data.items || [];
       if (!paths.length) {
-        pathsEl.innerHTML = S.emptyState("route", "No learning paths yet",
+        pathsEl.innerHTML = S.emptyState("emoji:butterfly", "No learning paths yet",
           "Paths turn the catalog into an ordered curriculum. Create one in the admin portal to see it here.",
           '<a class="btn" href="labs.html">Browse the catalog</a>');
         S.icons(pathsEl);

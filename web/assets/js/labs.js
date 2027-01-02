@@ -187,9 +187,11 @@
             "<span>" + S.escape(lab.category) + " · " + S.formatCount(lab.solves) + " solves</span></span>" +
         "</a></td>" +
         '<td><span class="chip">' + S.icon(type.icon) + S.escape(type.label) + "</span></td>" +
-        '<td><span class="diff diff-' + S.escape(lab.difficulty) + '">' + S.escape(S.diffLabel(lab.difficulty)) + "</span></td>" +
+        '<td><span class="diff diff-' + S.escape(lab.difficulty) + '">' +
+          S.diffEmoji(lab.difficulty) + S.escape(S.diffLabel(lab.difficulty)) + "</span></td>" +
         '<td class="mono">' + S.escape(S.osMeta(lab.os).label) + "</td>" +
-        '<td><span class="pts' + (points ? "" : " zero") + '">' + (points ? S.formatCount(points) + " XP" : "—") + "</span></td>" +
+        '<td><span class="pts' + (points ? "" : " zero") + '">' +
+          (points ? S.emoji("xp") + S.formatCount(points) + " XP" : "—") + "</span></td>" +
         "<td>" + status + "</td>" +
         '<td><a class="table-action" href="' + href + '">Open' + S.icon("chevronRight") + "</a></td>" +
       "</tr>"
@@ -207,10 +209,11 @@
       " · " + S.escape(sortLabel);
 
     if (!items.length) {
+      const filtered = Boolean(state.q || state.difficulty || state.os || state.track || state.type);
       resultsEl.innerHTML = S.emptyState(
-        "search",
-        state.q || state.difficulty || state.os || state.track || state.type ? "No operations match" : "The catalog is empty",
-        state.q || state.difficulty || state.os || state.track || state.type
+        filtered ? "emoji:searching" : "emoji:vibe",
+        filtered ? "No operations match" : "The catalog is empty",
+        filtered
           ? "Loosen a filter or clear the search to see the full catalog."
           : "Publish a lab through the API and it will appear here immediately.",
         '<button class="btn" type="button" data-reset>Clear filters</button>'

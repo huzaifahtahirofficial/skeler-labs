@@ -107,7 +107,7 @@
           "<td>" + orgCell(item) + "</td>" +
           '<td class="uni-hide-sm">' + country + "</td>" +
           '<td class="uni-num-col"><span class="uni-metric">' + S.formatCount(item.members) + "</span></td>" +
-          '<td class="uni-num-col"><span class="uni-metric">' + S.formatCount(item.respects) + "</span></td>" +
+          '<td class="uni-num-col"><span class="uni-metric">' + S.emoji("upvote") + S.formatCount(item.respects) + "</span></td>" +
         "</tr>"
       );
     }).join("");

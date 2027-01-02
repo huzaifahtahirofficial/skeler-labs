@@ -37,7 +37,8 @@
   function rowHTML(row) {
     return (
       '<div class="lb-row' + (row.you ? " you" : "") + '">' +
-        '<span class="lb-rank">' + rankText(row.rank) + "</span>" +
+        '<span class="lb-rank">' + rankText(row.rank) +
+          (row.rank === 1 ? S.emoji("crown") : "") + "</span>" +
         '<span class="lb-handle">' + S.avatar(row.handle, "xs") +
           '<strong><a class="lb-handle-link" href="' + S.escape(profileHref(row.handle)) + '">' +
             S.escape(row.handle) + "</a></strong>" +

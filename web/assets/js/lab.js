@@ -82,11 +82,13 @@
     const hot = lab.difficulty === "hard" || lab.difficulty === "insane";
     const access = S.accessMeta(lab);
     const chips = [
-      '<span class="chip' + (hot ? " hot" : "") + '">' + (hot ? S.emoji("flame") : S.icon("activity")) + S.escape(S.diffLabel(lab.difficulty)) + "</span>",
+      '<span class="chip' + (hot ? " hot" : "") + '">' +
+        (S.diffEmoji(lab.difficulty) || (hot ? S.emoji("flame") : S.icon("activity"))) +
+        S.escape(S.diffLabel(lab.difficulty)) + "</span>",
       '<span class="chip">' + S.emoji("xp") + (points ? S.formatXP(points) : "No XP") + "</span>",
       '<span class="chip">' + S.icon(os.icon) + S.escape(os.label) + "</span>",
       '<span class="chip">' + S.icon("layers") + S.escape(lab.category) + "</span>",
-      '<span class="chip" data-rating-chip>' + S.icon("star") + S.escape(ratingLabel(lab)) + "</span>",
+      '<span class="chip" data-rating-chip>' + S.emoji("star") + S.escape(ratingLabel(lab)) + "</span>",
       '<span class="chip">' + S.icon("users") + S.formatCount(lab.solves) + " solves</span>",
     ];
     if (S.monthLabel(lab)) {
@@ -154,7 +156,7 @@
       return (
         '<button class="rate-star' + (value <= mine ? " is-on" : "") + '" type="button" ' +
           'data-rate="' + value + '" aria-label="' + value + ' out of 5" ' +
-          'aria-pressed="' + (value === mine ? "true" : "false") + '">' + S.icon("star") + "</button>"
+          'aria-pressed="' + (value === mine ? "true" : "false") + '">' + S.emoji("star") + "</button>"
       );
     }).join("");
     const interaction = S.session()
@@ -165,7 +167,7 @@
     return (
       '<section class="card info-card rate-card" data-rate-card>' +
         '<div class="rate-head">' +
-          "<div><h2>" + S.icon("star") + "Rate this lab</h2>" +
+          "<div><h2>" + S.emoji("star") + "Rate this lab</h2>" +
             '<p class="form-hint">One rating per operator. You can change it at any time.</p></div>' +
           '<div class="rate-score"><strong data-rate-average>' + (rating ? rating.toFixed(1) : "—") + "</strong>" +
             '<span data-rate-count>' +
@@ -274,7 +276,7 @@
     const dual = lab.labType !== "challenge";
     return (
       '<div class="solved-panel">' +
-        '<div class="badge-line">' + S.icon("check") + (dual ? "Both flags accepted" : "Completed") + "</div>" +
+        '<div class="badge-line">' + S.emoji("clap") + (dual ? "Both flags accepted" : "Completed") + "</div>" +
         "<p>" +
           (dual
             ? "User and root flags were recorded on this account. "
@@ -1200,7 +1202,8 @@
             ? '<span class="thumb is-img" style="' + S.thumbStyle(item.thumbnail) + '"></span>'
             : '<span class="thumb">' + S.icon(type.glyph) + "</span>") +
           "<div><strong>" + S.escape(item.title) + "</strong>" +
-            "<span>" + S.escape(type.label) + " · " + S.escape(S.diffLabel(item.difficulty)) + "</span></div>" +
+            "<span>" + S.escape(type.label) + " · " +
+              S.diffEmoji(item.difficulty) + S.escape(S.diffLabel(item.difficulty)) + "</span></div>" +
         "</a>"
       );
     }).join("");
@@ -1283,7 +1286,7 @@
           if (averageEl) averageEl.textContent = (Number(result.rating) || 0).toFixed(1);
           if (countEl) countEl.textContent = result.count + " " + S.plural(result.count, "rating");
           const chip = document.querySelector("[data-rating-chip]");
-          if (chip) chip.innerHTML = S.icon("star") + S.escape(ratingLabel(lab));
+          if (chip) chip.innerHTML = S.emoji("star") + S.escape(ratingLabel(lab));
           showFlagMessage(msg, "ok", "Saved — you rated this lab " + (result.myRating || stars) + " of 5.");
           S.toast("Rating saved.", "ok");
         } catch (err) {

@@ -150,6 +150,11 @@
       const cls = el.getAttribute("data-icon-class") || "";
       if (name) el.innerHTML = icon(name, cls);
     });
+    scope.querySelectorAll("[data-emoji]").forEach(function (el) {
+      const name = el.getAttribute("data-emoji");
+      const cls = el.getAttribute("data-emoji-class") || "";
+      if (name) el.innerHTML = emoji(name, cls);
+    });
   }
 
   /* --------------------------------------------------------------- emoji */
@@ -169,6 +174,48 @@
     flame: "Flame.gif",
     whatsapp: "Whatsapp_Icon.png",
     exam: "staff_trial.PNG",
+    age18: "18.png",
+    crown: "Admin.png",
+    upvote: "BirdUpvote.gif",
+    boost: "Booster.gif",
+    butterfly: "Butterfly1.gif",
+    tools: "CP.png",
+    catjam: "CatJam.gif",
+    catluv: "CatLuv.gif",
+    clap: "Clap.gif",
+    cool: "Cool_Pikachu.gif",
+    cute: "Cute.gif",
+    cry: "Neko.png",
+    neon: "Neon_Fire.gif",
+    violet: "Neysi.png",
+    ghost: "Ogie.gif",
+    partner: "Partner.webp",
+    paw: "Paw_furry.gif",
+    rules: "Rules_Purple.png",
+    searching: "Tarkov_Search.gif",
+    verify: "Verify.gif",
+    rose: "White_rose.gif",
+    heartPulse: "aw_white_heart.GIF",
+    loading: "carregando_2.gif",
+    cheer: "cheer10000.gif",
+    developer: "developer.webp",
+    dragon: "dragon_laugh.gif",
+    shades: "emoji.png",
+    devil: "emoji_7678.gif",
+    inferno: "fogo_vermelho_aimlock10.GIF",
+    gear: "gearSpinning.gif",
+    kitten: "kittenlove.webp",
+    ember: "l_flame.GIF",
+    meow: "meowscary.gif",
+    question: "question.png",
+    hundred: "random.gif",
+    darkrose: "rose76.GIF",
+    star: "star.gif",
+    typing: "typing11.GIF",
+    verifiedPulse: "verified_red.gif",
+    verifyPulse: "verify_animated.gif",
+    vibe: "vibe.gif",
+    magic: "white_magic82.GIF",
   };
 
   function emoji(name, cls) {
@@ -716,6 +763,14 @@
     return DIFF_META[diff] || diff || "Unrated";
   }
 
+  function diffEmoji(diff, cls) {
+    const key = diff === "easy" ? "ember"
+      : diff === "medium" ? "flame"
+        : diff === "hard" ? "inferno"
+          : diff === "insane" ? "devil" : "";
+    return key ? emoji(key, cls) : "";
+  }
+
   function osMeta(os) {
     return OS_META[os] || { label: os || "—", icon: "server" };
   }
@@ -1107,7 +1162,9 @@
         "</a>" +
         '<div class="lab-body">' +
           '<div class="lab-kicker">' +
-            '<span class="diff diff-' + escapeHtml(lab.difficulty) + '">' + escapeHtml(diffLabel(lab.difficulty)) + "</span>" +
+            '<span class="diff diff-' + escapeHtml(lab.difficulty) + '">' +
+              diffEmoji(lab.difficulty) + escapeHtml(diffLabel(lab.difficulty)) +
+            "</span>" +
             (monthLabel(lab) ? '<span class="lab-month">' + escapeHtml(monthLabel(lab)) + "</span>" : "") +
             '<span class="lab-points' + (points ? "" : " zero") + '">' +
               (points ? emoji("xp") + "+" + formatCount(points) + " XP" : "PRACTICE") +
@@ -1118,7 +1175,7 @@
           '<div class="lab-foot">' +
             '<span class="meta-item">' + icon(os.icon) + escapeHtml(os.label) + "</span>" +
             '<span class="meta-item">' + icon("users") + formatCount(lab.solves) + "</span>" +
-            '<span class="meta-item star">' + icon("star") + (Number(lab.rating) || 0).toFixed(1) + "</span>" +
+            '<span class="meta-item star">' + emoji("star") + (Number(lab.rating) || 0).toFixed(1) + "</span>" +
             '<a class="go" href="' + href + '" aria-label="Open ' + escapeHtml(title) + '">' +
               icon("arrowRight") +
             "</a>" +
@@ -1137,9 +1194,11 @@
   }
 
   function emptyState(iconName, title, text, action) {
+    const key = iconName || "search";
+    const mark = key.indexOf("emoji:") === 0 ? emoji(key.slice(6)) : icon(key);
     return (
       '<div class="empty-state">' +
-        icon(iconName || "search") +
+        mark +
         "<h3>" + escapeHtml(title) + "</h3>" +
         "<p>" + escapeHtml(text) + "</p>" +
         (action || "") +
@@ -1833,6 +1892,7 @@
     stars: stars,
     typeMeta: typeMeta,
     diffLabel: diffLabel,
+    diffEmoji: diffEmoji,
     osMeta: osMeta,
     accessMeta: accessMeta,
     monthLabel: monthLabel,

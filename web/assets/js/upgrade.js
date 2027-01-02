@@ -167,10 +167,10 @@
       desc = plan.tagline || "Every lab on drop day.";
       features = plan.features || [];
       badge = tier === "squad"
-        ? '<span class="tier-badge">Team</span>'
+        ? '<span class="tier-badge">' + S.emoji("boost") + "Team</span>"
         : tier === "advance"
-          ? '<span class="tier-badge">Advanced</span>'
-          : '<span class="tier-badge">Popular</span>';
+          ? '<span class="tier-badge">' + S.emoji("neon") + "Advanced</span>"
+          : '<span class="tier-badge">' + S.emoji("cheer") + "Popular</span>";
     }
 
     const state = current ? "Current plan" : selected ? "Selected" : tier === "free" ? "Included" : "Select";
@@ -961,7 +961,7 @@
     const activeEvents = huntEvents.filter(function (item) { return item.isActive !== false; });
     const eventsHTML = activeEvents.length
       ? '<div class="hunt-list">' + activeEvents.map(renderHuntEvent).join("") + "</div>"
-      : '<div class="history-empty">' + S.icon("flame") +
+      : '<div class="history-empty">' + S.emoji("flame") +
           "<p>No live Machine Hunt seats are open right now. Check back when the next hunt is announced.</p></div>";
     huntEl.innerHTML =
       '<div class="card-head"><h2>Machine Hunt</h2><span>2-hour live hunt · certificate on solve</span></div>' +
@@ -1111,7 +1111,7 @@
         "</label>" +
         '<div class="proof-submit-row">' +
           '<span class="proof-amount">Sponsored · no payment</span>' +
-          '<button class="btn btn-primary" type="submit" data-trust-submit>' + S.icon("heart") +
+          '<button class="btn btn-primary" type="submit" data-trust-submit>' + S.emoji("heart") +
             "Apply for a sponsored seat</button>" +
         "</div>" +
         '<div class="form-msg" data-trust-msg role="status"></div>' +
@@ -1124,9 +1124,10 @@
     trustEl.setAttribute("aria-busy", "false");
     if (!user) {
       trustEl.innerHTML =
-        '<div class="card-head"><h2>Prophet Muhammad SAW <small>(Rehmat ulil Alameen) Trust</small></h2><span>Sponsored seats</span></div>' +
+        '<div class="card-head"><h2>' + S.emoji("rose") +
+          "Prophet Muhammad SAW <small>(Rehmat ulil Alameen) Trust</small></h2><span>Sponsored seats</span></div>" +
         '<div class="upgrade-auth">' +
-          '<span class="upgrade-auth-icon">' + S.icon("heart") + "</span>" +
+          '<span class="upgrade-auth-icon">' + S.emoji("heartPulse") + "</span>" +
           "<p>Charity seats for operators who cannot pay. Sign in to submit a short application; " +
             "approved seats grant plan access at no cost.</p>" +
           '<a class="btn btn-primary" href="' + S.loginPath() + '">' + S.icon("fingerprint") +
@@ -1138,7 +1139,7 @@
     const app = trustApplication;
     let body = "";
     if (!trustLoaded) {
-      body = '<div class="history-empty">' + S.icon("clock") + "<p>Checking your application status…</p></div>";
+      body = '<div class="history-empty">' + S.emoji("loading") + "<p>Checking your application status…</p></div>";
     } else if (app && app.status === "pending") {
       body =
         '<div class="history-list"><article class="proof-item">' +
@@ -1158,7 +1159,7 @@
             "<span>" + S.escape(S.shortDate(app.reviewedAt || app.updatedAt || app.createdAt)) + "</span>" +
           "</div>" +
           '<div class="proof-meta"><span>' + S.escape(app.fullName) + " · " + S.escape(app.country) + "</span></div>" +
-          '<p class="proof-ref">Granted <strong>' + S.escape(tierLabel(app.grantedTier)) + "</strong> for " +
+          '<p class="proof-ref">' + S.emoji("catluv") + "Granted <strong>" + S.escape(tierLabel(app.grantedTier)) + "</strong> for " +
             app.grantedMonths + " " + S.plural(app.grantedMonths, "month") + ".</p>" +
           (app.reviewNote ? '<p class="proof-review">' + S.escape(app.reviewNote) + "</p>" : "") +
         "</article></div>";
@@ -1171,14 +1172,16 @@
             "</div>" +
             '<div class="proof-meta"><span>' + S.escape(app.fullName) + " · " + S.escape(app.country) + "</span></div>" +
             (app.reviewNote ? '<p class="proof-review">' + S.escape(app.reviewNote) + "</p>" : "") +
-            '<p class="proof-policy">You can submit a fresh application below.</p>' +
+            '<p class="proof-policy">' + S.emoji("darkrose") + "You can submit a fresh application below.</p>" +
           "</article></div>"
         : "";
       body = rejectedNote + trustFormHTML();
     }
     trustEl.innerHTML =
-      '<div class="card-head"><h2>Prophet Muhammad SAW <small>(Rehmat ulil Alameen) Trust</small></h2><span>Sponsored · short application</span></div>' +
-      '<p class="trust-intro">Charity seats for operators who cannot pay. Approved applications grant plan ' +
+      '<div class="card-head"><h2>' + S.emoji("rose") +
+        "Prophet Muhammad SAW <small>(Rehmat ulil Alameen) Trust</small></h2><span>Sponsored · short application</span></div>" +
+      '<p class="trust-intro">' + S.emoji("kitten") +
+        "Charity seats for operators who cannot pay. Approved applications grant plan " +
         "access at no cost; there is no payment step.</p>" +
       body;
     S.icons(trustEl);

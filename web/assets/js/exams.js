@@ -95,13 +95,13 @@
 
   function statusMeta(status) {
     const map = {
-      pending: { label: "Pending review", cls: "is-pending" },
-      approved: { label: "In progress", cls: "is-approved" },
-      rejected: { label: "Rejected", cls: "is-rejected" },
-      completed: { label: "Completed", cls: "is-completed" },
-      expired: { label: "Expired", cls: "is-expired" },
+      pending: { label: "Pending review", cls: "is-pending", emoji: "pending" },
+      approved: { label: "In progress", cls: "is-approved", emoji: "gear" },
+      rejected: { label: "Rejected", cls: "is-rejected", emoji: "alert" },
+      completed: { label: "Completed", cls: "is-completed", emoji: "clap" },
+      expired: { label: "Expired", cls: "is-expired", emoji: "alert" },
     };
-    return map[status] || { label: status || "Unknown", cls: "" };
+    return map[status] || { label: status || "Unknown", cls: "", emoji: "" };
   }
 
   function machineSessionState(session, now) {
@@ -177,16 +177,16 @@
     if (open) {
       if (open.status === "approved") {
         return open.startedAt
-          ? { label: "In progress", cls: "is-approved" }
-          : { label: "Ready to start", cls: "is-approved" };
+          ? { label: "In progress", cls: "is-approved", emoji: "gear" }
+          : { label: "Ready to start", cls: "is-approved", emoji: "exam" };
       }
-      if (open.status === "completed") return { label: "Completed", cls: "is-completed" };
-      return { label: "Voucher pending review", cls: "is-pending" };
+      if (open.status === "completed") return { label: "Completed", cls: "is-completed", emoji: "clap" };
+      return { label: "Voucher pending review", cls: "is-pending", emoji: "pending" };
     }
     if (exam.prerequisitePath && !(exam.prerequisite && exam.prerequisite.completed)) {
-      return { label: "Path pending", cls: "is-pending" };
+      return { label: "Path pending", cls: "is-pending", emoji: "pending" };
     }
-    return { label: "Available", cls: "is-open" };
+    return { label: "Available", cls: "is-open", emoji: "verified" };
   }
 
   function splitBulletLines(text) {
@@ -498,7 +498,7 @@
     const now = Date.now();
     const started = Boolean(en.startedAt);
     const readyToStart = en.status === "approved" && !started;
-    const tag = readyToStart ? { label: "Ready to start", cls: "is-approved" } : statusMeta(en.status);
+    const tag = readyToStart ? { label: "Ready to start", cls: "is-approved", emoji: "exam" } : statusMeta(en.status);
     const expires = en.expiresAt ? Date.parse(en.expiresAt) : 0;
     const liveEnrollment = en.status === "approved" && started && expires > now;
     const machines = en.machines || [];
@@ -595,7 +595,7 @@
             '<span class="exam-attempt-slug">' + S.escape(en.examSlug) + "</span>" +
             "<h3>" + S.escape(en.examTitle) + "</h3>" +
           "</div>" +
-          '<span class="proof-status ' + tag.cls + '">' + S.escape(tag.label) + "</span>" +
+          '<span class="proof-status ' + tag.cls + '">' + (tag.emoji ? S.emoji(tag.emoji) : "") + S.escape(tag.label) + "</span>" +
         "</header>" +
         '<div class="exam-facts">' +
           facts.map(function (fact) {
@@ -638,7 +638,7 @@
     }
     if (!state.enrollments.length) {
       attemptsEl.innerHTML = S.emptyState(
-        "flag",
+        "emoji:typing",
         "No exam attempts yet",
         "Get an exam voucher below and upload your payment receipt. Once an operator approves it, start the exam here whenever you are ready.",
         '<a class="btn btn-primary" href="#exam-catalog">Browse certifications</a>'
@@ -723,7 +723,7 @@
         "</a>" +
         '<div class="cert-card-body">' +
           '<div class="cert-card-head">' +
-            '<span class="eyebrow">' + S.escape(code) + ' <span class="slash">/</span> Certification</span>' +
+            '<span class="eyebrow">' + S.emoji("violet") + S.escape(code) + ' <span class="slash">/</span> Certification</span>' +
             '<span class="cert-card-fee">' + S.escape(examFeeLabel(exam)) + "</span>" +
           "</div>" +
           '<h3><a href="' + S.escape(href) + '">' + S.escape(exam.title) + "</a></h3>" +
@@ -758,7 +758,7 @@
     if (!listEl) return;
     if (!state.exams.length) {
       listEl.innerHTML = S.emptyState(
-        "badge",
+        "emoji:question",
         "No certification exams are open right now",
         "Exams appear here once an operator publishes them. Check back after the next announcement.",
         ""
@@ -995,8 +995,8 @@
       '<header class="cert-hero">' +
         '<div class="cert-hero-copy">' +
           '<div class="cert-hero-tags">' +
-            '<span class="proof-status ' + S.escape(pill.cls) + '">' + S.escape(pill.label) + "</span>" +
-            '<span class="eyebrow">' + S.escape(code) + ' <span class="slash">/</span> Certification</span>' +
+            '<span class="proof-status ' + S.escape(pill.cls) + '">' + (pill.emoji ? S.emoji(pill.emoji) : "") + S.escape(pill.label) + "</span>" +
+            '<span class="eyebrow">' + S.emoji("violet") + S.escape(code) + ' <span class="slash">/</span> Certification</span>' +
           "</div>" +
           "<h1>" + S.escape(exam.title) + "</h1>" +
           (exam.tagline ? '<p class="cert-hero-lead">' + S.escape(exam.tagline) + "</p>" : "") +
@@ -1146,8 +1146,8 @@
         "</div>" +
         '<form class="proof-form exam-enroll-form" data-exam-enroll-form novalidate>' +
           (verified ? "" :
-            '<div class="exam-notice">' + S.icon("alert") +
-              '<span>Verify your email address before enrolling. <a href="/account#email-verification">Open Account → Email verification</a>.</span></div>') +
+            '<div class="exam-notice">' + S.emoji("alert") +
+              '<span>Verify your email address before enrolling. Use the <strong>Verify email</strong> button in the top bar, or <a href="/account#email-verification">Account → Email verification</a>.</span></div>') +
           '<div class="field-row">' +
             '<label class="field"><span class="field-label">Paid with</span>' +
               '<select name="method">' +
@@ -1319,8 +1319,8 @@
       '<p class="modal-lead">Paste the exam voucher code you were issued. Redeeming it adds an approved attempt — the exam clock and machines start only when you start the exam.</p>' +
       '<form class="proof-form" data-exam-redeem-form novalidate>' +
         (verified ? "" :
-          '<div class="exam-notice">' + S.icon("alert") +
-            '<span>Verify your email address before redeeming a voucher. <a href="/account#email-verification">Open Account → Email verification</a>.</span></div>') +
+          '<div class="exam-notice">' + S.emoji("alert") +
+            '<span>Verify your email address before redeeming a voucher. Use the <strong>Verify email</strong> button in the top bar, or <a href="/account#email-verification">Account → Email verification</a>.</span></div>') +
         '<label class="field"><span class="field-label">Voucher code</span>' +
           '<input type="text" name="code" maxlength="40" placeholder="EXAM-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" data-exam-redeem-input>' +
           '<span class="field-help">Codes look like EXAM-XXXX-XXXX. Each account can redeem a code once.</span>' +

@@ -50,10 +50,11 @@
     primaryEl.hidden = false;
   }
 
-  function statusHTML(kind, title, copy) {
+  function statusHTML(kind, title, copy, emojiName) {
+    const mark = emojiName ? S.emoji(emojiName) : "";
     return (
       '<div class="verify-status is-' + kind + '">' +
-        '<span class="verify-status-icon">' + S.icon(kind === "ok" ? "check" : "alert") + "</span>" +
+        '<span class="verify-status-icon">' + (mark || S.icon(kind === "ok" ? "check" : "alert")) + "</span>" +
         "<div><strong>" + S.escape(title) + "</strong><p>" + S.escape(copy) + "</p></div>" +
       "</div>"
     );
@@ -66,7 +67,8 @@
       stateEl.innerHTML = statusHTML(
         "ok",
         "Link ready",
-        "Scanning software may open links before you do, so nothing has been used yet. Press Confirm email to finish."
+        "Scanning software may open links before you do, so nothing has been used yet. Press Confirm email to finish.",
+        "verify"
       );
       S.icons(stateEl);
     }
@@ -81,7 +83,8 @@
       stateEl.innerHTML = statusHTML(
         "bad",
         "No change was made",
-        message || "Request a fresh link from Account → Email verification."
+        message || "Request a fresh link from the Verify email button in the header, or Account → Email verification.",
+        "alert"
       );
       S.icons(stateEl);
     }
@@ -105,7 +108,8 @@
         email || "Address verified",
         when
           ? "Confirmed " + when + ". Payment receipts and account notices will arrive here."
-          : "Payment receipts and account notices will arrive here."
+          : "Payment receipts and account notices will arrive here.",
+        "verifiedPulse"
       );
       S.icons(stateEl);
     }

@@ -45,7 +45,7 @@
     if (!org) return "";
     return (
       '<a class="org-chip" href="/universities">' +
-        S.icon(org.kind === "company" ? "building" : "cap") +
+        S.emoji("partner") +
         "<span>" + S.escape(org.name) + "</span>" +
       "</a>"
     );
@@ -135,7 +135,7 @@
     const solved = p.solvedLabs || [];
     if (!solved.length) {
       return S.emptyState(
-        "flag",
+        "emoji:ghost",
         "No machines cleared yet",
         "@" + (p.handle || "operator") + " has not popped a machine on record. The chain is waiting.",
         '<a class="btn btn-sm" href="/roadmap">Open the roadmap</a>'
@@ -192,7 +192,7 @@
   function notFound() {
     document.title = "Operator not found · Skeler Labs";
     rootEl.innerHTML = S.emptyState(
-      "fingerprint",
+      "emoji:meow",
       "No operator goes by that handle",
       "The profile link may be outdated or the handle changed. The leaderboard lists every active operator.",
       '<div class="pf-actions-inline">' +

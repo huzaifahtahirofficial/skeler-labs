@@ -22,6 +22,7 @@
   const forgotRow = document.querySelector("[data-forgot-row]");
   const googleBtn = document.querySelector("[data-google-signin]");
   const googleLabel = document.querySelector("[data-google-label]");
+  const authIconEl = document.querySelector("[data-auth-icon]");
   const tabs = Array.from(document.querySelectorAll("[data-auth-mode]"));
 
   const inviteCode = (new URLSearchParams(window.location.search).get("invite") || "")
@@ -50,6 +51,7 @@
 
     handleField.hidden = !registering;
     if (emailHelp) emailHelp.hidden = !registering;
+    if (authIconEl) authIconEl.innerHTML = registering ? S.emoji("cool") : S.icon("lock");
     // Recovery only makes sense for an existing account.
     if (forgotRow) forgotRow.hidden = registering;
     if (registering) {

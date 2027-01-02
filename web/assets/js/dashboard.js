@@ -49,7 +49,7 @@
     const orgChip = p.organization
       ? '<a class="org-chip" href="/university-launcher" title="' +
           S.escape(p.organization.name) + ' workspace">' +
-          S.icon(p.organization.kind === "company" ? "building" : "cap") +
+          S.emoji("partner") +
           "<span>" + S.escape(p.organization.name) + "</span></a>"
       : "";
     const ws = (S.currentUser && S.currentUser() || {}).workspace;
@@ -243,16 +243,16 @@
 
   function emptyOps(key) {
     if (key === "completed") {
-      return S.emptyState("flag", "No solves yet",
+      return S.emptyState("emoji:cry", "No solves yet",
         "Submit a challenge flag or mark a lab complete and it will show up here.",
         '<a class="btn" href="labs.html">Browse the catalog</a>');
     }
     if (key === "in-progress") {
-      return S.emptyState("route", "Nothing in progress",
+      return S.emptyState("emoji:typing", "Nothing in progress",
         "Open a module or pick an operation to start tracking progress.",
         '<a class="btn" href="tracks.html">Open modules</a>');
     }
-    return S.emptyState("layers", "The catalog is empty",
+    return S.emptyState("emoji:vibe", "The catalog is empty",
       "Publish an operation through the admin portal and it will appear here.",
       '<a class="btn" href="admin.html">Open admin</a>');
   }
@@ -402,7 +402,7 @@
         '<a class="dash-help dash-community-card" href="' + S.escape(discordURL) + '" ' +
           'target="_blank" rel="noopener noreferrer">' +
           '<span class="dash-help-media">' + mediaMark(settings.discordLogo, "chat") + "</span>" +
-          '<span class="dash-help-copy"><strong>Our Discord community</strong>' +
+          '<span class="dash-help-copy"><strong>' + S.emoji("dragon") + "Our Discord community</strong>" +
             "<span>Ops chatter, write-ups and first access. Join the server.</span></span>" +
           '<span class="dash-help-go" data-icon="arrowRight"></span>' +
         "</a>";
@@ -410,7 +410,7 @@
       discord =
         '<div class="dash-help dash-community-card is-muted">' +
           '<span class="dash-help-media">' + mediaMark(settings.discordLogo, "chat") + "</span>" +
-          '<span class="dash-help-copy"><strong>Our Discord community</strong>' +
+          '<span class="dash-help-copy"><strong>' + S.emoji("dragon") + "Our Discord community</strong>" +
             "<span>Server address is being configured by an admin.</span></span>" +
         "</div>";
     }
@@ -419,7 +419,7 @@
       '<button class="dash-help dash-community-card dash-invite" type="button" data-invite-open>' +
         '<span class="dash-help-media">' +
           mediaMark(settings.inviteIcon || INVITE_STICKER, "userPlus", INVITE_STICKER) + "</span>" +
-        '<span class="dash-help-copy"><strong>Invite a friend</strong>' +
+        '<span class="dash-help-copy"><strong>' + S.emoji("catjam") + "Invite a friend</strong>" +
           "<span>" + S.escape(invitePhrase(invites)) + "</span></span>" +
         '<span class="dash-help-go" data-icon="arrowRight"></span>' +
       "</button>";
@@ -471,7 +471,7 @@
         '<button class="invite-close" type="button" data-invite-close aria-label="Close invite dialog">' +
           S.icon("x") + "</button>" +
         '<div class="invite-hero">' + mediaMark(art, "userPlus", INVITE_STICKER) + "</div>" +
-        '<span class="eyebrow invite-eyebrow">Squad up</span>' +
+        '<span class="eyebrow invite-eyebrow">' + S.emoji("paw") + "Squad up</span>" +
         '<h3 id="invite-title">Bring a friend into the vault</h3>' +
         '<p class="invite-copy">Good ops are better with backup. Send your link to someone you trust — ' +
           "when they join through it, they are linked to you and counted on your record.</p>" +

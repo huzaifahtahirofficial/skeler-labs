@@ -70,7 +70,8 @@
         "<h1>" + S.escape(item.title) + "</h1>" +
         (item.tagline ? '<p class="path-tagline">' + S.escape(item.tagline) + "</p>" : "") +
         '<div class="path-meta">' +
-          (diff ? '<span class="diff diff-' + S.escape(diff) + '">' + S.escape(S.diffLabel(diff)) + "</span>" : "") +
+          (diff ? '<span class="diff diff-' + S.escape(diff) + '">' +
+            S.diffEmoji(diff) + S.escape(S.diffLabel(diff)) + "</span>" : "") +
           "<span>" + item.labCount + " " + S.plural(item.labCount, "lab") + "</span>" +
           "<span>" + S.formatCount(points) + " XP total</span>" +
           "<span>" + item.solvedCount + " solved · " + pct + "%</span>" +
@@ -109,7 +110,7 @@
         .map(function (part) { return S.escape(part); })
         .join(" · ");
       const xp = Number(lab.points) > 0
-        ? "+" + S.formatCount(lab.points) + " XP"
+        ? S.emoji("xp") + "+" + S.formatCount(lab.points) + " XP"
         : "Practice";
       return (
         '<li class="path-step' + (lab.solved ? " is-solved" : "") + '">' +
@@ -157,7 +158,7 @@
     const label = done ? "Review the curriculum" : solved > 0 ? "Continue at step " + (solved + 1) : "Start the first step";
     const link = target
       ? '<a class="btn btn-primary btn-block" href="' + S.labHref(target) + '">' +
-          (done ? S.icon("check") : S.icon("arrowRight")) + label + "</a>"
+          (done ? S.emoji("hundred") : S.icon("arrowRight")) + label + "</a>"
       : "";
 
     const mix = { download: 0, hosted: 0, challenge: 0 };
@@ -216,7 +217,7 @@
           '<span class="path-owner-glyph">' + S.icon(other.icon || "route") + "</span>" +
           "<div><strong>" + S.escape(other.title) + "</strong>" +
             "<span>" + other.labCount + " " + S.plural(other.labCount, "lab") + " · " +
-              S.escape(S.diffLabel(other.difficulty)) + "</span></div>" +
+              S.diffEmoji(other.difficulty) + S.escape(S.diffLabel(other.difficulty)) + "</span></div>" +
         "</a>"
       );
     }).join("");

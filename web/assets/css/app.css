@@ -304,6 +304,7 @@ strong { color: var(--white); font-weight: 600; }
 }
 
 .solved-mark .emoji { width: 10px; height: 10px; vertical-align: 0; }
+.btn .emoji { width: 14px; height: 14px; vertical-align: -2px; }
 .lab-points .emoji { width: 11px; height: 11px; margin-right: 2px; vertical-align: -1px; }
 .chip .emoji { width: 12px; height: 12px; vertical-align: 0; }
 .gate-list .emoji { width: 12px; height: 12px; margin-top: 1px; vertical-align: 0; }
@@ -320,6 +321,32 @@ strong { color: var(--white); font-weight: 600; }
 .dash-card-foot .emoji { width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; }
 .clear-top span .emoji { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; }
 .link-btn .emoji { width: 13px; height: 13px; vertical-align: -2px; }
+.meta-item .emoji { width: 12px; height: 12px; vertical-align: 0; }
+.menu-item .emoji { width: 14px; height: 14px; vertical-align: 0; }
+.eyebrow .emoji { width: 13px; height: 13px; margin-right: -3px; vertical-align: 0; }
+.card-head h2 .emoji { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
+.dash-help-copy strong .emoji { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
+.invite-eyebrow .emoji { width: 13px; height: 13px; vertical-align: 0; }
+.auth-icon .emoji { width: 20px; height: 20px; vertical-align: 0; }
+.verify-status-icon .emoji { width: 18px; height: 18px; vertical-align: 0; }
+.proof-status .emoji { width: 11px; height: 11px; vertical-align: 0; }
+.proof-ref .emoji { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; }
+.org-chip .emoji { width: 11px; height: 11px; vertical-align: 0; }
+.lb-rank .emoji { width: 10px; height: 10px; margin-left: 2px; vertical-align: -1px; }
+.tier-badge .emoji { width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; }
+.rate-star .emoji { width: 20px; height: 20px; vertical-align: 0; opacity: 0.32; filter: grayscale(100%); transition: opacity 140ms var(--ease), filter 140ms var(--ease); }
+.rate-star.is-on .emoji,
+.rate-star:not(:disabled):hover .emoji,
+.rate-star:focus-visible .emoji { opacity: 1; filter: none; }
+.badge-line .emoji { width: 14px; height: 14px; vertical-align: 0; }
+.track-progress-label .emoji { width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; }
+.path-step-xp .emoji { width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; }
+.exam-notice .emoji { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 2px; vertical-align: 0; }
+.legal-list li .emoji { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 2px; vertical-align: 0; }
+.uni-metric .emoji { width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px; }
+.upgrade-auth-icon .emoji { width: 18px; height: 18px; vertical-align: 0; }
+.trust-intro .emoji { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; }
+.history-empty .emoji { flex: 0 0 auto; width: 16px; height: 16px; margin-top: 1px; vertical-align: 0; }
 
 .agent-mini-guest { border-style: dashed; }
 
@@ -1850,6 +1877,7 @@ kbd {
 .diff {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   height: 20px;
   padding: 0 7px;
   border: 1px solid var(--line);
@@ -1860,6 +1888,8 @@ kbd {
   letter-spacing: 0.07em;
   text-transform: uppercase;
 }
+
+.diff .emoji { width: 11px; height: 11px; vertical-align: 0; }
 
 .diff-very-easy { color: #d6d6da; border-color: #3a3a42; }
 .diff-easy { color: #c3c3c9; border-color: #33333a; }
@@ -3427,6 +3457,7 @@ kbd {
 }
 
 .empty-state > svg { width: 30px; height: 30px; margin-bottom: 4px; color: var(--red-bright); }
+.empty-state > .emoji { width: 32px; height: 32px; margin-bottom: 4px; vertical-align: 0; }
 .empty-state h3 { font-size: 16px; }
 .empty-state p { max-width: 420px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .empty-state .btn { margin-top: 10px; }
@@ -5774,6 +5805,7 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
 
 /* Unverified accounts get a quiet outline chip until the mailbox is confirmed. */
 .verify-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -5781,13 +5813,16 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   padding: 0 10px;
   border: 1px dashed var(--red-line);
   border-radius: 4px;
+  background: transparent;
   color: var(--red-bright);
+  cursor: pointer;
   white-space: nowrap;
   transition:
     border-color 140ms var(--ease),
     background 140ms var(--ease),
     transform 100ms var(--ease);
 }
+.verify-chip::after { content: ""; position: absolute; inset: -7px; }
 .verify-chip > span {
   font-family: var(--font-pixel);
   font-size: 8px;
@@ -5812,6 +5847,25 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   .verify-chip { padding: 0 8px; }
   .verify-chip > span { display: none; }
 }
+
+.verify-modal-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.verify-modal-state strong { display: block; color: var(--white); font-size: 12px; }
+.verify-modal-state div > span { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.verify-modal-state.is-ok { border-color: rgba(52, 211, 153, 0.36); }
+.verify-modal-state.is-ok strong { color: #6ee7b7; }
+.verify-modal-state.is-bad { border-color: var(--red-line); }
+.verify-modal-state.is-bad strong { color: var(--red-bright); }
+.verify-modal-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 auto; }
+.verify-modal-icon .emoji { width: 22px; height: 22px; vertical-align: 0; }
 
 .sidebar-upgrade {
   display: flex;

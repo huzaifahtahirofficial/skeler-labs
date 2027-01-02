@@ -131,13 +131,13 @@
       window.location.pathname + window.location.search
     );
     const adminLink = !guest && user.role === "admin"
-      ? '<a class="menu-item" href="/admin">' + S.icon("lock") + "Admin portal</a>"
+      ? '<a class="menu-item" href="/admin">' + S.emoji("crown") + "Admin portal</a>"
       : "";
     const verifyChip = !guest && !user.emailVerifiedAt
-      ? '<a class="verify-chip" data-verify-chip href="/account#email-verification" ' +
+      ? '<button type="button" class="verify-chip" data-verify-chip ' +
           'title="Confirm your email address">' +
           S.emoji("alert") + "<span>Verify email</span>" +
-        "</a>"
+        "</button>"
       : "";
     const vpnRows = !guest
       ? '<button class="connect-row" type="button" data-connect-vpn="udp" role="menuitem">' +
@@ -747,6 +747,84 @@
     trigger.addEventListener("click", openFlagModal);
   }
 
+  function openVerifyModal() {
+    const account = S.currentUser() || {};
+    if (account.emailVerifiedAt) {
+      applyVerifyChrome(account);
+      S.toast("This address is already confirmed.", "ok");
+      return;
+    }
+    const email = account.email || "your inbox";
+
+    const dialog = S.openDialog(
+      '<div class="modal-head">' +
+        '<div><div class="eyebrow">Account <span class="slash">/</span> Email</div>' +
+        "<h3>Verify your email</h3></div>" +
+        '<button class="icon-btn" type="button" data-verify-close aria-label="Close">' + S.icon("x") + "</button>" +
+      "</div>" +
+      '<p class="modal-lead">Send a fresh confirmation link to <strong>' + S.escape(email) +
+        "</strong>. Confirming the address unlocks payment receipts and account notices.</p>" +
+      '<div class="verify-modal-state" data-verify-state role="status" aria-live="polite">' +
+        '<span class="verify-modal-icon" data-verify-icon>' + S.emoji("verifyPulse") + "</span>" +
+        '<div><strong data-verify-title>Address not confirmed</strong>' +
+          '<span data-verify-copy>Links are single-use and expire if left unused. Check spam if one does not arrive.</span>' +
+        "</div>" +
+      "</div>" +
+      '<div class="modal-form">' +
+        '<button class="btn btn-primary btn-block" type="button" data-verify-send>' +
+          S.emoji("verifyPulse") + "Send verification email</button>" +
+        '<a class="btn btn-sm btn-ghost btn-block" href="/account#email-verification">Open account settings</a>' +
+      "</div>"
+    );
+
+    const card = dialog.card;
+    const sendBtn = card.querySelector("[data-verify-send]");
+    const stateEl = card.querySelector("[data-verify-state]");
+    const iconEl = card.querySelector("[data-verify-icon]");
+    const titleEl = card.querySelector("[data-verify-title]");
+    const copyEl = card.querySelector("[data-verify-copy]");
+
+    card.querySelector("[data-verify-close]").addEventListener("click", function () { dialog.close(); });
+
+    function setState(kind, iconName, title, copy) {
+      stateEl.className = "verify-modal-state" + (kind ? " is-" + kind : "");
+      iconEl.innerHTML = S.emoji(iconName);
+      titleEl.textContent = title;
+      copyEl.textContent = copy;
+    }
+
+    sendBtn.addEventListener("click", async function () {
+      sendBtn.disabled = true;
+      sendBtn.innerHTML = S.emoji("loading") + "Sending…";
+      setState("busy", "loading", "Sending confirmation link", "Delivering to " + email + "…");
+      try {
+        const data = await S.api("/api/auth/verification/resend", { method: "POST" });
+        const refreshed = data && data.user;
+        if (refreshed) {
+          S.updateUser(refreshed);
+          S.state.user = refreshed;
+          applyVerifyChrome(refreshed);
+        }
+        const message = (data && data.message) || "Verification email sent.";
+        setState("ok", "verifiedPulse", "Confirmation link sent", message + " Check your inbox and spam folder.");
+        S.toast("Verification email sent. Check your inbox and spam folder.", "ok");
+        sendBtn.innerHTML = S.emoji("verify") + "Send another email";
+      } catch (err) {
+        const message = (err && err.message) || "Could not send the verification email.";
+        setState("bad", "alert", "Email not sent", message);
+        sendBtn.innerHTML = S.emoji("verifyPulse") + "Try again";
+      } finally {
+        sendBtn.disabled = false;
+      }
+    });
+  }
+
+  function wireVerify() {
+    document.querySelectorAll("[data-verify-chip]").forEach(function (el) {
+      el.addEventListener("click", openVerifyModal);
+    });
+  }
+
   function markActive(active) {
     let key = active;
     const type = S.param("type", "");
@@ -820,6 +898,7 @@
     wireAccountMenu();
     wireConnect();
     wireFlagSubmit();
+    wireVerify();
     wireCookieSettings();
     applyPlanChrome(user);
     applyVerifyChrome(guest ? null : user);
