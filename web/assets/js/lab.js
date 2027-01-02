@@ -82,8 +82,8 @@
     const hot = lab.difficulty === "hard" || lab.difficulty === "insane";
     const access = S.accessMeta(lab);
     const chips = [
-      '<span class="chip' + (hot ? " hot" : "") + '">' + S.icon("activity") + S.escape(S.diffLabel(lab.difficulty)) + "</span>",
-      '<span class="chip">' + S.icon("target") + (points ? S.formatXP(points) : "No XP") + "</span>",
+      '<span class="chip' + (hot ? " hot" : "") + '">' + (hot ? S.emoji("flame") : S.icon("activity")) + S.escape(S.diffLabel(lab.difficulty)) + "</span>",
+      '<span class="chip">' + S.emoji("xp") + (points ? S.formatXP(points) : "No XP") + "</span>",
       '<span class="chip">' + S.icon(os.icon) + S.escape(os.label) + "</span>",
       '<span class="chip">' + S.icon("layers") + S.escape(lab.category) + "</span>",
       '<span class="chip" data-rating-chip>' + S.icon("star") + S.escape(ratingLabel(lab)) + "</span>",
@@ -113,7 +113,7 @@
     if (lab.solved) {
       chips.push(
         '<span class="chip" style="border-color:rgba(154,209,163,.35);background:rgba(154,209,163,.08);color:var(--sage)">' +
-          S.icon("check") + "Solved</span>"
+          S.emoji("verified") + "Solved</span>"
       );
     }
     return chips.join("");
@@ -1088,7 +1088,7 @@
         row("SHA256", lab.download.sha256
           ? '<code title="' + S.escape(lab.download.sha256) + '">' + S.escape(lab.download.sha256.slice(0, 16)) + "…</code>"
           : '<span class="muted">placeholder</span>') +
-        row("Reward", points ? S.formatXP(points) : '<span class="muted">No XP</span>') +
+        row("Reward", points ? S.emoji("xp") + " " + S.formatXP(points) : '<span class="muted">No XP</span>') +
         row("Released", S.escape(S.shortDate(lab.releaseDate))) +
         row("Solves", S.formatCount(lab.solves));
 
@@ -1118,7 +1118,7 @@
         (runnable
           ? row("Provider", "Skeler") + row("Session", "Auto-expires")
           : row("Provider", S.escape(lab.hosted.provider || "External"))) +
-        row("Reward", points ? S.formatXP(points) : '<span class="muted">No XP</span>') +
+        row("Reward", points ? S.emoji("xp") + " " + S.formatXP(points) : '<span class="muted">No XP</span>') +
         row("Released", S.escape(S.shortDate(lab.releaseDate))) +
         row("Solves", S.formatCount(lab.solves));
 
@@ -1142,7 +1142,7 @@
         row("Flag format", "<code>SKLER{...}</code>") +
         (lab.runnable ? row("Session", "Auto-expires") : "") +
         row("Hints", lab.challenge && lab.challenge.hints ? lab.challenge.hints + " available" : "None") +
-        row("Reward", points ? S.formatXP(points) : '<span class="muted">No XP</span>') +
+        row("Reward", points ? S.emoji("xp") + " " + S.formatXP(points) : '<span class="muted">No XP</span>') +
         row("Released", S.escape(S.shortDate(lab.releaseDate))) +
         row("Solves", S.formatCount(lab.solves));
 

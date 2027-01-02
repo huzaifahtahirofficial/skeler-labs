@@ -116,7 +116,7 @@
         "</div>" +
         '<div class="sidebar-foot">' +
           '<a class="sidebar-upgrade" data-upgrade-cta href="/upgrade">' +
-            '<span class="sidebar-upgrade-icon">' + S.icon("key") + "</span>" +
+            '<span class="sidebar-upgrade-icon">' + S.emoji("ticket") + "</span>" +
             '<span class="sidebar-upgrade-copy"><strong>Go Pro</strong>' +
               '<span data-upgrade-price data-upgrade-price-long>$4 / month · PKR 1,000</span></span>' +
             S.icon("arrowRight", "sidebar-upgrade-go") +
@@ -136,7 +136,7 @@
     const verifyChip = !guest && !user.emailVerifiedAt
       ? '<a class="verify-chip" data-verify-chip href="/account#email-verification" ' +
           'title="Confirm your email address">' +
-          S.icon("alert") + "<span>Verify email</span>" +
+          S.emoji("alert") + "<span>Verify email</span>" +
         "</a>"
       : "";
     const vpnRows = !guest
@@ -224,7 +224,7 @@
         verifyChip +
         submitFlag +
         '<a class="upgrade-chip" data-upgrade-cta href="/upgrade">' +
-          S.icon("key") + "<span>Upgrade</span>" +
+          S.emoji("ticket") + "<span>Upgrade</span>" +
           '<strong data-upgrade-price>$4</strong>' +
         "</a>" +
         account +

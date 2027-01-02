@@ -29,6 +29,7 @@ const sharedFiles = [
   "assets/js/auth-callback.js",
   "assets/img/plush-mark.png",
   "assets/img/lab-completed.webp",
+  "assets/img/emojis",
   "favicon-32.png",
   "favicon-192.png",
   "favicon.svg",

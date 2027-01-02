@@ -152,6 +152,34 @@
     });
   }
 
+  /* --------------------------------------------------------------- emoji */
+
+  // Discord-style custom emoji used as semantic accents across the platform.
+  // Absolute paths: nested routes like /u/<handle> serve pages from the root.
+  const EMOJI = {
+    verified: "RedCheckMark.gif",
+    streak: "Fire.gif",
+    xp: "sparkles_red.png",
+    clear: "100_white.png",
+    ticket: "diamond_ticket.png",
+    staff: "staffs.png",
+    alert: "warning.png",
+    pending: "Loading.gif",
+    heart: "White_Hearts.gif",
+    flame: "Flame.gif",
+    whatsapp: "Whatsapp_Icon.png",
+    exam: "staff_trial.PNG",
+  };
+
+  function emoji(name, cls) {
+    const file = EMOJI[name];
+    if (!file) return "";
+    return (
+      '<img class="emoji' + (cls ? " " + cls : "") + '" src="/assets/img/emojis/' + file +
+      '" width="16" height="16" alt="" aria-hidden="true" loading="lazy" decoding="async">'
+    );
+  }
+
   /* -------------------------------------------------------------- identity */
 
   function uuid() {
@@ -1054,7 +1082,7 @@
       ? "Drop " + dropCountdown(access.opensAt)
       : access.label;
     const solved = lab.solved
-      ? '<span class="solved-mark">' + icon("check") + "Solved</span>"
+      ? '<span class="solved-mark">' + emoji("verified") + "Solved</span>"
       : "";
     const art = lab.solved && lab.labType === "download"
       ? '<span class="lab-art-bg" aria-hidden="true"></span>'
@@ -1082,7 +1110,7 @@
             '<span class="diff diff-' + escapeHtml(lab.difficulty) + '">' + escapeHtml(diffLabel(lab.difficulty)) + "</span>" +
             (monthLabel(lab) ? '<span class="lab-month">' + escapeHtml(monthLabel(lab)) + "</span>" : "") +
             '<span class="lab-points' + (points ? "" : " zero") + '">' +
-              (points ? "+" + formatCount(points) + " XP" : "PRACTICE") +
+              (points ? emoji("xp") + "+" + formatCount(points) + " XP" : "PRACTICE") +
             "</span>" +
           "</div>" +
           '<h3><a href="' + href + '">' + escapeHtml(title) + "</a></h3>" +
@@ -1786,6 +1814,7 @@
     loginPath: loginPath,
     icon: icon,
     icons: hydrateIcons,
+    emoji: emoji,
     escape: escapeHtml,
     qs: qs,
     param: param,

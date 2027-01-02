@@ -292,7 +292,7 @@ strong { color: var(--white); font-weight: 600; }
 
 .tier-tag .emoji { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; }
 
-/* Custom emoji icons (Discord-style) used as badges across profile surfaces. */
+/* Custom emoji icons (Discord-style) used as semantic accents across the platform. */
 .emoji {
   display: inline-block;
   width: 16px;
@@ -302,6 +302,24 @@ strong { color: var(--white); font-weight: 600; }
   vertical-align: -3px;
   pointer-events: none;
 }
+
+.solved-mark .emoji { width: 10px; height: 10px; vertical-align: 0; }
+.lab-points .emoji { width: 11px; height: 11px; margin-right: 2px; vertical-align: -1px; }
+.chip .emoji { width: 12px; height: 12px; vertical-align: 0; }
+.gate-list .emoji { width: 12px; height: 12px; margin-top: 1px; vertical-align: 0; }
+.tier-features .emoji { width: 12px; height: 12px; margin-top: 1px; vertical-align: 0; }
+.hunt-meta .emoji { width: 12px; height: 12px; vertical-align: 0; }
+.upgrade-status-icon .emoji { width: 18px; height: 18px; vertical-align: 0; }
+.sidebar-upgrade-icon .emoji { width: 17px; height: 17px; vertical-align: 0; }
+.upgrade-chip .emoji { width: 14px; height: 14px; vertical-align: 0; }
+.verify-chip .emoji { width: 14px; height: 14px; vertical-align: 0; }
+.path-like .emoji { width: 16px; height: 16px; vertical-align: 0; }
+.lb-xp .emoji { width: 11px; height: 11px; margin-right: 2px; vertical-align: -1px; }
+.pts .emoji { width: 11px; height: 11px; margin-right: 2px; vertical-align: -1px; }
+.side-lb-xp .emoji { width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; }
+.dash-card-foot .emoji { width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; }
+.clear-top span .emoji { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; }
+.link-btn .emoji { width: 13px; height: 13px; vertical-align: -2px; }
 
 .agent-mini-guest { border-style: dashed; }
 
@@ -4754,9 +4772,9 @@ textarea.input { min-height: 120px; padding: 10px 12px; resize: vertical; line-h
   letter-spacing: -0.03em;
   line-height: 1;
 }
-.activity-streak span { display: block; margin-top: 3px; color: var(--muted-2); font-size: 10px; }
+.activity-streak span { display: flex; align-items: center; gap: 4px; margin-top: 3px; color: var(--muted-2); font-size: 10px; }
 .activity-xp { text-align: right; }
-.activity-xp span { display: block; color: var(--muted-2); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; }
+.activity-xp span { display: inline-flex; align-items: center; gap: 3px; color: var(--muted-2); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; }
 .activity-xp strong { color: var(--white); font-family: var(--font-mono); font-size: 13px; }
 .activity-card .spark { width: 100%; height: 46px; margin-top: 14px; }
 .activity-card .dash-card-foot { margin-top: auto; padding-top: 8px; }

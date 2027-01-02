@@ -104,7 +104,7 @@
           '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + p.xpForNext +
             '" aria-valuenow="' + p.xpIntoLevel + '"><i style="width:' + progress + '%"></i></div>' +
         "</div>" +
-        '<div class="dash-card-foot"><span>' + S.formatCount(p.xp) + " XP total</span>" +
+        '<div class="dash-card-foot"><span>' + S.emoji("xp") + S.formatCount(p.xp) + " XP total</span>" +
           "<span>" + S.formatCount(remaining) + " XP to go</span></div>" +
       "</article>"
     );
@@ -128,13 +128,13 @@
       '<article class="dash-card clearance-card">' +
         '<span class="dash-label">Catalog clearance</span>' +
         '<div class="clear-top"><strong>' + overall + "%</strong>" +
-          '<span>' + p.solves + " of " + total + " cleared</span></div>" +
+          '<span>' + S.emoji("clear") + p.solves + " of " + total + " cleared</span></div>" +
         '<div class="clear-rows">' +
           clearRow("Challenges", p.challenges, stats.challenges || 0) +
           clearRow("Hosted", p.hosted, stats.hosted || 0) +
           clearRow("Downloads", p.downloads, stats.downloads || 0) +
         "</div>" +
-        '<div class="dash-card-foot"><span>' + S.formatCount(stats.pointsAvailable) + " XP still on the table</span></div>" +
+        '<div class="dash-card-foot"><span>' + S.emoji("xp") + S.formatCount(stats.pointsAvailable) + " XP still on the table</span></div>" +
       "</article>"
     );
   }
@@ -192,8 +192,8 @@
         '<span class="dash-label">Activity</span>' +
         '<div class="activity-top">' +
           '<div class="activity-streak"><strong>' + p.streakWeeks + "</strong>" +
-            "<span>" + S.plural(p.streakWeeks, "week") + " streak</span></div>" +
-          '<div class="activity-xp"><span>XP / 30d</span><strong>' + S.formatCount(xp30) + "</strong></div>" +
+            "<span>" + S.emoji("streak") + S.plural(p.streakWeeks, "week") + " streak</span></div>" +
+          '<div class="activity-xp"><span>' + S.emoji("xp") + "XP / 30d</span><strong>" + S.formatCount(xp30) + "</strong></div>" +
         "</div>" +
         sparkline(buckets) +
         '<div class="dash-card-foot"><span>' +
@@ -331,7 +331,7 @@
           '<span class="side-lb-rank">' + String(row.rank).padStart(2, "0") + "</span>" +
           rankIconMark(row) +
           '<span class="side-lb-name">' + S.escape(row.handle) + "</span>" +
-          '<span class="side-lb-xp">' + S.formatCount(row.xp) + "</span>" +
+          '<span class="side-lb-xp">' + S.emoji("xp") + S.formatCount(row.xp) + "</span>" +
         "</a>"
       );
     }).join("");
@@ -342,7 +342,7 @@
           '<span class="side-lb-rank">' + String(lb.you.rank).padStart(2, "0") + "</span>" +
           rankIconMark(lb.you) +
           '<span class="side-lb-name">' + S.escape(lb.you.handle) + ' <span class="side-you">you</span></span>' +
-          '<span class="side-lb-xp">' + S.formatCount(lb.you.xp) + "</span>" +
+          '<span class="side-lb-xp">' + S.emoji("xp") + S.formatCount(lb.you.xp) + "</span>" +
         "</a>";
     }
     return rows;

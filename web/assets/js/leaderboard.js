@@ -53,7 +53,7 @@
                   : "") +
                 S.escape(row.rankLabel) + "</span>"
             : "") +
-          S.formatCount(row.xp) + " XP</span>" +
+          S.emoji("xp") + S.formatCount(row.xp) + " XP</span>" +
       "</div>"
     );
   }
@@ -96,7 +96,7 @@
     return rows.map(function (row) {
       return groupRowHTML(row,
         row.students + (row.students === 1 ? " student" : " students") + " · " +
-        S.formatCount(row.xp) + " XP");
+        S.emoji("xp") + S.formatCount(row.xp) + " XP");
     }).join("");
   }
 
@@ -110,7 +110,7 @@
       html = rows.map(function (row) {
         return groupRowHTML(row,
           row.operators + (row.operators === 1 ? " operator" : " operators") + " · " +
-          S.formatCount(row.xp) + " XP");
+          S.emoji("xp") + S.formatCount(row.xp) + " XP");
       }).join("");
     }
     if (lb && lb.you && !lb.you.country) {
@@ -174,10 +174,10 @@
         '<div class="bar"><i style="width:' + S.percent(p.xpIntoLevel, p.xpForNext) + '%"></i></div>' +
       "</div>" +
       '<div class="mini-grid">' +
-        '<div class="mini-stat"><strong>' + S.formatCount(p.xp) + "</strong><span>Total XP</span></div>" +
-        '<div class="mini-stat"><strong>' + p.solves + "</strong><span>Solves</span></div>" +
-        '<div class="mini-stat"><strong>' + clearance + "%</strong><span>Clearance</span></div>" +
-        '<div class="mini-stat"><strong>' + p.streakWeeks + "</strong><span>Week streak</span></div>" +
+        '<div class="mini-stat"><strong>' + S.formatCount(p.xp) + "</strong><span>" + S.emoji("xp") + "Total XP</span></div>" +
+        '<div class="mini-stat"><strong>' + p.solves + "</strong><span>" + S.emoji("verified") + "Solves</span></div>" +
+        '<div class="mini-stat"><strong>' + clearance + "%</strong><span>" + S.emoji("clear") + "Clearance</span></div>" +
+        '<div class="mini-stat"><strong>' + p.streakWeeks + "</strong><span>" + S.emoji("streak") + "Week streak</span></div>" +
       "</div>" +
       '<div class="access-rows" style="margin-top:4px;width:100%">' +
         '<div class="access-row"><span>Handle</span><strong><a class="mono" href="' +
@@ -223,7 +223,7 @@
                   "<span>" + S.escape(item.slug) + "</span></span>" +
               "</a></td>" +
               '<td><span class="chip">' + S.icon(type.icon) + S.escape(type.label) + "</span></td>" +
-              '<td><span class="pts' + (item.points ? "" : " zero") + '">' + (item.points ? item.points + " XP" : "—") + "</span></td>" +
+              '<td><span class="pts' + (item.points ? "" : " zero") + '">' + (item.points ? S.emoji("xp") + item.points + " XP" : "—") + "</span></td>" +
               '<td class="mono">' + S.escape(S.shortDate(item.solvedAt)) + ' · <span class="muted">' + S.escape(S.timeAgo(item.solvedAt)) + "</span></td>" +
               '<td><a class="table-action" href="' + S.labHref(item) + '">Open' + S.icon("chevronRight") + "</a></td>" +
             "</tr>"

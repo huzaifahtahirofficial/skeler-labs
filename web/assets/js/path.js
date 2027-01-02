@@ -79,7 +79,7 @@
       '<div class="path-actions">' +
         '<button class="path-like' + (item.liked ? " is-liked" : "") + '" type="button" data-like ' +
           'aria-pressed="' + (item.liked ? "true" : "false") + '" title="Like this ' + noun + '">' +
-          S.icon("heart") + '<span data-like-count>' + S.formatCount(item.likes || 0) + "</span>" +
+          S.emoji("heart") + '<span data-like-count>' + S.formatCount(item.likes || 0) + "</span>" +
         "</button>" +
         '<button class="btn' + (item.enrolled ? "" : " btn-primary") + '" type="button" data-enroll>' +
           (item.enrolled ? S.icon("check") + "Enrolled" : S.icon("userPlus") + "Enroll") +

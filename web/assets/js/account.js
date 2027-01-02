@@ -7,26 +7,7 @@
 
   const S = window.Skeler;
   S.mountShell("account");
-
-  const EMOJI = {
-    verified: "RedCheckMark.gif",
-    streak: "Fire.gif",
-    xp: "sparkles_red.png",
-    clear: "100_white.png",
-    ticket: "diamond_ticket.png",
-    staff: "staffs.png",
-    alert: "warning.png",
-    pending: "Loading.gif",
-  };
-
-  function emoji(name, cls) {
-    const file = EMOJI[name];
-    if (!file) return "";
-    return (
-      '<img class="emoji' + (cls ? " " + cls : "") + '" src="/assets/img/emojis/' + file +
-      '" width="16" height="16" alt="" aria-hidden="true" loading="lazy" decoding="async">'
-    );
-  }
+  const emoji = S.emoji;
 
   const profileEl = document.querySelector("[data-profile-card]");
   const membershipEl = document.querySelector("[data-membership-card]");
@@ -140,10 +121,10 @@
           ? '<a class="btn btn-ghost btn-block" href="upgrade.html">' + S.icon("users") +
               "View squad codes</a>"
           : '<a class="btn btn-ghost btn-block" target="_blank" rel="noopener noreferrer" href="' +
-              S.whatsappUrl(manageMessage) + '">' + S.icon("external") + "Manage on WhatsApp</a>");
+              S.whatsappUrl(manageMessage) + '">' + emoji("whatsapp") + "Manage on WhatsApp</a>");
     } else if (user.paymentStatus === "pending") {
       const features = (pro.features || []).map(function (feature) {
-        return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
+        return "<li>" + emoji("verified") + S.escape(feature) + "</li>";
       }).join("");
       membershipEl.innerHTML =
         '<div class="membership-head">' +
@@ -156,11 +137,11 @@
           "Review your submissions</a>" +
         '<p class="form-hint">Receipt screenshots are deleted after three business days. ' +
           '<a class="link-btn" target="_blank" rel="noopener noreferrer" href="' +
-          S.whatsappUrl(memberMessage) + '">Need an update?</a></p>' +
+          S.whatsappUrl(memberMessage) + '">' + emoji("whatsapp") + " Need an update?</a></p>" +
         '<ul class="gate-list">' + features + "</ul>";
     } else {
       const features = (pro.features || []).map(function (feature) {
-        return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
+        return "<li>" + emoji("verified") + S.escape(feature) + "</li>";
       }).join("");
       membershipEl.innerHTML =
         '<div class="membership-head">' +
@@ -181,7 +162,7 @@
           "Upgrade — " + S.escape(price.price) + " / " + S.escape(price.period) + "</a>" +
         '<p class="form-hint">Redeem a voucher instantly, or pay in USD by bank transfer or PKR by QR / till and upload the receipt. ' +
           '<a class="link-btn" target="_blank" rel="noopener noreferrer" href="' +
-          S.whatsappUrl(memberMessage) + '">Prefer WhatsApp?</a></p>';
+          S.whatsappUrl(memberMessage) + '">' + emoji("whatsapp") + " Prefer WhatsApp?</a></p>";
     }
     S.icons(membershipEl);
   }

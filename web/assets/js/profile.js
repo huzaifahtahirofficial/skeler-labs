@@ -8,22 +8,7 @@
 
   const S = window.Skeler;
   S.mountShell("profile", { public: true });
-
-  const EMOJI = {
-    verified: "RedCheckMark.gif",
-    streak: "Fire.gif",
-    xp: "sparkles_red.png",
-    clear: "100_white.png",
-  };
-
-  function emoji(name, cls) {
-    const file = EMOJI[name];
-    if (!file) return "";
-    return (
-      '<img class="emoji' + (cls ? " " + cls : "") + '" src="/assets/img/emojis/' + file +
-      '" width="16" height="16" alt="" aria-hidden="true" loading="lazy" decoding="async">'
-    );
-  }
+  const emoji = S.emoji;
 
   const rootEl = document.querySelector("[data-profile]");
 

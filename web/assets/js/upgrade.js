@@ -94,7 +94,15 @@
   function renderStatus() {
     if (!statusEl) return;
     const state = stateOf(user);
-    const iconName = state.key === "premium" || state.key === "admin" ? "key" : state.key === "guest" ? "fingerprint" : "lock";
+    const statusIcon = state.key === "admin"
+      ? S.emoji("staff")
+      : state.key === "premium"
+        ? S.emoji("ticket")
+        : state.key === "expired"
+          ? S.emoji("alert")
+          : state.key === "pending"
+            ? S.emoji("pending")
+            : S.icon(state.key === "guest" ? "fingerprint" : "lock");
     const action = !user
       ? '<a class="btn btn-primary btn-sm" href="' + S.loginPath() + '">Sign in</a>'
       : S.currentTier(user) !== "free"
@@ -103,7 +111,7 @@
 
     statusEl.innerHTML =
       '<div class="upgrade-status-inner is-' + state.key + '">' +
-        '<span class="upgrade-status-icon">' + S.icon(iconName) + "</span>" +
+        '<span class="upgrade-status-icon">' + statusIcon + "</span>" +
         '<div class="upgrade-status-copy">' +
           '<span class="eyebrow">Account <span class="slash">/</span> ' +
             (user ? S.escape(user.handle) : "Session") + "</span>" +
@@ -130,7 +138,7 @@
 
   function featureList(features) {
     return '<ul class="tier-features">' + (features || []).map(function (feature) {
-      return "<li>" + S.icon("check") + S.escape(feature) + "</li>";
+      return "<li>" + S.emoji("verified") + S.escape(feature) + "</li>";
     }).join("") + "</ul>";
   }
 
@@ -882,7 +890,7 @@
         '<div class="hunt-meta">' +
           "<span>" + S.icon("clock") + S.escape(durationLabel(item.durationMinutes)) + " live hunt</span>" +
           "<span>" + S.icon("target") + S.escape(item.labTitle || item.labSlug) + "</span>" +
-          "<span>" + S.icon("badge") + "Certificate on solve</span>" +
+          "<span>" + S.emoji("exam") + "Certificate on solve</span>" +
         "</div>" +
         '<div class="hunt-actions">' +
           (user && user.emailVerifiedAt
